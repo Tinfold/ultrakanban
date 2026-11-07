@@ -682,6 +682,11 @@ export const MIGRATIONS = [
   ALTER TABLE token_usage ADD COLUMN plan_id TEXT REFERENCES plans(id) ON DELETE SET NULL;
   CREATE INDEX token_usage_plan ON token_usage(plan_id) WHERE plan_id IS NOT NULL;
   `,
+  `
+  -- The most GB of build output a checkout of the board's agent keeps (see BoardSummary.agentMaxBuildGb); NULL for
+  -- the loop's MAX_BUILD_GB.
+  ALTER TABLE boards ADD COLUMN agent_max_build_gb INTEGER;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'
