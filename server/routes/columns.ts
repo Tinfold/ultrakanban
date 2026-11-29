@@ -4,7 +4,13 @@ import { transaction } from '../db.ts'
 import { HttpError } from '../errors.ts'
 import { actorOf, readJson } from '../http.ts'
 import { deleteColumn, getColumn, moveColumn, updateColumn } from '../store/columns.ts'
-import { listIdleTickets, listTickets, moveAllTickets, releaseIdleTickets } from '../store/tickets.ts'
+import {
+  archiveColumnTickets,
+  listIdleTickets,
+  listTickets,
+  moveAllTickets,
+  releaseIdleTickets,
+} from '../store/tickets.ts'
 
 export const columnRoutes = new Hono()
   .patch('/:columnId', async (c) => {
@@ -20,6 +26,9 @@ export const columnRoutes = new Hono()
     const input = await readJson(c, releaseIdleSchema)
     return c.json(transaction(() => releaseIdleTickets(c.req.param('columnId'), input, actorOf(c))))
   })
+  .post('/:columnId/archive', (c) =>
+    c.json(transaction(() => archiveColumnTickets(c.req.param('columnId'), actorOf(c)))),
+  )
   .delete('/:columnId', (c) => {
     const columnId = c.req.param('columnId')
     const { moveTicketsTo, deleteTickets } = deleteColumnSchema.parse({

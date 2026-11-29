@@ -117,6 +117,7 @@ export const api = {
       `/columns/${columnId}${query({ moveTicketsTo, deleteTickets: moveTicketsTo ? undefined : 'true' })}`,
     ),
   idleTickets: (columnId: string) => request<Ticket[]>('GET', `/columns/${columnId}/idle-tickets`),
+  archiveColumnTickets: (columnId: string) => request<Ticket[]>('POST', `/columns/${columnId}/archive`),
   releaseIdleTickets: (columnId: string, moveTo: string) =>
     request<Ticket[]>('POST', `/columns/${columnId}/release-idle`, { moveTo }),
 

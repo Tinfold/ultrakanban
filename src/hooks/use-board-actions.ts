@@ -116,6 +116,15 @@ export function useBoardActions(boardId: string) {
           () => api.deleteColumn(columnId, moveTicketsTo),
           (d) => updates.removeColumn(d, columnId, moveTicketsTo),
         ),
+      /** Archives the column's tickets: the board leaves them out until they move to another column. */
+      archiveColumnTickets: async (columnId: string) => {
+        const archived = await run(
+          () => api.archiveColumnTickets(columnId),
+          (d) => updates.archiveColumn(d, columnId),
+        )
+        if (archived) toast.success(`Archived ${archived.length} ticket${archived.length === 1 ? '' : 's'}`)
+        return archived
+      },
       /** Unassigns the column's idle tickets and moves them to another column. */
       releaseIdleTickets: async (columnId: string, moveTo: string) => {
         const released = await run(() => api.releaseIdleTickets(columnId, moveTo))

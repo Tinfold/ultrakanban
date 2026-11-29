@@ -226,6 +226,12 @@ export function moveColumn(detail: BoardDetail, columnId: string, position: numb
   return { ...detail, columns: columns.map((column, index) => ({ ...column, position: index })) }
 }
 
+/** Archives the column's tickets (see `Ticket.archived`). */
+export const archiveColumn = (detail: BoardDetail, columnId: string): BoardDetail => ({
+  ...detail,
+  tickets: detail.tickets.map((ticket) => (ticket.columnId === columnId ? { ...ticket, archived: true } : ticket)),
+})
+
 export function removeColumn(detail: BoardDetail, columnId: string, moveTicketsTo?: string): BoardDetail {
   const offset = detail.tickets.length
   return {

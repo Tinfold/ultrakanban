@@ -99,6 +99,7 @@ interface TicketRow {
   position: number
   version: number
   moved_at: string
+  archived_at: string | null
   created_at: string
   updated_at: string
   archive_days: number | null
@@ -252,7 +253,9 @@ const toTicket = (row: TicketRow): Ticket => ({
       ? { model: row.routed_model, effort: row.routed_effort, confidence: row.routed_confidence }
       : null,
   movedAt: row.moved_at,
-  archived: row.archive_days !== null && Date.parse(row.moved_at) < Date.now() - row.archive_days * DAY_MS,
+  archived:
+    row.archived_at !== null ||
+    (row.archive_days !== null && Date.parse(row.moved_at) < Date.now() - row.archive_days * DAY_MS),
   autoMergeWait: autoMergeWaitOf(row),
   parentId: row.parent_id,
   subtickets: row.subtickets_total ? { done: row.subtickets_done, total: row.subtickets_total } : null,
@@ -435,7 +438,12 @@ function place(ticket: Ticket, columnId: string, position?: number) {
     .map((row) => row.id)
   ids.splice(position ?? ids.length, 0, ticket.id)
   if (columnId !== ticket.columnId) {
-    sql.run('UPDATE tickets SET column_id = ?, moved_at = ? WHERE id = ?', columnId, now(), ticket.id)
+    sql.run(
+      'UPDATE tickets SET column_id = ?, moved_at = ?, archived_at = NULL WHERE id = ?',
+      columnId,
+      now(),
+      ticket.id,
+    )
   }
   reorder('tickets', ids)
 }
@@ -690,6 +698,22 @@ export function moveAllTickets(fromColumnId: string, toColumnRef: string, actor:
   for (const ticket of listTickets(from.boardId, { column: from.id })) {
     moveTicket(ticket.id, { column: target.id, force: true }, actor)
   }
+}
+
+/**
+ * Archives the column's tickets that aren't archived yet (see `Ticket.archived`), until they move to another column.
+ * Returns them.
+ */
+export function archiveColumnTickets(columnId: string, actor: string): Ticket[] {
+  const column = getColumn(columnId)
+  const tickets = listTickets(column.boardId, { column: column.id }).filter((ticket) => !ticket.archived)
+  if (tickets.length) touchBoard(column.boardId)
+  return tickets.map((ticket) => {
+    sql.run('UPDATE tickets SET archived_at = ? WHERE id = ?', now(), ticket.id)
+    logActivity(ticket.id, actor, 'archived', { column: column.name })
+    bumpVersion(ticket.id)
+    return getTicket(ticket.id)
+  })
 }
 
 /**
@@ -953,7 +977,7 @@ export function claimNextTicket(boardId: string, input: ClaimNextInput): Ticket 
   const tagFilter = tagIds.map(() => 'AND EXISTS (SELECT 1 FROM ticket_tags WHERE ticket_id = t.id AND tag_id = ?)')
   const candidates = sql.all<{ id: string; number: number; description: string }>(
     `SELECT t.id, t.number, t.description FROM tickets t
-     WHERE t.column_id = ? AND t.assignee IS NULL ${tagFilter.join(' ')}
+     WHERE t.column_id = ? AND t.assignee IS NULL AND t.archived_at IS NULL ${tagFilter.join(' ')}
        AND NOT EXISTS (SELECT 1 FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id
                        WHERE tt.ticket_id = t.id AND lower(g.name) = ?)
        AND NOT EXISTS (SELECT 1 ${SUBTICKETS} AND NOT ${SUBTICKET_DONE})
