@@ -861,6 +861,55 @@ describe('archiving done tickets', () => {
     assert.equal((await later(38, () => call<Ticket>('GET', `/tickets/${old.id}`))).body.archived, false)
   })
 
+  test('archives all the tickets of a column until they move to another column', async () => {
+    const doing = await addTicket({ title: 'Doing', column: 'Doing' })
+    await addTicket({ title: 'Also doing', column: 'Doing' })
+    await addTicket({ title: 'Todo', column: 'Todo' })
+    const { body: board } = await call<BoardDetail>('GET', `/boards/${boardId}`)
+    const column = board.columns.find((other) => other.name === 'Doing')!
+
+    const archived = await call<Ticket[]>('POST', `/columns/${column.id}/archive`)
+    assert.equal(archived.status, 200)
+    assert.deepEqual(titles(archived.body), ['Also doing', 'Doing'])
+    assert.ok(archived.body.every((ticket) => ticket.archived && ticket.version > doing.version))
+    const after = await call<BoardDetail>('GET', `/boards/${boardId}`)
+    assert.deepEqual(titles(after.body.tickets), ['Todo'])
+    assert.equal(after.body.archivedCount, 2)
+    const { body: activity } = await call<Activity[]>('GET', `/tickets/${doing.id}/activity`)
+    assert.deepEqual(activity.at(-1), {
+      ...activity.at(-1),
+      type: 'archived',
+      actor: 'tester',
+      data: { column: 'Doing' },
+    })
+
+    // Archiving again leaves the archived tickets alone.
+    assert.deepEqual((await call<Ticket[]>('POST', `/columns/${column.id}/archive`)).body, [])
+
+    // Reordering within the column keeps it archived; moving it out unarchives it, and moving back doesn't archive it.
+    assert.equal(
+      (await call<Ticket>('POST', `/tickets/${doing.id}/move`, { column: 'Doing', position: 1 })).body.archived,
+      true,
+    )
+    assert.equal((await call<Ticket>('POST', `/tickets/${doing.id}/move`, { column: 'Todo' })).body.archived, false)
+    assert.equal((await call<Ticket>('POST', `/tickets/${doing.id}/move`, { column: 'Doing' })).body.archived, false)
+  })
+
+  test('agents claim no archived tickets', async () => {
+    await addTicket({ title: 'Archived', column: 'Todo', priority: 'high' })
+    const { body: board } = await call<BoardDetail>('GET', `/boards/${boardId}`)
+    await call('POST', `/columns/${board.columns.find((other) => other.name === 'Todo')!.id}/archive`)
+    await addTicket({ title: 'Open', column: 'Todo' })
+
+    const claim = () => call<Ticket>('POST', `/boards/${boardId}/tickets/claim-next`, { agent: 'a', column: 'Todo' })
+    assert.equal((await claim()).body.title, 'Open')
+    assert.equal((await claim()).status, 404)
+  })
+
+  test('archiving the tickets of a missing column is a 404', async () => {
+    assert.equal((await call('POST', '/columns/nope/archive')).status, 404)
+  })
+
   test('rejects invalid archive ages', async () => {
     for (const archiveDoneDays of [0, 1.5, -1, '7']) {
       assert.equal((await call('PATCH', `/boards/${boardId}`, { archiveDoneDays })).status, 400)

@@ -31,7 +31,9 @@ export function BoardColumn({ column, ticketIds, dropTarget, reorderable, onOpen
     id: column.id,
     data: { type: 'column' },
   })
-  const ticketCount = detail.tickets.filter((ticket) => ticket.columnId === column.id).length
+  const columnTickets = detail.tickets.filter((ticket) => ticket.columnId === column.id)
+  const ticketCount = columnTickets.length
+  const archivedCount = columnTickets.filter((ticket) => ticket.archived).length
 
   const scrollToEnd = () => listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
 
@@ -49,6 +51,7 @@ export function BoardColumn({ column, ticketIds, dropTarget, reorderable, onOpen
       <ColumnHeader
         column={column}
         ticketCount={ticketCount}
+        archivedCount={archivedCount}
         onAddTicket={() => {
           setAdding(true)
           requestAnimationFrame(scrollToEnd)

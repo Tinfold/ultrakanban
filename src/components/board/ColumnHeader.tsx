@@ -1,4 +1,5 @@
 import {
+  ArchiveIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   GaugeIcon,
@@ -31,6 +32,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { useIdleTickets } from '@/hooks/queries'
 import { cn } from '@/lib/utils'
+import { ArchiveColumnDialog } from './ArchiveColumnDialog'
 import { useBoardContext } from './board-context'
 import { DeleteColumnDialog } from './DeleteColumnDialog'
 import { MergeAllDialog } from './MergeAllDialog'
@@ -44,20 +46,25 @@ const TODO_COLUMN = /^to ?do$/i
 
 interface ColumnHeaderProps {
   column: Column
+  /** All of the column's tickets, archived ones too. */
   ticketCount: number
+  /** Those of them that are archived: the count shown and the WIP limit leave them out. */
+  archivedCount: number
   onAddTicket: () => void
   /** Drag handle props from the sortable column. */
   handleProps: HTMLAttributes<HTMLElement>
 }
 
-export function ColumnHeader({ column, ticketCount, onAddTicket, handleProps }: ColumnHeaderProps) {
+export function ColumnHeader({ column, ticketCount, archivedCount, onAddTicket, handleProps }: ColumnHeaderProps) {
   const { detail, actions } = useBoardContext()
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [merging, setMerging] = useState(false)
   const [releasing, setReleasing] = useState(false)
+  const [archiving, setArchiving] = useState(false)
+  const shownCount = ticketCount - archivedCount
   const index = detail.columns.findIndex((other) => other.id === column.id)
-  const overLimit = column.wipLimit !== null && ticketCount > column.wipLimit
+  const overLimit = column.wipLimit !== null && shownCount > column.wipLimit
   const canMergeAll =
     column.id === detail.board.reviewColumnId &&
     detail.tickets.some(
@@ -119,7 +126,7 @@ export function ColumnHeader({ column, ticketCount, onAddTicket, handleProps }: 
           )}
           title={column.wipLimit ? `WIP limit: ${column.wipLimit}` : undefined}
         >
-          {ticketCount}
+          {shownCount}
           {column.wipLimit !== null && ` / ${column.wipLimit}`}
         </span>
       </div>
@@ -219,6 +226,10 @@ export function ColumnHeader({ column, ticketCount, onAddTicket, handleProps }: 
             Move right
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={shownCount === 0} onSelect={() => setArchiving(true)}>
+            <ArchiveIcon />
+            Archive all tickets
+          </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
             <Trash2Icon />
             Delete column
@@ -226,6 +237,7 @@ export function ColumnHeader({ column, ticketCount, onAddTicket, handleProps }: 
         </DropdownMenuContent>
       </DropdownMenu>
       <DeleteColumnDialog column={column} ticketCount={ticketCount} open={deleting} onOpenChange={setDeleting} />
+      <ArchiveColumnDialog column={column} count={shownCount} open={archiving} onOpenChange={setArchiving} />
       {/* Stays open after the last pull request merged and left the column, to show how it went. */}
       {(canMergeAll || merging) && <MergeAllDialog open={merging} onOpenChange={setMerging} />}
       {idleTarget && (

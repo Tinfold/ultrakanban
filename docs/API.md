@@ -363,7 +363,7 @@ interface Ticket {
   approval: 'pending' | 'approved' | null // its plan waits for approval, or has it; null when it needs none
   jevPick: { model; effort; confidence: number | null } | null // Jev's pick, when it was claimed at it (shown as a "Jev 0.82" badge)
   movedAt: string // when it entered its current column
-  archived: boolean // in the done column for longer than the board's archiveDoneDays (see Boards)
+  archived: boolean // in the done column for longer than the board's archiveDoneDays, or archived with its column (see Boards)
   // Why the board's auto-merge hasn't merged its pull request yet, as its latest round found (see Auto-merge): only
   // while the board has autoMerge on, the ticket is in the review column and the pull request is open; null when ready.
   // failed: a merge attempt (or the round itself) failed, rather than the pull request not being ready
@@ -544,6 +544,8 @@ archived (`archived: true`): `GET /boards/:boardId` leaves them out, so the boar
 how many it left out in `archivedCount`. `?archived=true` includes them (and `archivedCount` is then 0). They are still
 returned by `GET /boards/:boardId/tickets` (search with `q` included), `GET /tickets/:ticketId` and the board export.
 Moving a ticket out of the done column unarchives it; moving it back in starts the count again.
+`POST /columns/:columnId/archive` archives all the tickets of any column at once (logged as `archived` on each), until
+they move to another column; agents don't claim archived tickets with `claim-next`.
 
 `?compact=true` (or `1`) on `GET /boards/:boardId` and `GET /boards/:boardId/tickets` lists each ticket as a
 `CompactTicket`: without its description, usage, run and the like, which make up most of a board's size. Agents
@@ -577,6 +579,7 @@ links to the ticket when the server's `ULTRAKANBAN_URL` is set, otherwise to its
 | DELETE | `/columns/:columnId`              | `?moveTicketsTo=ref` or `?deleteTickets=true` (`409 column_not_empty` if it has tickets and neither) | `204`                                          |
 | GET    | `/columns/:columnId/idle-tickets` |                                                                                                      | `Ticket[]` idle in the column (see below)      |
 | POST   | `/columns/:columnId/release-idle` | `{ moveTo: ref }`                                                                                    | `Ticket[]` it unassigned and moved to `moveTo` |
+| POST   | `/columns/:columnId/archive`      |                                                                                                      | `Ticket[]` it archived (see Boards)            |
 | POST   | `/boards/:boardId/tags`           | `{ name, color? }`                                                                                   | `Tag`                                          |
 | PATCH  | `/tags/:tagId`                    | `{ name?, color? }`                                                                                  | `Tag`                                          |
 | DELETE | `/tags/:tagId`                    |                                                                                                      | `204`                                          |
@@ -644,8 +647,8 @@ and end the run.
 | POST   | `/tickets/:ticketId/children`          | same as `POST /boards/:boardId/tickets`, without `parent`                                                                                                                                                                                                                                                                                                     | `Ticket`: a sub-ticket of this one, on its board (`201`)                                                                                                                                                                                                                                                             |
 
 `GET /tickets/:ticketId/activity` lists everything that happened to the ticket, oldest first. `?type=comment` (repeat
-`type` for several: `created`, `updated`, `checked`, `moved`, `claimed`, `released`, `comment`, `plan`, `approved`,
-`stopped`, `attachment`, `pull_request`) lists only those, and `?afterId=<id>` only entries newer than that one
+`type` for several: `created`, `updated`, `checked`, `moved`, `claimed`, `released`, `archived`, `comment`, `plan`,
+`approved`, `stopped`, `attachment`, `pull_request`) lists only those, and `?afterId=<id>` only entries newer than that one
 (activity ids only grow), so an agent can fetch the comments it hasn't seen yet with
 `?afterId=<the last id it read>&type=comment`.
 

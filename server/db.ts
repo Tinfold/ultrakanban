@@ -591,6 +591,10 @@ export const MIGRATIONS = [
   -- Whether the board's agent runs Claude with ultracode (standing multi-agent workflows) on the ticket.
   ALTER TABLE tickets ADD COLUMN agent_ultracode INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- When the ticket was archived with the rest of its column (POST /columns/:id/archive); cleared when it moves.
+  ALTER TABLE tickets ADD COLUMN archived_at TEXT;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'

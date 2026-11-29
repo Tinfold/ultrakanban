@@ -768,7 +768,10 @@ export interface Ticket {
   jevPick: RoutingPick | null
   /** When the ticket entered its current column. */
   movedAt: string
-  /** Whether it has been in the board's done column for longer than the board's `archiveDoneDays`. */
+  /**
+   * Whether it is archived: it has been in the board's done column for longer than the board's `archiveDoneDays`, or
+   * was archived with the rest of its column (`POST /columns/:id/archive`) and hasn't moved since.
+   */
   archived: boolean
   /**
    * Why the board's auto-merge hasn't merged its pull request yet (see `AutoMergeWait`): only while the board has
@@ -960,6 +963,8 @@ export type Activity =
   | ActivityBase<'moved', { from: string; to: string }>
   | ActivityBase<'claimed', { assignee: string }>
   | ActivityBase<'released', { assignee: string }>
+  /** Archived with the rest of `column` (`POST /columns/:id/archive`). */
+  | ActivityBase<'archived', { column: string }>
   /** `pullRequestComment`: the URL of the same comment posted on the pull request. */
   | ActivityBase<'comment', { body: string; pullRequestComment?: string }>
   | ActivityBase<'plan', { body: string; estimate: TicketSize; held: boolean }>
@@ -978,6 +983,7 @@ export const ACTIVITY_TYPES = [
   'moved',
   'claimed',
   'released',
+  'archived',
   'comment',
   'plan',
   'approved',
