@@ -8,6 +8,7 @@ import {
   CoinsIcon,
   CornerLeftUpIcon,
   GitMergeConflictIcon,
+  HandIcon,
   ListTreeIcon,
   MessageSquareIcon,
   PaperclipIcon,
@@ -74,6 +75,7 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
     ticket.attachmentCount > 0 ||
     ticket.usage.runs > 0 ||
     ticket.pullRequest ||
+    ticket.noAutoMerge ||
     ticket.waitingSince ||
     ticket.estimate ||
     ticket.jevPick ||
@@ -220,6 +222,15 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
             <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400" title={CONFLICTS_HINT}>
               <GitMergeConflictIcon />
               Conflicts
+            </span>
+          )}
+          {ticket.noAutoMerge && (
+            <span
+              className="flex items-center"
+              title="Don't merge automatically: the board's auto-merge leaves its pull request for a person to merge"
+              aria-label="Don't merge automatically"
+            >
+              <HandIcon />
             </span>
           )}
           {ticket.attachmentCount > 0 && (
