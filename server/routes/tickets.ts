@@ -32,6 +32,7 @@ import { badRequest, gitHubFailure, HttpError } from '../errors.ts'
 import type { GitHubClient } from '../github.ts'
 import { actorOf, errorBody, readJson } from '../http.ts'
 import { routeClaim, routeRun } from '../jev-routing.ts'
+import { heldModels } from '../store/claude-usage.ts'
 import { listActivity } from '../store/activity.ts'
 import { createAttachment, listAttachments } from '../store/attachments.ts'
 import { addLocalPullRequestComment } from '../store/local-pull-requests.ts'
@@ -197,7 +198,7 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
     .post('/:ticketId/claim', async (c) => {
       const input = await readJson(c, claimTicketSchema)
       const ticket = transaction(() => claimTicket(c.req.param('ticketId'), input))
-      const routed = await routeClaim(ticket)
+      const routed = await routeClaim(ticket, heldModels())
       return c.json(routed ? { ...ticket, routed } : ticket)
     })
     .post('/:ticketId/release', async (c) => {

@@ -220,20 +220,37 @@ function ReserveSelect({
   )
 }
 
-/** Why agents claim no new tickets now, in a line with `action` after it; nothing when they may. */
+/**
+ * Why agents claim no new tickets now, or none on some models (a model's own limit, e.g. Fable's week), in a line with
+ * `action` after it; nothing when they may claim any.
+ */
 function ReserveReached({ usage, action }: { usage: ClaudeUsageData; action?: ReactNode }) {
-  const { reserve, reserveReached, credits } = usage
-  if (!reserveReached) return null
+  const { reserve, reserveReached, modelLimitsReached, credits } = usage
+  const limit = reserveReached ?? modelLimitsReached[0]
+  if (!limit) return null
   const creditsOn = credits.some((credit) => credit.kind === 'usage' && credit.enabled)
-  const reachedPercent = reserveFor(reserveReached, reserve)
+  const reached = (limit: ClaudeUsageLimit) => {
+    const percent = reserveFor(limit, reserve)
+    return percent === null ? 'used up' : `at ${Math.round(limit.percent)}%, reserve starts at ${percent}%`
+  }
+  // A limit of every model holds back all new tickets, so the models' own limits don't matter then.
+  const models = reserveReached ? [] : modelLimitsReached
   return (
     <p className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400">
       <CirclePauseIcon className="mt-0.5 size-4 shrink-0" />
       <span>
-        Agents paused new tickets: {limitName(reserveReached)}{' '}
-        {reachedPercent === null
-          ? `used up${creditsOn ? ', and they keep your usage credits for you' : ''}.`
-          : `at ${Math.round(reserveReached.percent)}%, reserve starts at ${reachedPercent}%.`}
+        {reserveReached ? (
+          <>
+            Agents paused new tickets: {limitName(reserveReached)} {reached(reserveReached)}
+            {creditsOn && reserveFor(reserveReached, reserve) === null && ', and they keep your usage credits for you'}.
+          </>
+        ) : (
+          <>
+            Agents paused new tickets on{' '}
+            {models.map((limit) => /^Week, (.+)$/.exec(limit.label)?.[1] ?? limit.label).join(', ')}:{' '}
+            {models.map((limit) => `${limitName(limit)} ${reached(limit)}`).join('; ')}. Tickets on other models go on.
+          </>
+        )}
         {action && <> {action}</>}
       </span>
     </p>

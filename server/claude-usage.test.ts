@@ -27,6 +27,7 @@ describe('Claude usage', () => {
         usable: false,
       },
       reserveReached: null,
+      modelLimitsReached: [],
     })
 
     const reported = await report({
@@ -215,16 +216,17 @@ describe('the usage reserve', () => {
       { kind: 'weekly_all', percent: 83, resets_at: nextWeek },
       { kind: 'weekly_scoped', percent: 90, resets_at: nextWeek, scope: { model: { display_name: 'Opus' } } },
     ])
-    // Every weekly limit counts, per-model ones included; of two that reset together, the more used one is named.
+    // The week of all models holds back every new ticket; a model's own week only those on it (see below).
     const reached = await usage()
-    assert.deepEqual(reached.reserveReached, { label: 'Week, Opus', percent: 90, resetsAt: nextWeek })
+    assert.deepEqual(reached.reserveReached, { label: 'Week, all models', percent: 83, resetsAt: nextWeek })
+    assert.deepEqual(reached.modelLimitsReached, [{ label: 'Week, Opus', percent: 90, resetsAt: nextWeek }])
     const refused = await claimNext()
     assert.equal(refused.status, 429)
     const wait = Number(refused.headers.get('retry-after'))
     assert.ok(wait > 2 * 24 * 3600 && wait <= 3 * 24 * 3600, `Retry-After ${wait}`)
     assert.equal(refused.body.error.code, 'usage_reserve_reached')
     assert.match(refused.body.error.message, /week's Claude usage/)
-    assert.match(refused.body.error.message, /Week, Opus is at 90%, and its usage reserve starts at 80%/)
+    assert.match(refused.body.error.message, /Week, all models is at 83%, and its usage reserve starts at 80%/)
     assert.deepEqual(refused.body.error.details, { limit: reached.reserveReached, reservePercent: 80 })
     // Claiming a specific new ticket is turned down the same way; the one an agent holds can still be claimed by it.
     const fresh = (await call<Ticket[]>('GET', `/boards/${boardId}/tickets?unassigned=true`)).body[0]
@@ -239,6 +241,65 @@ describe('the usage reserve', () => {
     assert.equal((await claimNext()).body.title, 'New')
     await setReserve({ week: null })
     await report([])
+  })
+
+  test("holds back only the tickets on a model whose own week is used up, or at the week's reserve", async () => {
+    const fable = await addTicket({ title: 'On Fable', agentModel: 'fable', priority: 'high' })
+    await addTicket({ title: 'On the default' })
+    const claim = (agent: string, skipModels?: string[]) =>
+      call<Ticket & ApiErrorBody>('POST', `/boards/${boardId}/tickets/claim-next`, {
+        agent,
+        column: 'Todo',
+        ...(skipModels ? { skipModels } : {}),
+      })
+    const fableWeek = {
+      kind: 'weekly_scoped',
+      percent: 100,
+      resets_at: nextWeek,
+      scope: { model: { display_name: 'Fable' } },
+    }
+    await report([
+      { kind: 'session', percent: 10, resets_at: inHours(2) },
+      { kind: 'weekly_all', percent: 40, resets_at: nextWeek },
+      fableWeek,
+    ])
+    const reached = await usage()
+    assert.equal(reached.reserveReached, null)
+    assert.deepEqual(reached.modelLimitsReached, [{ label: 'Week, Fable', percent: 100, resetsAt: nextWeek }])
+    // The Fable ticket comes first, but is skipped; a ticket without a model of its own runs on the agent's.
+    assert.equal((await claim('claude/fable/high')).status, 404)
+    const other = await claim('claude/opus/medium')
+    assert.equal(other.body.title, 'On the default')
+    const none = await claim('claude/opus/medium')
+    assert.equal(none.status, 404)
+    assert.equal(none.body.error.code, 'no_ticket_available')
+    assert.match(none.body.error.message, /skipped 1 on fable/)
+    // Claiming it by hand is turned down, with why.
+    const refused = await call<ApiErrorBody>('POST', `/tickets/${fable.id}/claim`, { agent: 'claude/opus/medium' })
+    assert.equal(refused.status, 429)
+    assert.equal(refused.body.error.code, 'usage_reserve_reached')
+    assert.match(refused.body.error.message, /no new tickets on fable while Week, Fable is used up/)
+    assert.match(refused.body.error.message, /Tickets on other models can still be claimed/)
+    // The API key doesn't carry on a model's own limit; usage credits do, as for the others.
+    await call('POST', '/system/agents', { runsIn: 'machine', apiKey: true }, 'agent-supervisor')
+    await call('PUT', '/system/claude-usage/api-key', { enabled: true })
+    assert.equal((await usage()).modelLimitsReached.length, 1)
+    await call('PUT', '/system/claude-usage/api-key', { enabled: false })
+    await call('POST', '/system/agents', { runsIn: 'machine' }, 'agent-supervisor')
+    await setReserve({ usageCredits: true })
+    assert.deepEqual((await usage()).modelLimitsReached, [])
+    // The week's reserve holds back a model at its own week's reserve, even when agents may spend usage credits.
+    await report([{ ...fableWeek, percent: 85 }])
+    await setReserve({ week: 80 })
+    assert.deepEqual((await usage()).modelLimitsReached, [{ label: 'Week, Fable', percent: 85, resetsAt: nextWeek }])
+    assert.equal((await claim('claude/opus/medium')).status, 404)
+    await setReserve({ week: null, usageCredits: false })
+
+    // An agent that ran out of a model's usage itself says so before the board's report does: by alias or full name.
+    await report([])
+    assert.equal((await claim('claude/opus/medium', ['claude-fable-5-2'])).status, 404)
+    // Other models' usage running out doesn't hold it back.
+    assert.equal((await claim('claude/opus/medium', ['opus', 'haiku'])).body.title, 'On Fable')
   })
 
   test('stops claim-next once the current session is used to its reserve', async () => {

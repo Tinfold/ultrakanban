@@ -637,12 +637,17 @@ new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } 
 # run resumes the session with that feedback, and drops `stopped`.
 run_on_ticket() {
   local id=$1 task=$2 snapshot=$3 fingerprint=$4 ci_runs=${5:-0} branch=${6:-} steps=${7:-1} fix=${8:-0} code limit \
-    why state session start prompt notes= work= until max_turns=
+    why state session start prompt notes= work= until max_turns= alias
   # Whether this run goes on the API key, Claude usage having run out (see use_api_key), which turns into a pause if
   # the board no longer allows that.
   use_api_key
-  # Another loop may have run out of Claude usage since this round started.
+  # Another loop may have run out of Claude usage since this round started, or of the usage of this run's model alone
+  # (see model_pause_file): the ticket then waits for it like the others on that model.
   paused && return 0
+  if model_paused "$model"; then
+    update_state "$id" '.heldFor = $v' "$(model_alias "$model")"
+    return 0
+  fi
   state=$(read_state "$id")
   session=$(jq -r '.session.id // ""' <<<"$state")
   # A session that didn't finish is resumed whatever this run is for, and stays a fix run's or the ticket's own; a
@@ -750,6 +755,23 @@ there is new feedback, such as a comment."
     return 0
   fi
   log "claude exited with status $code on $id"
+  if [[ -z $api_key_budget && $code != 124 ]] && limit=$(grep -iE -m1 "$USAGE_LIMIT_PATTERN" <<<"$claude_result") &&
+    alias=$(limit_model "$limit"); then
+    # Out of the run's model's own usage (e.g. the week's Fable usage), not the whole plan's: only runs on that model
+    # wait for it, and claim-next skips new tickets on it, while tickets on other models go on being worked. The API
+    # key doesn't stand in for it. The ticket's claim (if its first run hasn't finished) doesn't hold back claiming
+    # meanwhile (see pending_claims).
+    until=$(limit_reset "$limit")
+    printf '%s\n' "$until" >"$(model_pause_file "$alias")"
+    log "$alias usage limit reached ($limit); no runs on $alias until $(date -d "@$until" '+%F %T'), runs on other \
+models go on"
+    update_state "$id" '.session.why = "it ran out of \($v) usage" | .heldFor = $v' "$alias"
+    note "$id" "Out of $alias usage, so this run stopped. Claude said: \"$limit\". The loop starts no runs on $alias, \
+and claims no new tickets on it, until $(date -d "@$until" '+%-I:%M%P %Z on %b %-d') (or until the board's Claude usage \
+shows it is back, if that is sooner), then resumes this one where it left off. Tickets on other models go on meanwhile; \
+to have this one worked sooner, set it to another model."
+    return 0
+  fi
   if [[ -z $api_key_budget && $code != 124 ]] && limit=$(grep -iE -m1 "$USAGE_LIMIT_PATTERN" <<<"$claude_result") &&
     [[ -n ${AGENT_API_KEY:-} ]] && get /system/claude-usage | jq -e '.apiKey.usable' >/dev/null 2>&1; then
     # Out of Claude usage, but the board lets runs go on the agents' API key: no pause, and not the ticket's fault.

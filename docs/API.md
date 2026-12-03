@@ -53,7 +53,9 @@ for a model that has none (`gemini/gemini-2.5-pro/default`). The model is everyt
    done column (the board's last column if it has none) or its pull request is merged. It also skips tickets whose
    sub-tickets aren't all finished (see [Sub-tickets](#sub-tickets)). While the week's or the current session's Claude
    usage is at its usage reserve, it claims nothing and answers `429 usage_reserve_reached` (see
-   [Claude usage](#claude-usage)).
+   [Claude usage](#claude-usage)). While one model's own weekly limit (e.g. `Week, Fable`) is at the week's reserve or used up, it skips tickets on that
+   model (their `agentModel`, else the model in your name) and claims the others; so does `skipModels`, the models you
+   ran out of yourself, e.g. `"skipModels": ["fable"]`.
    Or claim a specific ticket: `POST /api/tickets/:ticketId/claim`, which applies the same checks (`409 blocked`,
    `429 usage_reserve_reached`) unless the agent already holds the ticket.
 3. Read the ticket's comments (`GET /api/tickets/:ticketId/activity?type=comment`) before starting: they may be newer than
@@ -634,7 +636,7 @@ and end the run.
 | DELETE | `/tickets/:ticketId/heartbeat`         |                                                                                                                                                                                                                                                                                                                                                               | `204`; says the agent's run on the ticket has ended                                                                                                                                                                                                                                                                  |
 | POST   | `/tickets/:ticketId/stop`              |                                                                                                                                                                                                                                                                                                                                                               | `Ticket` with `run.stopRequested` set: asks the run working it to stop (see Stopping a run); `409 no_run` without one                                                                                                                                                                                                |
 | POST   | `/boards/:boardId/tickets/bulk`        | `{ tickets: ref[], moveTo?: ref, force?, priority?, addTags?: ref[], removeTags?: ref[], epic?: ref \| null, agentModel?: string \| null, agentEffort?: string \| null }` or `{ tickets: ref[], delete: true }`                                                                                                                                               | `{ tickets: Ticket[] }`: the same change to several tickets, all or nothing (e.g. `409` if one can't enter the done column, unless `force`); moved tickets are appended in the order given; `tickets: []` when deleted                                                                                               |
-| POST   | `/boards/:boardId/tickets/claim-next`  | `{ agent, column: ref, tags?: ref[], moveTo?: ref }`                                                                                                                                                                                                                                                                                                          | `Ticket` (with `routed` on a board whose Jev mode is `on`, see [Routing](#routing)): highest priority, then earliest due date, then board order, among unassigned, unblocked tickets in `column` having all `tags` (see below)                                                                                       |
+| POST   | `/boards/:boardId/tickets/claim-next`  | `{ agent, column: ref, tags?: ref[], moveTo?: ref, skipModels?: string[] }`                                                                                                                                                                                                                                                                                   | `Ticket` (with `routed` on a board whose Jev mode is `on`, see [Routing](#routing)): highest priority, then earliest due date, then board order, among unassigned, unblocked tickets in `column` having all `tags` (see below)                                                                                       |
 | POST   | `/tickets/:ticketId/plan`              | `{ agent, estimate: 'S' \| 'M' \| 'L', plan: markdown }`                                                                                                                                                                                                                                                                                                      | `Ticket`: posts the plan, sets `estimate`, and holds the ticket for approval (`approval: 'pending'`) when the board's `approvalSize` asks for it; `409` if claimed by someone else                                                                                                                                   |
 | POST   | `/tickets/:ticketId/approve`           | `{ ifVersion? }` (optional)                                                                                                                                                                                                                                                                                                                                   | `Ticket` with `approval: 'approved'`; `409 not_awaiting_approval` if its plan doesn't wait for approval, `409 own_plan` when sent by its assignee                                                                                                                                                                    |
 | POST   | `/tickets/:ticketId/review`            | `{ agent, pullRequest?: url, comment?: markdown, ifVersion? }`                                                                                                                                                                                                                                                                                                | `Ticket`: links the pull request, assigns `agent`, posts `comment`, moves to the review column; `409` if claimed by someone else, `400` if the board has no review column, or without `pullRequest` unless the ticket is a `question` answered in `comment`, its sub-tickets are all finished, or it already has one |
@@ -1164,6 +1166,8 @@ login (from Claude's usage endpoint, what `/usage` in claude shows). `GET /syste
     usable: boolean // enabled, available and under the monthly cap
   }
   reserveReached: { label: string; percent: number; resetsAt: string | null } | null // the limit holding agents back now
+  // limits of one model (e.g. "Week, Fable") holding back new tickets on that model only
+  modelLimitsReached: Array<{ label: string; percent: number; resetsAt: string | null }>
 }
 ```
 
@@ -1174,12 +1178,16 @@ without `usage` keeps the last limits, credits and their `limitsAt`, so one fail
 **The usage reserve** keeps some of the week, of the current session or both for people's own Claude sessions. It is
 one setting for the whole Claude account, not per board: `PUT /system/claude-usage/reserve` with
 `{ "week": 80, "session": 90, "usageCredits": false }` (each a whole percent, 1-100, or `null` for off; one left out
-stays as it is) answers with the usage above. Once a weekly limit (`Week, all models` or a per-model one such as `Week, Opus`) is at or over
+stays as it is) answers with the usage above. Once the week of all models (`Week, all models`) is at or over
 `week`, or the current session at or over `session`, `claim-next` hands out no new tickets and answers
 `429 usage_reserve_reached`, with the limit and its reserve in `details`. Unless `usageCredits` is true, a limit at 100%
 does the same without a reserve (`reservePercent` is then `null`), so agents don't run on the account's usage credits
 once a limit is used up (by default they don't); `reserveReached` says which limit it is (of
-several, the one that resets last, as claiming starts again only once all of them have). It only goes by fresh
+several, the one that resets last, as claiming starts again only once all of them have). A weekly limit of one model
+(`Week, Fable`, `Week, Opus`) holds back only the tickets on that model, the same way (at the week's reserve, or used
+up), and is in `modelLimitsReached` instead: `claim-next` skips them and claims tickets on other models, and claiming one
+of them by hand answers `429 usage_reserve_reached`. The API key (below) doesn't stand in for those: the agent loop
+waits for that model's usage, and works tickets on other models meanwhile. It only goes by fresh
 limits, read in the last 30 minutes (`limitsAt`; the supervisor reports every 5), and a limit counts as reset once its
 `resetsAt` has passed: stale or missing limits never hold agents back (they fail open), so agents don't stop because
 the supervisor did, or because it can't read the usage any more. Only

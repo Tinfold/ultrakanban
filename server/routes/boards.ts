@@ -23,6 +23,7 @@ import { gitHubFailure, HttpError } from '../errors.ts'
 import { wake } from '../events.ts'
 import { actorOf, readJson } from '../http.ts'
 import { routeClaim, suggestWithJev } from '../jev-routing.ts'
+import { heldModels } from '../store/claude-usage.ts'
 import { typesafeKey } from '../typesafe.ts'
 import type { AppServices } from '../app.ts'
 import { createBoard, deleteBoard, getBoard, getBoardDetail, listBoards, updateBoard } from '../store/boards.ts'
@@ -157,7 +158,7 @@ export const boardRoutes = ({ pullRequests, mergeQueue, attachmentFiles }: AppSe
       try {
         const ticket = transaction(() => claimNextTicket(boardId, input))
         transaction(() => recordClaim(boardId, null))
-        const routed = await routeClaim(ticket)
+        const routed = await routeClaim(ticket, heldModels(input.skipModels))
         return c.json(routed ? { ...ticket, routed } : ticket)
       } catch (error) {
         // Nothing to do, or the usage reserve holding agents back on purpose (the overview says so), isn't a failure.

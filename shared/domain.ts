@@ -32,6 +32,16 @@ export const AGENT_MODEL_HINTS: Record<AgentModelAlias, string> = {
 export const isClaudeModel = (model: string) =>
   (AGENT_MODELS as readonly string[]).includes(model) || /^claude-/i.test(model)
 
+/**
+ * The model alias (`AGENT_MODELS`) a model name or a usage limit is about, as a word in it: `fable` for `fable`,
+ * claude-fable-5-2 or the limit "Week, Fable". Null for other models (another provider's) and for limits that count
+ * every model ("Current session", "Week, all models"). scripts/agent-loop/board.sh's `model_alias` does the same.
+ */
+export function modelAlias(name: string): AgentModelAlias | null {
+  const words = name.toLowerCase().split(/[^a-z]+/)
+  return AGENT_MODELS.find((alias) => words.includes(alias)) ?? null
+}
+
 /** What a board's agent runs as when the board doesn't say (see scripts/agent-board.sh). */
 export const AGENT_DEFAULTS = {
   name: 'claude',
@@ -1631,8 +1641,8 @@ export const isSessionLimit = (limit: Pick<ClaudeUsageLimit, 'label'>) => /sessi
 /**
  * The usage reserve, one setting for the whole Claude account rather than per board: how far agents may use the week
  * and the current session, each in percent (1 to 100) of its limit, null when off. Past either, agents claim no new
- * tickets (`claim-next`), leaving the rest for the user's own sessions. Tickets agents already hold still get runs for
- * their feedback.
+ * tickets (`claim-next`), leaving the rest for the user's own sessions; past a weekly limit of one model ("Week, Fable"),
+ * no new tickets on that model. Tickets agents already hold still get runs for their feedback.
  */
 export interface ClaudeUsageReserve {
   /** For the weekly limits, all models and per-model ones alike. */
@@ -1660,7 +1670,8 @@ export interface AgentApiKey {
   /**
    * Whether a run that hits the usage limit is retried on the API key, and runs go on on it until the limit resets,
    * rather than the loop waiting for that. While the key is `usable`, a used-up limit doesn't stop `claim-next` either;
-   * the usage reserve still does.
+   * the usage reserve still does. Only limits that count every model: once one model's own runs out (`modelLimitsReached`),
+   * runs on that model wait for it and tickets on it aren't claimed, while the others go on on the plan.
    */
   enabled: boolean
   /** Whether the agents last checked in with a key (`AgentHost.apiKey`). */
@@ -1713,9 +1724,16 @@ export interface ClaudeUsage {
   /**
    * The limit that holds agents back right now: one at or over its reserve (see `reserveFor`) that hasn't reset since,
    * when the limits are fresh (`limitsAt`, see `CLAUDE_USAGE_FRESH_MINUTES`). Of several, the one that resets last (the most used of
-   * those that reset together), as agents claim again only once all of them have. Null otherwise.
+   * those that reset together), as agents claim again only once all of them have. Null otherwise. Only limits that
+   * count every model: those of one model are in `modelLimitsReached`.
    */
   reserveReached: ClaudeUsageLimit | null
+  /**
+   * Limits of one model (e.g. "Week, Fable", see `modelAlias`) that hold back new tickets on that model alone, as
+   * `reserveReached` holds back all of them: at or over their reserve, or used up. Tickets on other models are still
+   * claimed. The agents' API key doesn't stand in for these: it only carries runs on once the whole plan is used up.
+   */
+  modelLimitsReached: ClaudeUsageLimit[]
 }
 
 /** Where the board's GitHub token comes from: set on the Setup page, `GITHUB_TOKEN`, or the GitHub CLI's login. */

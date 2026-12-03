@@ -587,6 +587,27 @@ describe('routing', () => {
       assert.equal(body.routed?.source, 'default')
     })
 
+    test('leaves out models whose own usage holds new tickets back', async () => {
+      await routeOn()
+      const week = { kind: 'weekly_scoped', percent: 100, resets_at: null, scope: { model: { display_name: 'Fable' } } }
+      await call('POST', '/system/claude-usage', { usage: { limits: [week] } }, 'agent-supervisor')
+      jev.answers = picks('fable', 'high')
+      const body = await claimed(await addTicket({ title: 'Redesign the store' }))
+      assert.deepEqual(Object.keys(jev.calls[0].body.questions.model.criteria), ['opus', 'sonnet', 'haiku'])
+      assert.equal(body.routed?.source, 'default')
+      // Nor does claim-next route to a model the agent says it ran out of.
+      jev.answers = picks('sonnet', 'high')
+      await call('POST', '/system/claude-usage', { usage: { limits: [] } }, 'agent-supervisor')
+      await addTicket({ title: 'Tidy the docs' })
+      const next = await call<Claimed>('POST', `/boards/${boardId}/tickets/claim-next`, {
+        agent: 'claude/opus/medium',
+        column: 'Todo',
+        skipModels: ['sonnet'],
+      })
+      assert.deepEqual(Object.keys(jev.calls[1].body.questions.model.criteria), ['fable', 'opus', 'haiku'])
+      assert.equal(next.body.routed?.source, 'default')
+    })
+
     test('may only lower: holds Jev’s and the history suggestion’s picks to the board’s default', async () => {
       await history()
       await call('PATCH', `/boards/${boardId}`, { agentModel: 'sonnet', agentEffort: 'medium' })

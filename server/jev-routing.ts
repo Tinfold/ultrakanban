@@ -4,6 +4,7 @@ import {
   AGENT_EFFORTS,
   AGENT_MODELS,
   type AgentEffort,
+  type AgentModelAlias,
   type BoardSummary,
   JEV_DEFAULTS,
   type RoutedSetting,
@@ -13,6 +14,7 @@ import {
 import { transaction } from './db.ts'
 import { systemOne, type JevAnswer, type JevQuestion, type JevUsage } from './jev.ts'
 import { getBoard } from './store/boards.ts'
+import { isHeldModel } from './store/claude-usage.ts'
 import { getEpic } from './store/epics.ts'
 import { boardDefault, cachedJevPick, historyPick, lastRunSetting, saveRoute } from './store/routing.ts'
 import { suggestAgent } from './store/suggestions.ts'
@@ -249,19 +251,25 @@ export function combineRoutes(jev: RoutedSetting, history: RoutedSetting, higher
  * it drops to `haiku` or `low`), the history suggestion when it is built on enough similar tickets, then the board's
  * default. The board's `jevCombine` changes the middle of that: `jev-only` never uses the history suggestion, and
  * `higher` / `lower` take the more or the less capable of Jev's pick and the history suggestion's when both have one
- * (see `combineRoutes`). Jev's and the history suggestion's picks must be among the board's models for Jev, and are held
+ * (see `combineRoutes`). Jev's and the history suggestion's picks must be among the board's models for Jev and not on a
+ * model whose usage holds new tickets back (`heldBack`, see `heldModels`), and are held
  * to the board's default when Jev may only lower the setting. Whichever of them routes, the ticket never goes below the
  * setting its last run worked at (`lastRunSetting`): a run that failed or came back with changes requested isn't
  * followed by a cheaper one.
  */
-export function pickRoute(ticket: Ticket, board: BoardSummary, jev: RoutingPick | null): RoutedSetting {
+export function pickRoute(
+  ticket: Ticket,
+  board: BoardSummary,
+  jev: RoutingPick | null,
+  heldBack: ReadonlyMap<AgentModelAlias, unknown> = new Map(),
+): RoutedSetting {
   const fallback = boardDefault(board.id)
   if (ticket.agentModel !== null || ticket.agentEffort !== null) {
     const model = ticket.agentModel ?? fallback.model
     return { model, effort: ticket.agentEffort ?? fallback.effort, source: 'ticket', confidence: null }
   }
   const models: readonly string[] = board.jevModels ?? AGENT_MODELS
-  const allowed = (pick: Setting) => models.includes(pick.model)
+  const allowed = (pick: Setting) => models.includes(pick.model) && !isHeldModel(heldBack, pick.model)
   const held = ({ model, effort }: Setting) =>
     board.jevOnlyLower ? capSetting({ model, effort }, fallback) : { model, effort }
   const last = lastRunSetting(ticket)
@@ -292,10 +300,15 @@ export function pickRoute(ticket: Ticket, board: BoardSummary, jev: RoutingPick 
  * ticket at when the board's Jev mode is `on` (see `pickRoute`), else null: in dry run Jev's pick is only recorded, so
  * the board can see how Jev would have done. Never throws: a claim doesn't fail over its routing.
  */
-export async function routeClaim(ticket: Ticket): Promise<RoutedSetting | null> {
+export async function routeClaim(
+  ticket: Ticket,
+  held: ReadonlyMap<AgentModelAlias, unknown> = new Map(),
+): Promise<RoutedSetting | null> {
   try {
     const board = getBoard(ticket.boardId)
-    const models = board.jevModels ?? AGENT_MODELS
+    // Models whose usage is held back (see `heldModels`) aren't offered, unless that leaves none.
+    const offered = (board.jevModels ?? AGENT_MODELS).filter((model) => !isHeldModel(held, model))
+    const models = offered.length ? offered : (board.jevModels ?? AGENT_MODELS)
     const key = contentKey(ticket, models)
     const on = board.jevEnabled && board.jevMode === 'on'
     const own = ticket.agentModel !== null || ticket.agentEffort !== null
@@ -305,7 +318,7 @@ export async function routeClaim(ticket: Ticket): Promise<RoutedSetting | null> 
     if (board.jevEnabled && typesafeKey() && !(on && own)) {
       jev = cachedJevPick(ticket.id, key) ?? (await routeTicket(ticket, { models, onUsage: (used) => (usage = used) }))
     }
-    const routed = on ? pickRoute(ticket, board, jev) : null
+    const routed = on ? pickRoute(ticket, board, jev, held) : null
     transaction(() => saveRoute(ticket.id, jev, usage, { routed, contentKey: key }))
     return routed
   } catch (error) {
