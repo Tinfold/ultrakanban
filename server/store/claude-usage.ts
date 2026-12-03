@@ -1,9 +1,11 @@
 import {
   type AgentApiKey,
+  type AgentModelAlias,
   CLAUDE_USAGE_FRESH_MINUTES,
   type ClaudeUsage,
   type ClaudeUsageCredit,
   type ClaudeUsageLimit,
+  modelAlias,
   reserveFor,
 } from '../../shared/domain.ts'
 import type { ReportClaudeUsageInput, SetAgentApiKeyInput, SetUsageReserveInput } from '../../shared/schemas.ts'
@@ -31,36 +33,59 @@ const resetTime = (limit: ClaudeUsageLimit) => (limit.resetsAt === null ? Infini
 const liftsAfter = (a: ClaudeUsageLimit, b: ClaudeUsageLimit) =>
   resetTime(a) > resetTime(b) || (resetTime(a) === resetTime(b) && a.percent > b.percent)
 
+type UsageSettings = Pick<ClaudeUsage, 'limitsAt' | 'limits' | 'reserve'> & { apiKey?: Pick<AgentApiKey, 'usable'> }
+
 /**
- * The limit that holds agents back with the usage reserve at `at` (see `ClaudeUsage.reserveReached`): of the limits at
- * or over their reserve that haven't reset since they were read, the one that lifts last, when they are fresh. Unless
- * agents may spend usage credits or go on on their API key (`apiKey.usable`), a limit that is used up holds them back
- * without a reserve too. Stale or missing limits never hold them back (they fail open), so agents don't stop with a
- * supervisor that did, or one that can't read the usage any more.
+ * The limits that hold agents back at `at`: at or over their reserve and not reset since they were read, when they are
+ * fresh. Unless agents may spend usage credits, or go on on their API key (`apiKey.usable`, for limits of every model
+ * only), a limit that is used up holds them back without a reserve too. Stale or missing limits never hold them back
+ * (they fail open), so agents don't stop with a supervisor that did, or one that can't read the usage any more.
  */
-export function reserveReached(
-  {
-    limitsAt,
-    limits,
-    reserve,
-    apiKey,
-  }: Pick<ClaudeUsage, 'limitsAt' | 'limits' | 'reserve'> & {
-    apiKey?: Pick<AgentApiKey, 'usable'>
-  },
-  at = Date.now(),
-): ClaudeUsageLimit | null {
-  if (!limitsAt || Date.parse(limitsAt) < at - CLAUDE_USAGE_FRESH_MINUTES * 60_000) return null
-  const goOn = reserve.usageCredits || !!apiKey?.usable
-  const reached = limits.filter((limit) => {
+function limitsReached({ limitsAt, limits, reserve, apiKey }: UsageSettings, at: number) {
+  if (!limitsAt || Date.parse(limitsAt) < at - CLAUDE_USAGE_FRESH_MINUTES * 60_000) return []
+  return limits.filter((limit) => {
+    const goOn = reserve.usageCredits || (!!apiKey?.usable && modelAlias(limit.label) === null)
     const percent = reserveFor(limit, reserve) ?? (goOn ? null : 100)
     // Past its reset time a limit starts again from nothing, even before the next report says so.
     const running = limit.resetsAt === null || Date.parse(limit.resetsAt) > at
     return percent !== null && running && limit.percent >= percent
   })
-  return reached.reduce<ClaudeUsageLimit | null>(
-    (last, limit) => (last === null || liftsAfter(limit, last) ? limit : last),
-    null,
-  )
+}
+
+/**
+ * The limit that holds all agents back with the usage reserve at `at` (see `ClaudeUsage.reserveReached`): of the
+ * limits of every model that do (see `limitsReached`), the one that lifts last.
+ */
+export function reserveReached(usage: UsageSettings, at = Date.now()): ClaudeUsageLimit | null {
+  return limitsReached(usage, at)
+    .filter((limit) => modelAlias(limit.label) === null)
+    .reduce<ClaudeUsageLimit | null>((last, limit) => (last === null || liftsAfter(limit, last) ? limit : last), null)
+}
+
+/** The limits of one model that hold back new tickets on it at `at` (see `ClaudeUsage.modelLimitsReached`). */
+export function modelLimitsReached(usage: UsageSettings, at = Date.now()): ClaudeUsageLimit[] {
+  return limitsReached(usage, at).filter((limit) => modelAlias(limit.label) !== null)
+}
+
+/**
+ * The models agents claim no new tickets on now, by alias: those whose own limit holds them back (see
+ * `modelLimitsReached`), with that limit, and `skip`, those the claiming agent ran out of itself (claude told its run
+ * so before the board's usage report shows it), with null.
+ */
+export function heldModels(skip: readonly string[] = []): Map<AgentModelAlias, ClaudeUsageLimit | null> {
+  const held = new Map<AgentModelAlias, ClaudeUsageLimit | null>()
+  for (const model of skip) {
+    const alias = modelAlias(model)
+    if (alias) held.set(alias, null)
+  }
+  for (const limit of getClaudeUsage().modelLimitsReached) held.set(modelAlias(limit.label)!, limit)
+  return held
+}
+
+/** Whether `model` (an alias or a full name; null when unknown) is one of the `held` ones (see `heldModels`). */
+export function isHeldModel(held: ReadonlyMap<AgentModelAlias, unknown>, model: string | null) {
+  const alias = model === null ? null : modelAlias(model)
+  return alias !== null && held.has(alias)
 }
 
 function toClaudeUsage(row: ClaudeUsageRow): ClaudeUsage {
@@ -78,7 +103,7 @@ function toClaudeUsage(row: ClaudeUsageRow): ClaudeUsage {
     },
     apiKey: toApiKey(row),
   }
-  return { ...usage, reserveReached: reserveReached(usage) }
+  return { ...usage, reserveReached: reserveReached(usage), modelLimitsReached: modelLimitsReached(usage) }
 }
 
 /** The start of the calendar month (UTC) `at` is in, as stored timestamps are written. */

@@ -54,23 +54,103 @@ USAGE_BACK_FILE=$STATE_DIR/usage-back
 # bought: the supervisor's report on the board (GET /system/claude-usage), read after the pause began, has limits and
 # none of them used up. If so, lifts the pause for every loop sharing STATE_DIR. Not when the limit was reached again
 # within an hour of lifting it early, which means the report was wrong: then the pause lasts as long as the message says.
-# Given API_KEY_FILE, it is about runs going on the API key instead of the pause: they go back to the plan.
+# Given API_KEY_FILE, it is about runs going on the API key instead of the pause: they go back to the plan. Given a
+# model's pause (model_pause_file) and its alias, it is about that model's own limit: the report has it, not used up.
 usage_back() {
-  local file=${1:-$PAUSE_FILE} since lifted usage
+  local file=${1:-$PAUSE_FILE} alias=${2:-} since lifted usage back=$USAGE_BACK_FILE${2:+.$2}
   since=$(stat -c %Y "$file" 2>/dev/null) || return 1
-  lifted=$(stat -c %Y "$USAGE_BACK_FILE" 2>/dev/null) || lifted=0
+  lifted=$(stat -c %Y "$back" 2>/dev/null) || lifted=0
   ((since - lifted > 3600)) || return 1
   usage=$(get /system/claude-usage) || return 1
-  jq -e --argjson since "$since" '(.reportedAt // "" | sub("\\.[0-9]+"; "") | try fromdateiso8601 catch 0) > $since
-    and .error == null and (.limits | length > 0 and all(.percent < 100))' <<<"$usage" >/dev/null || return 1
-  touch "$USAGE_BACK_FILE"
+  jq -e --argjson since "$since" --arg alias "$alias" '
+    (.reportedAt // "" | sub("\\.[0-9]+"; "") | try fromdateiso8601 catch 0) > $since and .error == null
+    and (.limits | if $alias == "" then . else map(select(.label | ascii_downcase | [splits("[^a-z]+")]
+      | index([$alias]))) end | length > 0 and all(.percent < 100))' <<<"$usage" >/dev/null || return 1
+  touch "$back"
   rm -f "$file"
-  if [[ $file == "$PAUSE_FILE" ]]; then
+  if [[ -n $alias ]]; then
+    log "$alias usage is back before the time its limit message gave; runs on $alias resume"
+  elif [[ $file == "$PAUSE_FILE" ]]; then
     paused_until=0
     log "Claude usage is back before the time its limit message gave; resuming"
   else
     log "Claude usage is back before the time its limit message gave; runs go back from the API key to the plan"
   fi
+}
+
+# The model alias (fable, opus, sonnet or haiku) a model name or a limit message is about, as a word in it: fable for
+# fable, claude-fable-5-2 or "You've hit your Fable limit". As modelAlias in shared/domain.ts. Fails for other models
+# and for messages that name none.
+model_alias() {
+  local alias
+  for alias in fable opus sonnet haiku; do
+    if [[ ${1,,} =~ (^|[^a-z])$alias([^a-z]|$) ]]; then
+      printf '%s\n' "$alias"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Where loops sharing STATE_DIR keep, for a model alias, the time no run on that model may start before, when its own
+# usage ran out (e.g. the week's Fable usage, a limit apart from the session and the week of all models). Runs on
+# other models go on meanwhile, and claim-next skips new tickets on it (skipModels, see paused_models).
+model_pause_file() { printf '%s.%s\n' "$PAUSE_FILE" "$1"; }
+
+# Whether runs on the given model wait for its own usage (see model_pause_file). Sets model_paused_until.
+model_paused() {
+  local alias
+  model_paused_until=0
+  alias=$(model_alias "$1") || return 1
+  model_paused_until=$(cat "$(model_pause_file "$alias")" 2>/dev/null)
+  [[ $model_paused_until =~ ^[0-9]+$ ]] || model_paused_until=0
+  ((model_paused_until > $(date +%s)))
+}
+
+# The aliases of the models whose runs wait for their own usage (see model_pause_file), as a JSON array.
+paused_models() {
+  local file alias
+  for file in "$PAUSE_FILE".*; do
+    [[ -e $file ]] || continue
+    alias=${file##*.}
+    model_paused "$alias" && printf '%s\n' "$alias"
+  done | jq -Rsc 'split("\n") | map(select(. != ""))'
+}
+
+# Ends the pauses of models whose usage is back: the time their limit message gave has passed, or the board's usage
+# report shows it back sooner (see usage_back). Once a round.
+lift_model_pauses() {
+  local file alias
+  for file in "$PAUSE_FILE".*; do
+    [[ -e $file ]] || continue
+    alias=${file##*.}
+    if ! model_paused "$alias"; then
+      rm -f "$file"
+      log "$alias usage is back: runs on $alias resume"
+    else
+      usage_back "$file" "$alias"
+    fi
+  done
+}
+
+# The alias of the run's model (model, see use_worker) when the limit message it ended with is about that model's own
+# usage, not the session's or the week's of all models: the message names the model ("You've hit your Fable limit"),
+# or the board's fresh usage report shows that model's own limit used up and no limit of every model used up. Fails
+# otherwise.
+limit_model() {
+  local alias
+  alias=$(model_alias "$model") || return 1
+  if [[ $(model_alias "$1") == "$alias" ]] ||
+    get /system/claude-usage | jq -e --arg alias "$alias" '
+      def model: ascii_downcase | [splits("[^a-z]+")] as $words
+        | first("fable", "opus", "sonnet", "haiku" | select(. as $a | $words | index([$a]))) // null;
+      (.limitsAt // "" | sub("\\.[0-9]+"; "") | try fromdateiso8601 catch 0) > now - 1800
+      and ([.limits[] | select(.percent >= 100) | .label | model] | length > 0 and all(. == $alias))' \
+      >/dev/null 2>&1; then
+    printf '%s\n' "$alias"
+    return 0
+  fi
+  return 1
 }
 
 # Whether the next run goes on the agents' API key: Claude usage ran out (in this loop or another one), the limit

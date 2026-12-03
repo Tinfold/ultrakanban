@@ -97,6 +97,13 @@
 # as when it is reset on claude.ai: every USAGE_CHECK_SECONDS it reads the usage the agent supervisor reports to the
 # board (every few minutes), and resumes once a report read after the pause began has no limit used up.
 #
+# A run that runs out of its model's own usage (e.g. the week's Fable usage, a limit apart from the session's and the
+# week's of all models: claude's message names the model, or the board's usage report shows only that limit used up)
+# pauses only runs on that model, until the time the message gives (or the report shows it back sooner). Tickets on
+# other models go on being worked: claim-next skips new tickets on the paused model (skipModels), feedback runs on it
+# wait, and a claimed ticket waiting for it doesn't count against CLAIM_LIMIT. The board does the same once its usage
+# report shows that model's limit used up, before any run has hit it.
+#
 # The usage reserve (on the overview, one setting for the whole Claude account) stops agents before that, keeping the
 # rest of the week, of the current session or both for people: once a weekly limit or the current session reaches its
 # reserve, claim-next hands out no new tickets (429 usage_reserve_reached), and the loop says so in its log once and
@@ -344,6 +351,8 @@ api_key_budget=
 claim_held=
 # Set while the usage reserve holds back claim_next, so the log says it once rather than every round.
 reserve_held=
+# The tickets waiting for their model's own usage (see model_pause_file), with until when, so the log says it once.
+declare -A model_held=()
 # In a conflict loop, the ticket it last ran: its new human feedback is this loop's to handle (see handle_feedback).
 followup=
 # The GitHub account the agent posts from, once read (see read_pr_feedback).
@@ -400,6 +409,7 @@ while true; do
     log "the agent scripts were updated; stopping to start again with the new ones"
     exit 75
   fi
+  lift_model_pauses
   refresh_board
   clear_requested_build_output
   handle_feedback || claim_next || idle "$IDLE_SECONDS"

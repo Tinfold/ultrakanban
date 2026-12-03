@@ -175,8 +175,8 @@ of it: it runs in a container, without your login.
 **Usage reserve.** Agents share your Claude plan with you, and left alone they can use up the whole week, or the
 current session just when you want to work. Set the **Usage reserve** under the Claude usage on the overview (one
 setting for the account, not per board), for the **Week**, the **Current session** or both, e.g. from 80% of the week
-and 90% of the session: once a weekly limit (all models, or a per-model one such as Opus) or the current session
-reaches its reserve, `claim-next` hands out no new tickets, so every loop on every board stops claiming without any
+and 90% of the session: once the week of all models or the current session reaches its reserve, `claim-next` hands
+out no new tickets, so every loop on every board stops claiming without any
 change to it. The loop logs it once (`not claiming new tickets: ...`, and again when it lifts) and idles; the overview
 marks each reserve on its bars and says when agents paused new tickets. A session reserve lifts when the session
 resets, within five hours. **Usage credits**, next to the reserve, says whether agents may run on your usage credits:
@@ -185,6 +185,14 @@ lets them go on claiming, with Claude spending usage credits once a limit is rea
 request in review whose reviewer asks for a change shouldn't wait a week, and those runs are usually small. When the
 session or the week does run out, Claude's own limit stops them (see below). The reserve only goes by a report from
 the last 30 minutes: when the supervisor stops reporting, agents claim as usual rather than stop with it.
+
+**One model's usage.** A weekly limit of one model, such as Fable's or Opus's, holds back only that model: once it
+reaches the week's reserve, or is used up, `claim-next` skips tickets on that model (their own model, else the
+board's) and goes on handing out the others, and on a board that routes with Jev, Jev isn't offered it. When a run
+runs out of its model's own usage before the report shows it, the loop pauses only runs on that model, until the time
+claude's message gives (or the report shows it back sooner): it skips new tickets on it (`skipModels`), its tickets'
+feedback waits, and the rest of the board goes on being worked. The overview says which models agents paused. To have
+a waiting ticket worked sooner, set it to another model. The API key below doesn't stand in for a model's own limit.
 
 **API key for when usage runs out.** Instead of waiting for a used-up limit to reset, the agents can go on on an API
 key: a Claude Console key, whose runs spend that organisation's prepaid API credits, money that is really billed. It

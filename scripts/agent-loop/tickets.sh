@@ -271,6 +271,14 @@ so the loop stopped starting runs for conflicts on this ticket. Comment on the t
     fix=1
     use_fix_worker "$(jq -r '.trigger // ""' <<<"$triage")" "$fix_runs" ||
       { fix=0; use_ticket_worker "$id" "$ticket_model" "$ticket_effort"; }
+    if model_paused "$model"; then
+      # Out of this model's own usage (see model_pause_file): the ticket waits for it, the others go on.
+      [[ ${model_held[$id]:-} == "$model_paused_until" ]] || log "ticket #$number ($id): waiting until \
+$(date -d "@$model_paused_until" '+%F %T') for $model usage"
+      model_held[$id]=$model_paused_until
+      continue
+    fi
+    unset 'model_held[$id]'
     adopt "$id" "$number" "$holder" "$version" || continue
     items=$(jq -r '.items | map(.text) | join("\n\n---\n\n")' <<<"$triage")
     run_step=$(jq -r '.items | map(.text | split("\n")[0] | rtrimstr(":")) | join("; ")' <<<"$triage")
@@ -323,17 +331,23 @@ backlog_on() {
 }
 
 # How many tickets the agent claimed whose first run hasn't finished yet: going, failed (waiting to be retried, or
-# for feedback after MAX_ATTEMPTS) or stopped. Their state still has the claim; a run that finishes drops it.
+# for feedback after MAX_ATTEMPTS) or stopped. Their state still has the claim; a run that finishes drops it. Those
+# waiting for their model's own usage (heldFor, see model_pause_file) don't count, so tickets on other models are
+# claimed meanwhile.
 pending_claims() {
   local files=("$STATE_DIR"/*.json)
   [[ -e ${files[0]} ]] || { echo 0; return; }
-  jq -s 'map(select(type == "object" and .claim == true)) | length' "${files[@]}" 2>/dev/null || echo 0
+  jq -s --argjson paused "$(paused_models)" \
+    'map(select(type == "object" and .claim == true and (.heldFor as $m | any($paused[]; . == $m) | not))) | length' \
+    "${files[@]}" 2>/dev/null || echo 0
 }
 
 # Claims the next ticket from the given column; prints the response body and then the HTTP status on its own line.
+# Tickets on models whose own usage ran out (see model_pause_file) are skipped.
 claim_from() {
   post "/boards/$BOARD/tickets/claim-next" "$(jq -nc --arg agent "$worker" --arg column "$1" \
-    --arg moveTo "$IN_PROGRESS_COLUMN" '{agent: $agent, column: $column, moveTo: $moveTo}')"
+    --arg moveTo "$IN_PROGRESS_COLUMN" --argjson skip "$(paused_models)" \
+    '{agent: $agent, column: $column, moveTo: $moveTo} + if $skip == [] then {} else {skipModels: $skip} end')"
 }
 
 # Claims the next ticket from the todo column (then the backlog column, if the board allows it) and works it.

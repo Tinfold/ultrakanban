@@ -7,6 +7,7 @@ import {
   CANCELLED_COLUMN,
   type AgentRun,
   type CheckStatus,
+  type ClaudeUsageLimit,
   type Column,
   type FailingCheck,
   IN_PROGRESS_COLUMN,
@@ -14,6 +15,7 @@ import {
   JEV_AGENT,
   type LiveRun,
   type LocalPullRequestState,
+  modelAlias,
   parseLocalPullRequestUrl,
   parsePullRequestUrl,
   PRIORITIES,
@@ -26,6 +28,7 @@ import {
   type CompactTicket,
   type Ticket,
   type TicketSize,
+  workerModel,
 } from '../../shared/domain.ts'
 import { BLOCKED_TAG, parseBlockers } from '../../shared/blockers.ts'
 import { parseChecklist, setChecklistItem } from '../../shared/checklist.ts'
@@ -50,7 +53,7 @@ import { badRequest, conflict, HttpError, notFound } from '../errors.ts'
 import { publish } from '../events.ts'
 import { logActivity } from './activity.ts'
 import { NO_AUTO_MERGE_REASON } from './auto-merge.ts'
-import { getClaudeUsage } from './claude-usage.ts'
+import { getClaudeUsage, heldModels, isHeldModel } from './claude-usage.ts'
 import { getColumn, listColumns, resolveColumn, workflowColumns } from './columns.ts'
 import { resolveEpic } from './epics.ts'
 import { resolveTags } from './tags.ts'
@@ -752,7 +755,7 @@ export function claimTicket(id: string, input: ClaimTicketInput): Ticket {
     throw conflict('already_claimed', `Ticket is already claimed by "${ticket.assignee}"`, conflictState(ticket))
   }
   // A ticket the agent already holds stays its own, whatever has come up since.
-  if (ticket.assignee !== input.agent) assertClaimable(ticket)
+  if (ticket.assignee !== input.agent) assertClaimable(ticket, input.agent)
   touchBoard(ticket.boardId)
   assign(ticket, input.agent, input.agent)
   if (input.moveTo) relocate(ticket, input.moveTo, undefined, input.agent)
@@ -761,12 +764,14 @@ export function claimTicket(id: string, input: ClaimTicketInput): Ticket {
 }
 
 /**
- * The checks `claimNextTicket` applies when it picks a ticket, for claiming a specific one: no new claims while the
- * usage reserve holds agents back (429 `usage_reserve_reached`), and none on a ticket that is blocked (409 `blocked`):
- * tagged `blocked`, waiting for an unfinished ticket (`blocked by #12`), or with unfinished sub-tickets.
+ * The checks `claimNextTicket` applies when it picks a ticket, for `agent` claiming a specific one: no new claims while
+ * the usage reserve holds agents back, nor on a model whose own limit does (429 `usage_reserve_reached`), and none on a
+ * ticket that is blocked (409 `blocked`): tagged `blocked`, waiting for an unfinished ticket (`blocked by #12`), or
+ * with unfinished sub-tickets.
  */
-function assertClaimable(ticket: Ticket) {
+function assertClaimable(ticket: Ticket, agent: string) {
   assertBelowUsageReserve()
+  assertModelNotHeld(ticket, agent)
   const tagged = sql.get(
     `SELECT 1 FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id WHERE tt.ticket_id = ? AND lower(g.name) = ?`,
     ticket.id,
@@ -942,13 +947,47 @@ function assertBelowUsageReserve() {
   if (!limit) return
   const reservePercent = reserveFor(limit, reserve)
   const kept = isWeeklyLimit(limit) ? "the week's Claude usage" : 'the current Claude session'
-  const resets = limit.resetsAt ? ` It resets at ${limit.resetsAt}.` : ''
-  const why =
+  throw usageReserveError(
+    limit,
+    reservePercent,
     reservePercent === null
       ? `Agents claim no new tickets while ${limit.label} is used up, rather than spend the account's usage credits ` +
-        `(agents may spend them if the usage reserve allows it, or go on on their API key if that is allowed). `
+          `(agents may spend them if the usage reserve allows it, or go on on their API key if that is allowed). `
       : `Agents claim no new tickets while the rest of ${kept} is kept for people's own work: ` +
-        `${limit.label} is at ${Math.round(limit.percent)}%, and its usage reserve starts at ${reservePercent}%. `
+          `${limit.label} is at ${Math.round(limit.percent)}%, and its usage reserve starts at ${reservePercent}%. `,
+  )
+}
+
+/**
+ * The model a ticket is worked on when `agent` claims it: its own, else the one in the agent's name (see
+ * `workerModel`); null when neither says. Routing may pick another afterwards, never a held-back one (see `routeClaim`).
+ */
+const claimedModel = (ticket: { agentModel: string | null }, agent: string) => ticket.agentModel ?? workerModel(agent)
+
+/**
+ * Turns down claiming a new ticket on a model whose own limit holds it back (see `ClaudeUsage.modelLimitsReached`),
+ * e.g. a Fable ticket once the week's Fable usage is used up. Tickets on other models can still be claimed.
+ */
+function assertModelNotHeld(ticket: Ticket, agent: string) {
+  const model = claimedModel(ticket, agent)
+  const alias = model === null ? null : modelAlias(model)
+  const limit = alias === null ? null : heldModels().get(alias)
+  if (!limit) return
+  const reservePercent = reserveFor(limit, getClaudeUsage().reserve)
+  throw usageReserveError(
+    limit,
+    reservePercent,
+    `Agents claim no new tickets on ${model} while ${limit.label} ` +
+      (reservePercent === null
+        ? 'is used up. '
+        : `is at ${Math.round(limit.percent)}%, and its usage reserve starts at ${reservePercent}%. `) +
+      'Tickets on other models can still be claimed. ',
+  )
+}
+
+/** 429 `usage_reserve_reached` for a limit holding agents back, saying `why`; it asks to retry once the limit resets. */
+function usageReserveError(limit: ClaudeUsageLimit, reservePercent: number | null, why: string) {
+  const resets = limit.resetsAt ? ` It resets at ${limit.resetsAt}.` : ''
   const untilReset = limit.resetsAt ? Math.ceil((Date.parse(limit.resetsAt) - Date.now()) / 1000) : NaN
   const error = new HttpError(
     429,
@@ -958,14 +997,15 @@ function assertBelowUsageReserve() {
   )
   // Until the limit resets; an unknown or past reset time falls back to five minutes.
   error.retryAfter = untilReset > 0 ? untilReset : 300
-  throw error
+  return error
 }
 
 /**
  * Atomically claims the most important unassigned ticket of a column:
  * highest priority first, then earliest due date, then board order.
  * Blocked tickets are skipped: tagged `blocked`, waiting for an unfinished ticket (`blocked by #12`), or with
- * unfinished sub-tickets. Nothing is claimed while the usage reserve holds agents back.
+ * unfinished sub-tickets. Nothing is claimed while the usage reserve holds agents back. Tickets on a model that is
+ * held back (see `heldModels`: its own limit, or the agent's `skipModels`) are skipped too, so the others are worked.
  */
 export function claimNextTicket(boardId: string, input: ClaimNextInput): Ticket {
   touchBoard(boardId)
@@ -973,10 +1013,11 @@ export function claimNextTicket(boardId: string, input: ClaimNextInput): Ticket 
   // Checked even with nothing to claim, so a missing column shows before there is a ticket that can't be claimed.
   if (input.moveTo) resolveColumn(boardId, input.moveTo)
   assertBelowUsageReserve()
+  const held = heldModels(input.skipModels)
   const tagIds = resolveTags(boardId, input.tags ?? [], { create: false })
   const tagFilter = tagIds.map(() => 'AND EXISTS (SELECT 1 FROM ticket_tags WHERE ticket_id = t.id AND tag_id = ?)')
-  const candidates = sql.all<{ id: string; number: number; description: string }>(
-    `SELECT t.id, t.number, t.description FROM tickets t
+  const candidates = sql.all<{ id: string; number: number; description: string; agentModel: string | null }>(
+    `SELECT t.id, t.number, t.description, t.agent_model AS agentModel FROM tickets t
      WHERE t.column_id = ? AND t.assignee IS NULL AND t.archived_at IS NULL ${tagFilter.join(' ')}
        AND NOT EXISTS (SELECT 1 FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id
                        WHERE tt.ticket_id = t.id AND lower(g.name) = ?)
@@ -986,9 +1027,17 @@ export function claimNextTicket(boardId: string, input: ClaimNextInput): Ticket 
     ...tagIds,
     BLOCKED_TAG,
   )
-  const candidate = candidates.find((ticket) => !waitsForOpenTicket(boardId, ticket))
+  let skipped = 0
+  const candidate = candidates.find((ticket) => {
+    if (waitsForOpenTicket(boardId, ticket)) return false
+    if (!isHeldModel(held, claimedModel(ticket, input.agent))) return true
+    skipped++
+    return false
+  })
   if (!candidate) {
-    throw new HttpError(404, 'no_ticket_available', `No unassigned ticket available in "${column.name}"`)
+    const models = [...held.keys()].join(', ')
+    const why = skipped ? ` (skipped ${skipped} on ${models}: agents claim none on it until its usage is back)` : ''
+    throw new HttpError(404, 'no_ticket_available', `No unassigned ticket available in "${column.name}"${why}`)
   }
   return claimTicket(candidate.id, { agent: input.agent, moveTo: input.moveTo })
 }

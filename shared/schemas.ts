@@ -371,6 +371,8 @@ export const claimNextSchema = z.object({
   column: ref,
   tags: z.array(ref).optional(),
   moveTo: ref.optional(),
+  /** Models the agent can't run now, having run out of their own usage limit: tickets on them are skipped. */
+  skipModels: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
 })
 
 export const mergeRunSchema = z.object({ method: z.enum(MERGE_METHODS) })
