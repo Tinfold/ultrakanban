@@ -456,7 +456,7 @@ function place(ticket: Ticket, columnId: string, position?: number) {
  * rule the agent loop tells its own names by (`ours` in scripts/agent-loop/board.sh): the agent's own name (the
  * assignee's up to its first "/"), its loop's (`<agent>-loop`) or one of its workers' (`<agent>/<model>/<effort>`).
  */
-function isAgentOf(assignee: string, actor: string) {
+export function isAgentOf(assignee: string, actor: string) {
   const agent = assignee.split('/')[0]
   return actor === assignee || actor === agent || actor === `${agent}-loop` || actor.startsWith(`${agent}/`)
 }

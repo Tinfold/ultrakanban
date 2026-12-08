@@ -45,6 +45,26 @@ version with only plan, checklist, review and feedback (no filing tickets, epics
 Also: claim/release specific tickets, move to a column/position, comment, edit with optimistic concurrency
 (`ifVersion`), filter tickets, and subscribe to `GET /api/events`.
 
+### Plans
+
+A plan is a goal you give the board (**New ticket → Plan**, or `P` on the board) for its agent to break down into
+epics, tags, tickets, sub-tickets and blockers. Nothing goes on the board until you approve it, so you can let the
+agent draft it, comment on it and have it revise it as often as you like:
+
+1. The agent loop picks the plan up between its tickets' feedback and claiming a new ticket (`PLANS=1`, the default),
+   and runs claude on it at `PLAN_EFFORT` (`high` by default) with the plan's model or the board's. The run reads the
+   repository but changes nothing in it, and posts the plan's first revision: a markdown write-up and a proposal.
+2. On the plan's page, comment on any block of the write-up (the + beside it, or select text) or on any proposed
+   ticket. Comments are drafts until you **Send feedback**; then the agent answers each one, in its thread, in a new
+   revision. Runs on a plan carry on one claude session, so a revision doesn't explore the repository all over again.
+3. **Approve** creates everything at once, in the column you pick, with the blockers written into the tickets'
+   descriptions (`Blocked by #12`), so the agent works them in order like any other tickets.
+
+The board backs off a plan whose runs fail (2, 4, then 8 minutes) and after three failures waits for you to retry it.
+Stopping a run (the plan's Stop button) leaves the plan to you rather than starting it again. A board whose agent is
+off leaves its plans waiting: the plan's page can copy a prompt that has Claude Code draft it with the skill's
+"Plans" section.
+
 ### Agents other than Claude Code
 
 Codex, Gemini CLI, opencode or aider on a local model, or any other agent that can send HTTP requests works the board

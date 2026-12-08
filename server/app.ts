@@ -15,6 +15,7 @@ import { localPullRequestRoutes } from './routes/local-pull-requests.ts'
 import { eventRoutes } from './routes/events.ts'
 import { overviewRoutes } from './routes/overview.ts'
 import { epicRoutes } from './routes/epics.ts'
+import { planRoutes } from './routes/plans.ts'
 import { systemRoutes } from './routes/system.ts'
 import { tagRoutes } from './routes/tags.ts'
 import { ticketRoutes } from './routes/tickets.ts'
@@ -48,6 +49,7 @@ export function createApp(services: AppServices) {
     .route('/overview', overviewRoutes)
     .route('/system', systemRoutes(services))
     .route('/', localPullRequestRoutes)
+    .route('/', planRoutes(services))
     .all('*', (c) => c.json(errorBody('not_found', `No route for ${c.req.method} ${c.req.path}`), 404))
 
   return new Hono().route('/api', api).onError((error, c) => {

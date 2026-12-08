@@ -1,21 +1,25 @@
-import type { Ticket } from '../shared/domain.ts'
+import type { Plan, Ticket } from '../shared/domain.ts'
 import { now, sql } from './db.ts'
 import { getBoard } from './store/boards.ts'
 
 /**
  * Why a ticket needs a person: its agent asked something (`question`), someone has to look at it, e.g. CI that
  * didn't run properly (`attention`), its agent's plan waits for approval (`approval`), a question ticket was answered
- * (`answer`), or its pull request is ready to merge (`ready`).
+ * (`answer`), or its pull request is ready to merge (`ready`). `plan` is about a plan rather than a ticket: a new
+ * revision of it waits for review.
  */
-export type NotificationKind = 'question' | 'attention' | 'approval' | 'answer' | 'ready'
+export type NotificationKind = 'question' | 'attention' | 'approval' | 'answer' | 'ready' | 'plan'
 
 export interface Notification {
   kind: NotificationKind
   boardId: string
   boardName: string
+  /** The ticket it is about; for a `plan` notification, the plan's id, `P<number>` and title. */
   ticketId: string
   ticketNumber: number
   ticketTitle: string
+  /** The plan a `plan` notification is about; left out of the others. */
+  planId?: string
   /** One line, e.g. `#12 needs an answer: Add dark mode`. */
   title: string
   message: string
@@ -32,6 +36,7 @@ const HEADLINES: Record<NotificationKind, string> = {
   approval: 'waits for approval of its plan',
   answer: 'was answered',
   ready: 'is ready to merge',
+  plan: 'is ready for your review',
 }
 
 const isDiscord = (url: URL) =>
@@ -105,6 +110,30 @@ export function createNotifier(send: SendNotification = sendNotification, public
       }
       send(board.notifyUrl, notification).catch((error: unknown) =>
         console.warn(`Notification for ticket ${ticket.id} failed: ${error instanceof Error ? error.message : error}`),
+      )
+      return true
+    },
+    /**
+     * Tells the plan's board that a revision of it waits for review, unless the board has no `notifyUrl`. Each
+     * revision is posted once, so it is only told once.
+     */
+    notifyPlan(plan: Plan, message: string) {
+      const board = getBoard(plan.boardId)
+      if (!board.notifyUrl) return false
+      const notification: Notification = {
+        kind: 'plan',
+        boardId: board.id,
+        boardName: board.name,
+        ticketId: plan.id,
+        ticketNumber: plan.number,
+        ticketTitle: plan.title,
+        planId: plan.id,
+        title: `Plan P${plan.number} ${HEADLINES.plan}: ${plan.title}`,
+        message,
+        url: publicUrl ? `${publicUrl.replace(/\/+$/, '')}/b/${board.id}/plans/${plan.id}` : null,
+      }
+      send(board.notifyUrl, notification).catch((error: unknown) =>
+        console.warn(`Notification for plan ${plan.id} failed: ${error instanceof Error ? error.message : error}`),
       )
       return true
     },
