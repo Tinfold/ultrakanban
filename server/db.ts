@@ -595,6 +595,93 @@ export const MIGRATIONS = [
   -- When the ticket was archived with the rest of its column (POST /columns/:id/archive); cleared when it moves.
   ALTER TABLE tickets ADD COLUMN archived_at TEXT;
   `,
+  `
+  -- Plans (see Plan in shared/domain.ts): a goal the board's agent turns into a proposal of epics, tags and tickets,
+  -- revised with a person in rounds of comments until they approve it, which creates them. Numbered per board.
+  -- claimed_by and the run_ columns are the agent run writing its next revision (POST /plans/:id/claim), until it
+  -- posts one or lets go; a claim without a heartbeat for AGENT_IDLE_MINUTES is over. failures counts failed runs
+  -- in a row (PLAN_MAX_ATTEMPTS), failed_at when the last one failed, for the backoff. run_based_on is the newest
+  -- feedback (its sent_seq) there was when the run started: what came after is for the revision after its.
+  CREATE TABLE plans (
+    id TEXT PRIMARY KEY,
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    goal TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'drafting'
+      CHECK (status IN ('drafting', 'review', 'revising', 'applied', 'discarded')),
+    granularity TEXT NOT NULL DEFAULT 'balanced',
+    target_column_id TEXT REFERENCES columns(id) ON DELETE SET NULL,
+    agent_model TEXT,
+    agent_effort TEXT,
+    created_by TEXT NOT NULL,
+    claimed_by TEXT,
+    run_started_at TEXT,
+    run_seen_at TEXT,
+    run_step TEXT,
+    run_tokens INTEGER,
+    run_based_on INTEGER,
+    stop_requested_at TEXT,
+    stop_requested_by TEXT,
+    failures INTEGER NOT NULL DEFAULT 0,
+    failed_at TEXT,
+    last_error TEXT,
+    approved_by TEXT,
+    approved_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (board_id, number)
+  );
+  CREATE INDEX plans_status ON plans(board_id, status);
+  -- Each version of a plan: its markdown body, and its proposal (a JSON PlanProposal). based_on is the newest comment
+  -- sent (its sent_seq) when the run that wrote it started: comments sent after it are for the next revision.
+  CREATE TABLE plan_revisions (
+    plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    proposal TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    based_on INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (plan_id, number)
+  );
+  -- Comments on plans: on the whole plan, on lines of a revision's body (start_line, end_line and the quote), or on
+  -- one of its proposed items (item_key); replies have a parent. Pending (a draft its author hasn't sent) while
+  -- submitted_at is NULL. sent_seq orders them as they were sent, within the plan (drafts sent together share one):
+  -- timestamps can't, as a run can start in the same millisecond a comment is sent.
+  CREATE TABLE plan_comments (
+    id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    revision INTEGER,
+    parent_id TEXT REFERENCES plan_comments(id) ON DELETE CASCADE,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    start_line INTEGER,
+    end_line INTEGER,
+    quote TEXT,
+    item_key TEXT,
+    submitted_at TEXT,
+    sent_seq INTEGER,
+    resolved_by TEXT,
+    resolved_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX plan_comments_plan ON plan_comments(plan_id, created_at);
+  -- The tickets approving a plan created, by their key in it.
+  CREATE TABLE plan_tickets (
+    plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL,
+    number INTEGER NOT NULL,
+    PRIMARY KEY (plan_id, key)
+  );
+  CREATE INDEX plan_tickets_ticket ON plan_tickets(ticket_id);
+  -- Runs drafting a plan are the board's (no ticket), and counted on their plan too.
+  ALTER TABLE token_usage ADD COLUMN plan_id TEXT REFERENCES plans(id) ON DELETE SET NULL;
+  CREATE INDEX token_usage_plan ON token_usage(plan_id) WHERE plan_id IS NOT NULL;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'
@@ -678,7 +765,7 @@ export function wakeAgent(boardId: string) {
   wokenBoards.add(boardId)
 }
 
-type Table = 'boards' | 'columns' | 'tags' | 'epics' | 'tickets'
+type Table = 'boards' | 'columns' | 'tags' | 'epics' | 'tickets' | 'plans'
 
 /** Updates the given columns of a row, ignoring `undefined` values. */
 export function updateRow(table: Table, id: string, fields: Record<string, SQLInputValue | undefined>) {

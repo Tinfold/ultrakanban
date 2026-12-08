@@ -13,6 +13,9 @@ import {
   LOCAL_PULL_REQUEST_STATES,
   OVERVIEW_RANGES,
   type OverviewRange,
+  PLAN_GRANULARITIES,
+  PLAN_MAX_TICKETS,
+  PLAN_STATUSES,
   parseLocalPullRequestUrl,
   parsePullRequestUrl,
   PRIORITIES,
@@ -670,6 +673,159 @@ export const overviewActivityQuerySchema = overviewQuerySchema.extend({
 
 export const hideAgentsSchema = z.object({ names: z.array(name).min(1).max(100) })
 
+/** A key that names an epic or ticket within a plan, e.g. `T1` or `E2`. */
+const planKey = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z][\w.-]{0,31}$/, 'Use a short key: a letter, then letters, digits, "_", "." or "-", e.g. T1 or E2')
+/** What a plan ticket waits for: another of the plan's tickets by key, or one already on the board as `#12`. */
+const planBlocker = z
+  .string()
+  .trim()
+  .regex(/^(?:[A-Za-z][\w.-]{0,31}|#\d+)$/, "Name a blocker by the plan ticket's key (T1) or a board ticket's #number")
+
+const planEpicSchema = z.object({
+  key: planKey,
+  title: name,
+  description: z.string().max(20_000).default(''),
+  color: color.nullable().default(null),
+})
+
+const planTagSchema = z.object({ name, color: color.nullable().default(null) })
+
+const planTicketSchema = z.object({
+  key: planKey,
+  title: name,
+  description: z.string().max(50_000).default(''),
+  priority: priority.default('none'),
+  tags: z.array(name).max(20).default([]),
+  /** The key of one of the plan's epics, or the title of one of the board's. */
+  epic: z.string().trim().min(1).max(200).nullable().default(null),
+  /** The key of the plan's ticket it is a sub-ticket of. */
+  parent: planKey.nullable().default(null),
+  blockedBy: z.array(planBlocker).max(50).default([]),
+  estimate: ticketSize.nullable().default(null),
+  agentModel: agentModel.default(null),
+  agentEffort: agentEffort.default(null),
+})
+
+/** What a plan revision proposes (see `PlanProposal`). */
+export const planProposalSchema = z.object({
+  epics: z.array(planEpicSchema).max(30).default([]),
+  tags: z.array(planTagSchema).max(50).default([]),
+  tickets: z.array(planTicketSchema).min(1, 'A plan proposes at least one ticket').max(PLAN_MAX_TICKETS),
+  questions: z.array(z.string().trim().min(1).max(2000)).max(30).default([]),
+})
+
+const planGoal = z.string().max(100_000)
+
+/** A new plan (POST /boards/:id/plans): its agent drafts the first revision. */
+export const createPlanSchema = z.object({
+  title: name,
+  goal: planGoal.default(''),
+  granularity: z.enum(PLAN_GRANULARITIES).default('balanced'),
+  /** The column its tickets go to once approved: an id or name; the board's first column when left out. */
+  targetColumn: ref.nullable().optional(),
+  agentModel: agentModel.optional(),
+  agentEffort: agentEffort.optional(),
+})
+
+export const updatePlanSchema = z.object({
+  title: name.optional(),
+  goal: planGoal.optional(),
+  granularity: z.enum(PLAN_GRANULARITIES).optional(),
+  targetColumn: ref.nullable().optional(),
+  agentModel: agentModel.optional(),
+  agentEffort: agentEffort.optional(),
+})
+
+export const listPlansQuerySchema = z.object({
+  status: z.array(z.enum(PLAN_STATUSES)).optional(),
+})
+
+/** An agent taking a plan to write its next revision (POST /plans/:id/claim, or claim-next for the board's loop). */
+export const claimPlanSchema = z.object({ agent: name })
+
+/** What the run working on a plan is doing (POST /plans/:id/heartbeat). */
+export const planHeartbeatSchema = z.object({
+  step: z.string().trim().max(200).optional(),
+  tokens: z.int().min(0).optional(),
+})
+
+/**
+ * The run working on a plan letting go of it without a revision (DELETE /plans/:id/claim). With an `error`, the run
+ * failed: it counts towards `PLAN_MAX_ATTEMPTS`, and the next run waits a little longer.
+ */
+export const releasePlanSchema = z.object({
+  error: z.string().trim().min(1).max(4000).nullable().optional(),
+})
+
+/** A new revision of a plan, from the agent working on it (POST /plans/:id/revisions). */
+export const postPlanRevisionSchema = z.object({
+  agent: name.optional(),
+  /** Markdown: the plan as people read and comment on it. */
+  body: z.string().trim().min(1).max(200_000),
+  proposal: planProposalSchema,
+  /** What changed since the last revision and why; for the first, a line on the approach. */
+  summary: z.string().trim().max(20_000).default(''),
+  /** Answers to comments, posted as replies in their threads; `resolve` marks the thread resolved. */
+  replies: z
+    .array(
+      z.object({
+        comment: z.string().trim().min(1).max(100),
+        body: z.string().trim().min(1).max(20_000),
+        resolve: z.boolean().default(false),
+      }),
+    )
+    .max(200)
+    .default([]),
+})
+
+export const planAnchorSchema = z
+  .object({
+    startLine: z.int().min(1),
+    endLine: z.int().min(1),
+    quote: z.string().max(2000).default(''),
+  })
+  .refine((anchor) => anchor.startLine <= anchor.endLine, { message: 'startLine must not be after endLine' })
+
+/** A comment on a plan: on the whole of it, on lines of a revision (`anchor`), or on a proposed item (`itemKey`). */
+export const planCommentSchema = z
+  .object({
+    body: z.string().trim().min(1).max(20_000),
+    /** The revision it is on; the latest when left out. */
+    revision: z.int().min(1).optional(),
+    /** The id of the comment it replies to. */
+    parent: z.string().trim().min(1).max(100).optional(),
+    anchor: planAnchorSchema.optional(),
+    itemKey: planKey.optional(),
+    /** Keep it as a draft only its author sees, until they send their feedback (POST /plans/:id/feedback). */
+    pending: z.boolean().default(false),
+  })
+  .refine((input) => !(input.parent && (input.anchor || input.itemKey)), {
+    message: 'A reply goes where the comment it replies to is: leave out anchor and itemKey',
+  })
+
+/** Edits a comment's body (its author, while pending), or resolves or reopens its thread. */
+export const updatePlanCommentSchema = z
+  .object({ body: z.string().trim().min(1).max(20_000).optional(), resolved: z.boolean().optional() })
+  .refine((input) => input.body !== undefined || input.resolved !== undefined, {
+    message: 'Say what to change: body or resolved',
+  })
+
+/** Sends the actor's pending comments to the agent, with an overall comment if given (POST /plans/:id/feedback). */
+export const sendPlanFeedbackSchema = z.object({ body: z.string().trim().max(20_000).optional() })
+
+/** Approves a plan's latest revision, creating what it proposes (POST /plans/:id/approve). */
+export const applyPlanSchema = z.object({
+  /** The revision being approved: refused with 409 `plan_changed` if a newer one came in meanwhile. */
+  revision: z.int().min(1).optional(),
+  /** The column its tickets go to; the plan's `targetColumnId` (or the board's first column) when left out. */
+  column: ref.optional(),
+  /** Keys of proposed tickets not to create; references to them are dropped. */
+  exclude: z.array(planKey).max(PLAN_MAX_TICKETS).default([]),
+})
+
 export const BOARD_EXPORT_FORMAT = 'ultrakanban/board@1'
 
 export const boardExportSchema = z.object({
@@ -760,3 +916,9 @@ export type JevSuggestionInput = z.input<typeof jevSuggestionSchema>
 export type RecordUsage = z.output<typeof recordUsageSchema>
 export type RecordRun = z.output<typeof recordRunSchema>
 export type BoardExport = z.output<typeof boardExportSchema>
+export type CreatePlanInput = z.input<typeof createPlanSchema>
+export type UpdatePlanInput = z.input<typeof updatePlanSchema>
+export type PostPlanRevisionInput = z.input<typeof postPlanRevisionSchema>
+export type PlanCommentInput = z.input<typeof planCommentSchema>
+export type UpdatePlanCommentInput = z.input<typeof updatePlanCommentSchema>
+export type ApplyPlanInput = z.input<typeof applyPlanSchema>

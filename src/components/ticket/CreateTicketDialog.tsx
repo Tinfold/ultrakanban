@@ -1,6 +1,23 @@
-import { CalendarIcon, CpuIcon, FileTextIcon, GaugeIcon, LayersIcon, TagIcon, UserRoundIcon } from 'lucide-react'
+import {
+  CalendarIcon,
+  ClipboardListIcon,
+  CpuIcon,
+  FileTextIcon,
+  GaugeIcon,
+  LayersIcon,
+  SquareKanbanIcon,
+  TagIcon,
+  UserRoundIcon,
+} from 'lucide-react'
 import { type FormEvent, useRef, useState } from 'react'
-import { AGENT_DEFAULTS, type AgentEffort, isClaudeModel, type Priority, TICKET_TEMPLATES } from '@shared/domain'
+import {
+  AGENT_DEFAULTS,
+  type AgentEffort,
+  isClaudeModel,
+  type Plan,
+  type Priority,
+  TICKET_TEMPLATES,
+} from '@shared/domain'
 import { EpicChip } from '@/components/common/EpicChip'
 import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { ColorDot, TagChip } from '@/components/common/TagChip'
@@ -18,7 +35,9 @@ import { Input } from '@/components/ui/input'
 import { Kbd } from '@/components/ui/kbd'
 import { formatDueDate } from '@/lib/format'
 import { PRIORITY_LABELS } from '@/lib/priority'
+import { cn } from '@/lib/utils'
 import { useBoardContext } from '../board/board-context'
+import { CreatePlanForm } from '../plan/CreatePlanForm'
 import { AgentSuggestionButton } from './AgentSuggestionButton'
 import { JevSuggestionButton } from './JevSuggestionButton'
 import { DescriptionEditor } from './DescriptionEditor'
@@ -34,36 +53,102 @@ import {
   TemplatePicker,
 } from './pickers'
 
+export type CreateMode = 'ticket' | 'plan'
+
 interface CreateTicketDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  /** What the dialog creates, while it is open: a ticket, or a plan of tickets for the agent to draft. */
+  open: CreateMode | null
+  onOpenChange: (open: CreateMode | null) => void
   onCreated: (ticketId: string) => void
+  onPlanCreated: (plan: Plan) => void
   /** The epic the new ticket starts in, e.g. the one the board is filtered to. */
   epicId?: string | null
 }
 
-export function CreateTicketDialog({ open, onOpenChange, onCreated, epicId = null }: CreateTicketDialogProps) {
-  const createdId = useRef<string | null>(null)
+/** Switches the dialog between a new ticket and a new plan. */
+function ModeSwitch({ mode, onChange }: { mode: CreateMode; onChange: (mode: CreateMode) => void }) {
+  const options = [
+    { value: 'ticket', label: 'Ticket', icon: SquareKanbanIcon, active: 'bg-background text-foreground shadow-xs' },
+    {
+      value: 'plan',
+      label: 'Plan',
+      icon: ClipboardListIcon,
+      active: 'bg-violet-600 text-white shadow-xs',
+    },
+  ] as const
+  return (
+    <div role="tablist" aria-label="Create" className="inline-flex rounded-lg bg-muted p-0.5">
+      {options.map(({ value, label, icon: Icon, active }) => (
+        <button
+          key={value}
+          type="button"
+          role="tab"
+          aria-selected={mode === value}
+          title={value === 'plan' ? 'The agent drafts epics, tickets, tags and blockers for you to approve' : undefined}
+          onClick={() => onChange(value)}
+          className={cn(
+            'flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground',
+            mode === value && active,
+            mode === value && value === 'plan' && 'hover:text-white',
+          )}
+        >
+          <Icon className="size-3.5" />
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function CreateTicketDialog({
+  open,
+  onOpenChange,
+  onCreated,
+  onPlanCreated,
+  epicId = null,
+}: CreateTicketDialogProps) {
+  const created = useRef<{ ticketId: string } | { plan: Plan } | null>(null)
+  const [mode, setMode] = useState<CreateMode>(open ?? 'ticket')
+  // Each time it opens, it starts as what it was opened for.
+  const [openedAs, setOpenedAs] = useState(open)
+  if (open !== openedAs) {
+    setOpenedAs(open)
+    if (open) setMode(open)
+  }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={!!open} onOpenChange={(next) => onOpenChange(next ? mode : null)}>
       <DialogContent
-        className="gap-0 p-0 sm:max-w-2xl"
+        className={cn('gap-0 p-0 sm:max-w-2xl', mode === 'plan' && 'border-violet-500/40')}
         onCloseAutoFocus={(event) => {
-          // Open the new ticket only once this dialog is gone; returning focus first would dismiss it.
-          if (!createdId.current) return
+          // Open what was created only once this dialog is gone; returning focus first would dismiss it.
+          const done = created.current
+          if (!done) return
           event.preventDefault()
-          onCreated(createdId.current)
-          createdId.current = null
+          created.current = null
+          if ('plan' in done) onPlanCreated(done.plan)
+          else onCreated(done.ticketId)
         }}
       >
-        {open && (
+        <div className="px-5 pt-4">
+          <ModeSwitch mode={mode} onChange={setMode} />
+        </div>
+        {open && mode === 'ticket' && (
           <CreateTicketForm
             initialEpicId={epicId}
-            onDone={() => onOpenChange(false)}
+            onDone={() => onOpenChange(null)}
             onCreated={(ticketId) => {
-              createdId.current = ticketId
-              onOpenChange(false)
+              created.current = { ticketId }
+              onOpenChange(null)
+            }}
+          />
+        )}
+        {open && mode === 'plan' && (
+          <CreatePlanForm
+            onDone={() => onOpenChange(null)}
+            onCreated={(plan) => {
+              created.current = { plan }
+              onOpenChange(null)
             }}
           />
         )}
@@ -135,8 +220,8 @@ function CreateTicketForm({ initialEpicId, onDone, onCreated }: CreateTicketForm
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void submit()
       }}
     >
-      <DialogHeader className="px-5 pt-5">
-        <DialogTitle className="text-sm text-muted-foreground">New ticket</DialogTitle>
+      <DialogHeader className="sr-only">
+        <DialogTitle>New ticket</DialogTitle>
         <DialogDescription className="sr-only">Create a ticket on {detail.board.name}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2 px-5 py-3">

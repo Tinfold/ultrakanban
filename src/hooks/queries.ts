@@ -28,6 +28,10 @@ export const queryKeys = {
   claudeUsage: ['claude-usage'] as const,
   setup: ['setup'] as const,
   agentServices: ['agent-services'] as const,
+  plans: (boardId: string) => ['plans', boardId] as const,
+  /** Not under `plans`: a plan's id is enough to find it. Live updates refetch all of them. */
+  plan: (planId: string) => ['plan', planId] as const,
+  allPlans: ['plan'] as const,
   localPullRequests: (boardId: string) => ['local-pull-request', boardId] as const,
   localPullRequest: (boardId: string, number: number) => ['local-pull-request', boardId, number] as const,
   localPullRequestCommits: (boardId: string, number: number) =>
@@ -47,6 +51,14 @@ export const useBoard = (boardId: string) =>
     select: withoutPendingDeletes,
     retry: false,
   })
+
+/** The board's plans, newest first. */
+export const usePlans = (boardId: string) =>
+  useQuery({ queryKey: queryKeys.plans(boardId), queryFn: () => api.listPlans(boardId) })
+
+/** A plan with its revisions and comments. */
+export const usePlan = (planId: string) =>
+  useQuery({ queryKey: queryKeys.plan(planId), queryFn: () => api.getPlan(planId) })
 
 export const useTicketActivity = (ticketId: string) =>
   useQuery({ queryKey: queryKeys.activity(ticketId), queryFn: () => api.listActivity(ticketId) })

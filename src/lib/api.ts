@@ -26,6 +26,10 @@ import type {
   OverviewActivity,
   OverviewRange,
   LiveRun,
+  Plan,
+  PlanComment,
+  PlanDetail,
+  PlanStatus,
   RunRecord,
   SetupStatus,
   Tag,
@@ -38,6 +42,11 @@ import type {
   CreateColumnInput,
   CreateEpicInput,
   CreateGitHubRepoInput,
+  CreatePlanInput,
+  ApplyPlanInput,
+  PlanCommentInput,
+  UpdatePlanCommentInput,
+  UpdatePlanInput,
   CreateTagInput,
   CreateTicketInput,
   LocalPullRequestCommentInput,
@@ -128,6 +137,32 @@ export const api = {
   createEpic: (boardId: string, input: CreateEpicInput) => request<Epic>('POST', `/boards/${boardId}/epics`, input),
   updateEpic: (epicId: string, input: UpdateEpicInput) => request<Epic>('PATCH', `/epics/${epicId}`, input),
   deleteEpic: (epicId: string) => request<void>('DELETE', `/epics/${epicId}`),
+
+  /** The board's plans, newest first: all of them, or only those in `statuses`. */
+  listPlans: (boardId: string, statuses?: PlanStatus[]) => {
+    const search = new URLSearchParams()
+    for (const status of statuses ?? []) search.append('status', status)
+    return request<Plan[]>('GET', `/boards/${boardId}/plans${search.size ? `?${search}` : ''}`)
+  },
+  getPlan: (planId: string) => request<PlanDetail>('GET', `/plans/${planId}`),
+  createPlan: (boardId: string, input: CreatePlanInput) => request<Plan>('POST', `/boards/${boardId}/plans`, input),
+  updatePlan: (planId: string, input: UpdatePlanInput) => request<Plan>('PATCH', `/plans/${planId}`, input),
+  deletePlan: (planId: string) => request<void>('DELETE', `/plans/${planId}`),
+  commentOnPlan: (planId: string, input: PlanCommentInput) =>
+    request<PlanComment>('POST', `/plans/${planId}/comments`, input),
+  updatePlanComment: (planId: string, commentId: string, input: UpdatePlanCommentInput) =>
+    request<PlanComment>('PATCH', `/plans/${planId}/comments/${commentId}`, input),
+  deletePlanComment: (planId: string, commentId: string) =>
+    request<void>('DELETE', `/plans/${planId}/comments/${commentId}`),
+  /** Sends the actor's draft comments (and `body`, if any) to the plan's agent for a new revision. */
+  sendPlanFeedback: (planId: string, body?: string) =>
+    request<PlanDetail>('POST', `/plans/${planId}/feedback`, body ? { body } : {}),
+  /** Approves the plan's latest revision, creating its tickets, epics, tags and blockers. */
+  applyPlan: (planId: string, input: ApplyPlanInput) => request<PlanDetail>('POST', `/plans/${planId}/approve`, input),
+  discardPlan: (planId: string) => request<Plan>('POST', `/plans/${planId}/discard`),
+  reopenPlan: (planId: string) => request<Plan>('POST', `/plans/${planId}/reopen`),
+  retryPlan: (planId: string) => request<Plan>('POST', `/plans/${planId}/retry`),
+  stopPlanRun: (planId: string) => request<Plan>('POST', `/plans/${planId}/stop`),
 
   /** A model and effort for a ticket about to be created, from how similar tickets went. */
   agentSuggestion: (boardId: string, input: { title: string; tags: string[]; steps: number }) => {

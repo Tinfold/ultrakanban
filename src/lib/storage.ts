@@ -44,6 +44,10 @@ export const storageKeys = {
   mergeMethod: 'ultrakanban:merge-method',
   overviewIdleAgents: 'ultrakanban:overview-idle-agents',
   overviewRange: 'ultrakanban:overview-range',
+  /** Whether the board's plans lane is folded to a strip. */
+  plansLaneFolded: (boardId: string) => `ultrakanban:plans-lane-folded:${boardId}`,
+  /** The settings a new plan starts with: the last ones used. */
+  planDefaults: 'ultrakanban:plan-defaults',
   theme: 'ultrakanban:theme',
   view: (boardId: string) => `ultrakanban:view:${boardId}`,
 }

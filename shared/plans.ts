@@ -1,0 +1,232 @@
+import type { PlanProposal, PlanTicket } from './domain.ts'
+
+/** A plan ticket's reference to a ticket already on the board, rather than to another of the plan's: `#12`. */
+export const BOARD_TICKET_REF = /^#(\d+)$/
+
+/** Where the UI shows a plan. */
+export const planUrl = (boardId: string, planId: string) => `/b/${boardId}/plans/${planId}`
+
+/** What the board already has, for checking a proposal's references to it. */
+export interface BoardRefs {
+  /** Its epics' titles (matched case-insensitively). */
+  epicTitles: string[]
+  /** Its tickets' numbers. */
+  ticketNumbers: number[]
+}
+
+/**
+ * What a ticket waits for within the plan, by key: its blockers, and its sub-tickets (the board's agent doesn't claim
+ * a ticket before its sub-tickets are finished). References to the board's tickets (`#12`) are left out.
+ */
+function waitsFor(tickets: PlanTicket[]) {
+  const keys = new Set(tickets.map((ticket) => ticket.key))
+  const edges = new Map<string, Set<string>>(tickets.map((ticket) => [ticket.key, new Set<string>()]))
+  for (const ticket of tickets) {
+    for (const blocker of ticket.blockedBy) if (keys.has(blocker)) edges.get(ticket.key)!.add(blocker)
+    if (ticket.parent && keys.has(ticket.parent)) edges.get(ticket.parent)!.add(ticket.key)
+  }
+  return edges
+}
+
+/** A cycle in `edges` as the keys along it (the first repeated at the end), or null when there is none. */
+function findCycle(edges: Map<string, Set<string>>): string[] | null {
+  const state = new Map<string, 'visiting' | 'done'>()
+  const path: string[] = []
+  const visit = (key: string): string[] | null => {
+    if (state.get(key) === 'done') return null
+    if (state.get(key) === 'visiting') return [...path.slice(path.indexOf(key)), key]
+    state.set(key, 'visiting')
+    path.push(key)
+    for (const next of edges.get(key) ?? []) {
+      const cycle = visit(next)
+      if (cycle) return cycle
+    }
+    path.pop()
+    state.set(key, 'done')
+    return null
+  }
+  for (const key of edges.keys()) {
+    const cycle = visit(key)
+    if (cycle) return cycle
+  }
+  return null
+}
+
+/**
+ * What is wrong with a proposal, for its agent to fix before it is accepted: keys used twice, references to epics,
+ * parents and blockers that don't exist, and tickets that would wait for each other forever. Empty when it is fine.
+ * Given the board's epics and tickets, references to those are checked too.
+ */
+export function proposalProblems(proposal: PlanProposal, board?: BoardRefs): string[] {
+  const problems: string[] = []
+  const epicKeys = new Set<string>()
+  for (const epic of proposal.epics) {
+    if (epicKeys.has(epic.key)) problems.push(`Epic key ${epic.key} is used twice`)
+    epicKeys.add(epic.key)
+  }
+  const ticketKeys = new Set<string>()
+  for (const ticket of proposal.tickets) {
+    if (ticketKeys.has(ticket.key)) problems.push(`Ticket key ${ticket.key} is used twice`)
+    else if (epicKeys.has(ticket.key)) problems.push(`Key ${ticket.key} is both an epic's and a ticket's`)
+    ticketKeys.add(ticket.key)
+  }
+  const epicTitles = new Set(board?.epicTitles.map((title) => title.toLowerCase()))
+  const planEpicTitles = new Set(proposal.epics.map((epic) => epic.title.toLowerCase()))
+  const ticketNumbers = new Set(board?.ticketNumbers)
+  for (const ticket of proposal.tickets) {
+    const { key } = ticket
+    if (ticket.epic !== null && !epicKeys.has(ticket.epic)) {
+      const title = ticket.epic.toLowerCase()
+      if (board && !epicTitles.has(title) && !planEpicTitles.has(title)) {
+        problems.push(
+          `${key}'s epic "${ticket.epic}" is neither the key of one of the plan's epics nor the title of one of the board's`,
+        )
+      }
+    }
+    if (ticket.parent !== null) {
+      if (ticket.parent === key) problems.push(`${key} can't be its own parent`)
+      else if (!ticketKeys.has(ticket.parent))
+        problems.push(`${key}'s parent ${ticket.parent} isn't one of the plan's tickets`)
+    }
+    for (const blocker of ticket.blockedBy) {
+      const number = BOARD_TICKET_REF.exec(blocker)?.[1]
+      if (number) {
+        if (board && !ticketNumbers.has(Number(number)))
+          problems.push(`${key} is blocked by ${blocker}, which isn't on the board`)
+      } else if (blocker === key) {
+        problems.push(`${key} can't be blocked by itself`)
+      } else if (!ticketKeys.has(blocker)) {
+        problems.push(`${key} is blocked by ${blocker}, which is neither one of the plan's tickets nor a #number`)
+      }
+    }
+  }
+  const cycle = findCycle(waitsFor(proposal.tickets))
+  if (cycle) {
+    problems.push(
+      `${cycle.join(' → ')} wait for each other, so none of them could ever start (a ticket waits for its blockers and for its sub-tickets)`,
+    )
+  }
+  return problems
+}
+
+/**
+ * The plan's tickets in the order they can be worked: in waves, the first of tickets that wait for none of the plan's
+ * others, each next one of tickets that wait only for those of the waves before (see `waitsFor`). Keys in plan order
+ * within a wave. Tickets in a cycle, which `proposalProblems` turns down, come last.
+ */
+export function planWaves(tickets: PlanTicket[]): string[][] {
+  const edges = waitsFor(tickets)
+  const wave = new Map<string, number>()
+  const visiting = new Set<string>()
+  const depth = (key: string): number => {
+    const known = wave.get(key)
+    if (known !== undefined) return known
+    if (visiting.has(key)) return Number.POSITIVE_INFINITY
+    visiting.add(key)
+    let deepest = -1
+    for (const next of edges.get(key) ?? []) deepest = Math.max(deepest, depth(next))
+    visiting.delete(key)
+    const own = deepest + 1
+    wave.set(key, own)
+    return own
+  }
+  const waves: string[][] = []
+  const stuck: string[] = []
+  for (const ticket of tickets) {
+    const index = depth(ticket.key)
+    if (!Number.isFinite(index)) stuck.push(ticket.key)
+    else (waves[index] ??= []).push(ticket.key)
+  }
+  const ordered = waves.filter(Boolean)
+  return stuck.length ? [...ordered, stuck] : ordered
+}
+
+/**
+ * The order to create the plan's tickets in: each parent before its sub-tickets, which need it to exist. Otherwise in
+ * plan order.
+ */
+export function creationOrder(tickets: PlanTicket[]): PlanTicket[] {
+  const byKey = new Map(tickets.map((ticket) => [ticket.key, ticket]))
+  const placed = new Set<string>()
+  const order: PlanTicket[] = []
+  const place = (ticket: PlanTicket, seen: Set<string>) => {
+    if (placed.has(ticket.key) || seen.has(ticket.key)) return
+    seen.add(ticket.key)
+    const parent = ticket.parent ? byKey.get(ticket.parent) : undefined
+    if (parent) place(parent, seen)
+    placed.add(ticket.key)
+    order.push(ticket)
+  }
+  for (const ticket of tickets) place(ticket, new Set())
+  return order
+}
+
+/**
+ * The key of the plan's epic a ticket's `epic` names: by its key, or by its title (case-insensitively). Null when it
+ * names none of the plan's, e.g. one of the board's epics, or no epic.
+ */
+export function planEpicKey(proposal: Pick<PlanProposal, 'epics'>, ref: string | null): string | null {
+  if (ref === null) return null
+  const title = ref.toLowerCase()
+  return (
+    proposal.epics.find((epic) => epic.key === ref)?.key ??
+    proposal.epics.find((epic) => epic.title.toLowerCase() === title)?.key ??
+    null
+  )
+}
+
+/**
+ * The proposal without the given tickets, as approving it with them left out creates it: references to them (as a
+ * parent or a blocker) are dropped, and epics none of the remaining tickets are in go too.
+ */
+export function withoutTickets(proposal: PlanProposal, exclude: Iterable<string>): PlanProposal {
+  const left = new Set(exclude)
+  if (!left.size) return proposal
+  const tickets = proposal.tickets
+    .filter((ticket) => !left.has(ticket.key))
+    .map((ticket) => ({
+      ...ticket,
+      parent: ticket.parent && left.has(ticket.parent) ? null : ticket.parent,
+      blockedBy: ticket.blockedBy.filter((blocker) => !left.has(blocker)),
+    }))
+  const usedEpics = new Set(tickets.map((ticket) => planEpicKey(proposal, ticket.epic)))
+  return { ...proposal, tickets, epics: proposal.epics.filter((epic) => usedEpics.has(epic.key)) }
+}
+
+/** How a proposal's tickets changed from one revision to the next, by key. */
+export interface ProposalChanges {
+  added: string[]
+  removed: string[]
+  /** Keys of tickets in both whose content differs, with the fields that changed. */
+  changed: { key: string; fields: string[] }[]
+}
+
+const TICKET_FIELDS = [
+  'title',
+  'description',
+  'priority',
+  'tags',
+  'epic',
+  'parent',
+  'blockedBy',
+  'estimate',
+  'agentModel',
+  'agentEffort',
+] as const satisfies readonly (keyof PlanTicket)[]
+
+export function proposalChanges(before: PlanProposal, after: PlanProposal): ProposalChanges {
+  const old = new Map(before.tickets.map((ticket) => [ticket.key, ticket]))
+  const keys = new Set(after.tickets.map((ticket) => ticket.key))
+  const changed: ProposalChanges['changed'] = []
+  for (const ticket of after.tickets) {
+    const previous = old.get(ticket.key)
+    if (!previous) continue
+    const fields = TICKET_FIELDS.filter((field) => JSON.stringify(previous[field]) !== JSON.stringify(ticket[field]))
+    if (fields.length) changed.push({ key: ticket.key, fields })
+  }
+  return {
+    added: after.tickets.filter((ticket) => !old.has(ticket.key)).map((ticket) => ticket.key),
+    removed: before.tickets.filter((ticket) => !keys.has(ticket.key)).map((ticket) => ticket.key),
+    changed,
+  }
+}

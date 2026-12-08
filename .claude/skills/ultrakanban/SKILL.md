@@ -314,3 +314,69 @@ it until they are all finished, then hands it out again for whatever is left. So
 with what you split it into and release it back to its column (`POST /api/tickets/$TICKET/release` with
 `{"agent":"<you>","moveTo":"Todo"}`). `GET /api/tickets/$TICKET/children` lists them. Sub-tickets waiting on one
 another say so in their descriptions (`Blocked by #12`).
+
+## Plans
+
+A plan (`P3` on the board, violet) is a goal a person gives the board for you to turn into a proposal of epics, tags
+and tickets with their blockers. They comment on it, line by line or ticket by ticket, and you revise it, until they
+approve it: then the board creates everything at once. **Never create the tickets, epics or tags yourself**, and
+change no code while planning: read the repository as much as you need, nothing more.
+
+1. Take it: `POST /api/plans/$PLAN/claim` with `{"agent":"$ME"}` (the agent loop claims it for its runs). While you
+   work, `POST /api/plans/$PLAN/heartbeat` with `{"step":"what you are doing"}` every few minutes (the loop does that
+   for its runs); one that answers 409 means the plan no longer waits for you: stop.
+2. Read it: `GET /api/plans/$PLAN` has its `goal`, its `granularity`, its `revisions` (the latest last, with its
+   `body` and `proposal`) and its `feedback`: the comments since your last revision. A comment's `anchor`
+   (`startLine`, `endLine`, `quote`) is the lines of your latest body it is about; its `itemKey` is the key of a
+   ticket or epic of your proposal; a reply has a `parentId`. Read the whole thread a reply is in (`comments`).
+3. Post the revision: `POST /api/plans/$PLAN/revisions` with:
+
+```json
+{
+  "body": "# Dark mode\n\nThe write-up people comment on…",
+  "summary": "Split the toggle ticket in two; dropped the docs epic",
+  "proposal": {
+    "epics": [{ "key": "E1", "title": "Dark mode", "description": "What it is and why", "color": "violet" }],
+    "tags": [{ "name": "frontend", "color": "teal" }],
+    "tickets": [
+      {
+        "key": "T1",
+        "title": "Theme tokens",
+        "description": "What, where, and\n- [ ] steps to check off",
+        "priority": "high",
+        "tags": ["frontend"],
+        "epic": "E1",
+        "estimate": "M",
+        "agentModel": "sonnet",
+        "agentEffort": "medium"
+      },
+      { "key": "T2", "title": "Settings toggle", "description": "…", "epic": "E1", "blockedBy": ["T1", "#12"] },
+      { "key": "T3", "title": "Toggle docs", "description": "…", "parent": "T2" }
+    ],
+    "questions": ["Should the theme follow the system setting by default?"]
+  },
+  "replies": [{ "comment": "<comment id>", "body": "Done: split into T2 and T4.", "resolve": true }]
+}
+```
+
+- **Keys** (`T1`, `E1`) are how comments and blockers refer to things: keep a ticket's key when you revise it, give
+  a new ticket a new key, and never reuse a dropped one.
+- **`epic`** is the key of one of the proposal's epics, or the title of one of the board's (reused, not created
+  again). **`blockedBy`** lists keys of the plan's tickets, or `#12` for a ticket on the board; nothing may wait for
+  itself, in a circle. **`parent`** makes a sub-ticket of another of the plan's tickets; a parent waits for its
+  sub-tickets, so a sub-ticket can't be blocked by its parent.
+- **`tags`** are names: the board's are reused, new ones are created, with the color `proposal.tags` gives them.
+  Colors: gray, red, orange, amber, green, teal, blue, indigo, violet, pink. `priority`: none, low, medium, high,
+  urgent. `estimate`: S, M, L. `agentModel`/`agentEffort`: as for filing tickets (see "Creating tickets"); leave them
+  out when unsure.
+- **Granularity**: `coarse` is a handful of big tickets; `balanced` is tickets one agent run can finish in one pull
+  request; `fine` is small, independent steps that can run in parallel.
+- Each ticket is worked later by an agent that never saw the plan: its description must stand on its own, with
+  what to do, where (files, modules), and a `- [ ]` checklist that says when it is done. At most 100 tickets.
+- The **body** is what people comment on, block by block: the approach and why, decisions and the alternatives you
+  ruled out, risks, the order of work, and what is out of scope. Keep it to short paragraphs and lists, one idea
+  each, and don't repeat the tickets' descriptions in it: the board shows the tickets beside it.
+- Reply to every comment in `feedback` (`replies`), resolving it when you did what it asks. When something is
+  unclear, don't wait: post a complete plan on your best assumptions, and put what you need answered in `questions`.
+- A proposal that doesn't hold up is turned down with 400 `invalid_proposal`, and `error.details.problems` lists
+  what to fix: fix it and post again. Once the revision is in, your part is done until there is new feedback.
