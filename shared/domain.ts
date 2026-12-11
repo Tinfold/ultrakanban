@@ -81,6 +81,13 @@ export const CANCELLED_COLUMN = 'cancelled'
 export const BACKLOG_COLUMN = 'backlog'
 
 /**
+ * Name of the column (case-insensitive) the board's agent claims tickets from: the default of the agent loop's
+ * TODO_COLUMN. A ticket that becomes there to claim wakes the agent up (as does one in the backlog, on a board whose
+ * agent works the backlog).
+ */
+export const TODO_COLUMN = 'todo'
+
+/**
  * Name of the column (case-insensitive) the board's agent works its tickets in: the default of the agent loop's
  * IN_PROGRESS_COLUMN, which scripts/agent-board.sh keeps. Someone other than its agent moving a ticket the agent holds
  * into it asks for more work on it, so the board wakes the agent up for it, as for a comment.
