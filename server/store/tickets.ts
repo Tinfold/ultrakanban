@@ -628,9 +628,9 @@ export function updateTicket(id: string, input: UpdateTicketInput, actor: string
     due_date: has('dueDate') ? input.dueDate : undefined,
     agent_effort: has('agentEffort') ? input.agentEffort : undefined,
     agent_model: has('agentModel') ? input.agentModel : undefined,
-    agent_docker: has('agentDocker') ? (input.agentDocker == null ? null : Number(input.agentDocker)) : undefined,
-    no_auto_merge: has('noAutoMerge') ? Number(input.noAutoMerge) : undefined,
-    agent_ultracode: has('agentUltracode') ? Number(input.agentUltracode) : undefined,
+    agent_docker: has('agentDocker') ? input.agentDocker : undefined,
+    no_auto_merge: has('noAutoMerge') ? input.noAutoMerge : undefined,
+    agent_ultracode: has('agentUltracode') ? input.agentUltracode : undefined,
   })
 
   if (input.tags) {

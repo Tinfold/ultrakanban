@@ -99,12 +99,9 @@ const jevThreshold = z.number().min(0).max(1).nullable()
 /** Skips the merged-pull-request requirement of the board's done column. Meant for humans, not agents. */
 const force = z.boolean().optional()
 
-export const createBoardSchema = z.object({
-  name,
+/** The board settings that creating and updating a board take alike. */
+const boardSettings = {
   description: z.string().max(5000).optional(),
-  columns: z.array(name).max(50).optional(),
-  reviewColumn: ref.optional(),
-  doneColumn: ref.optional(),
   githubRepo: githubRepo.optional(),
   localRepoPath: localRepoPath.optional(),
   agentEnabled: z.boolean().optional(),
@@ -133,41 +130,21 @@ export const createBoardSchema = z.object({
   jevOnlyLower: z.boolean().optional(),
   jevCombine: z.enum(JEV_COMBINES).nullable().optional(),
   jevMode: z.enum(JEV_MODES).nullable().optional(),
+}
+
+export const createBoardSchema = z.object({
+  name,
+  columns: z.array(name).max(50).optional(),
+  reviewColumn: ref.optional(),
+  doneColumn: ref.optional(),
+  ...boardSettings,
 })
 
 export const updateBoardSchema = z.object({
   name: name.optional(),
-  description: z.string().max(5000).optional(),
   reviewColumn: ref.nullable().optional(),
   doneColumn: ref.nullable().optional(),
-  githubRepo: githubRepo.optional(),
-  localRepoPath: localRepoPath.optional(),
-  agentEnabled: z.boolean().optional(),
-  agentName: agentName.optional(),
-  agentModel: agentModel.optional(),
-  agentEffort: agentEffort.optional(),
-  agentConcurrency: agentConcurrency.optional(),
-  agentMaxTurns: agentMaxTurns.optional(),
-  agentConflictConcurrency: agentConflictConcurrency.optional(),
-  agentConflictModel: agentModel.optional(),
-  agentConflictEffort: agentEffort.optional(),
-  agentCiModel: agentModel.optional(),
-  agentCiEffort: agentEffort.optional(),
-  agentBacklog: z.boolean().optional(),
-  agentAllSkills: z.boolean().optional(),
-  agentDocker: z.boolean().optional(),
-  autoMerge: z.boolean().optional(),
-  ignoreBillingFailures: z.boolean().optional(),
-  deleteMergedBranches: z.boolean().optional(),
-  archiveDoneDays: archiveDoneDays.optional(),
-  approvalSize: ticketSize.nullable().optional(),
-  notifyUrl: notifyUrl.optional(),
-  jevEnabled: z.boolean().optional(),
-  jevModels: jevModels.optional(),
-  jevThreshold: jevThreshold.optional(),
-  jevOnlyLower: z.boolean().optional(),
-  jevCombine: z.enum(JEV_COMBINES).nullable().optional(),
-  jevMode: z.enum(JEV_MODES).nullable().optional(),
+  ...boardSettings,
 })
 
 /** Creates a repository on GitHub and links it to the board. */

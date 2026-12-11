@@ -680,12 +680,13 @@ export function wakeAgent(boardId: string) {
 
 type Table = 'boards' | 'columns' | 'tags' | 'epics' | 'tickets'
 
-/** Updates the given columns of a row, ignoring `undefined` values. */
-export function updateRow(table: Table, id: string, fields: Record<string, SQLInputValue | undefined>) {
-  const entries = Object.entries(fields).filter((entry): entry is [string, SQLInputValue] => entry[1] !== undefined)
+/** Updates the given columns of a row, ignoring `undefined` values. Booleans are stored as 0 and 1. */
+export function updateRow(table: Table, id: string, fields: Record<string, SQLInputValue | boolean | undefined>) {
+  const entries = Object.entries(fields).filter((entry) => entry[1] !== undefined)
   if (!entries.length) return
   const assignments = entries.map(([column]) => `${column} = ?`).join(', ')
-  sql.run(`UPDATE ${table} SET ${assignments} WHERE id = ?`, ...entries.map(([, value]) => value), id)
+  const values = entries.map(([, value]) => (typeof value === 'boolean' ? Number(value) : value!))
+  sql.run(`UPDATE ${table} SET ${assignments} WHERE id = ?`, ...values, id)
 }
 
 /** Closes the database, checkpointing the write-ahead log. */
