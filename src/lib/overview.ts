@@ -371,13 +371,13 @@ function describeGroup(events: OverviewActivity[]): Pick<ActivityGroup, 'actor' 
  * entry, even with other tickets' events in between, when their actors act for the same one (see `actsFor`), so no
  * line credits one person or agent with what another did. Takes and returns the newest first.
  */
-export function mergeActivity(activity: OverviewActivity[], windowMs = MERGE_ACTIVITY_MS): ActivityGroup[] {
+export function mergeActivity(activity: OverviewActivity[]): ActivityGroup[] {
   const groups: { newest: OverviewActivity; events: OverviewActivity[] }[] = []
   const open = new Map<string, (typeof groups)[number]>()
   for (const event of activity) {
     const key = `${event.ticketId} ${actsFor(event.actor)}`
     const group = open.get(key)
-    if (group && Date.parse(group.newest.createdAt) - Date.parse(event.createdAt) <= windowMs) {
+    if (group && Date.parse(group.newest.createdAt) - Date.parse(event.createdAt) <= MERGE_ACTIVITY_MS) {
       group.events.unshift(event)
       continue
     }

@@ -11,7 +11,6 @@ import {
   isSessionLimit,
   reserveFor,
 } from '@shared/domain'
-import type { SetAgentApiKeyInput, SetUsageReserveInput } from '@shared/schemas'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { queryKeys } from '@/hooks/queries'
@@ -44,6 +43,48 @@ function limitName(limit: ClaudeUsageLimit) {
 /** The colour of a bar `percent` used. */
 const barColor = (percent: number) => (percent >= 90 ? 'bg-destructive' : percent >= 70 ? 'bg-amber-500' : 'bg-primary')
 
+/** A bar of how much of `label` is used. */
+function Meter({ label, percent }: { label: string; percent: number }) {
+  return (
+    <div
+      role="meter"
+      aria-label={`${label} used`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      className="h-2 overflow-hidden rounded-full bg-muted"
+    >
+      <div
+        className={cn('h-full rounded-full transition-[width]', barColor(percent))}
+        style={{ width: `${percent}%` }}
+      />
+    </div>
+  )
+}
+
+/** When a limit or credit starts again, or that it has. */
+function Resets({ at, now }: { at: string; now: number }) {
+  const resetsIn = Date.parse(at) - now
+  return <span title={formatDateTime(at)}>{resetsIn <= 0 ? 'Reset' : `Resets in ${formatDuration(resetsIn)}`}</span>
+}
+
+/** Saves one of the usage settings, putting the answer in the usage query: whether it is saving, and the save. */
+function useUsageSetting<T>(save: (input: T) => Promise<ClaudeUsageData>) {
+  const queryClient = useQueryClient()
+  const [saving, setSaving] = useState(false)
+  const change = async (input: T) => {
+    setSaving(true)
+    try {
+      queryClient.setQueryData(queryKeys.claudeUsage, await save(input))
+    } catch (error) {
+      toast.error(errorMessage(error))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return [saving, change] as const
+}
+
 /**
  * `reserve`: the usage reserve of the limit (see `reserveFor`), marked on the bar; null when off. `compact` puts the
  * name, percent used and reset time on one line above the bar.
@@ -63,11 +104,7 @@ function LimitBar({
   // Past its reset time the limit starts again from nothing, even before the next report says so.
   const reset = resetsAt !== null && resetsAt <= now
   const percent = reset ? 0 : Math.round(limit.percent)
-  const resets = resetsAt !== null && (
-    <span title={formatDateTime(limit.resetsAt!)}>
-      {reset ? 'Reset' : `Resets in ${formatDuration(resetsAt - now)}`}
-    </span>
-  )
+  const resets = resetsAt !== null && <Resets at={limit.resetsAt!} now={now} />
   return (
     <div className="grid gap-1.5">
       {compact ? (
@@ -88,19 +125,7 @@ function LimitBar({
         </div>
       )}
       <div className="relative">
-        <div
-          role="meter"
-          aria-label={`${limit.label} used`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="h-2 overflow-hidden rounded-full bg-muted"
-        >
-          <div
-            className={cn('h-full rounded-full transition-[width]', barColor(percent))}
-            style={{ width: `${percent}%` }}
-          />
-        </div>
+        <Meter label={limit.label} percent={percent} />
         {reserve !== null && (
           <div
             className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground/70"
@@ -136,7 +161,6 @@ function CreditBar({ credit, now, compact }: { credit: ClaudeUsageCredit; now: n
   const { kind, label, enabled, currency, used, limit, remaining, resetsAt } = credit
   const money = (amount: number) => formatMoney(amount, currency)
   const percent = enabled && limit ? Math.min(100, Math.round((used / limit) * 100)) : null
-  const resetsIn = resetsAt === null ? null : Date.parse(resetsAt) - now
   const spent =
     enabled || used > 0
       ? `${money(used)} used${limit !== null ? ` of ${money(limit)}` : ''}`
@@ -155,28 +179,10 @@ function CreditBar({ credit, now, compact }: { credit: ClaudeUsageCredit; now: n
           )
         )}
       </div>
-      {percent !== null && (
-        <div
-          role="meter"
-          aria-label={`${label} used`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="h-2 overflow-hidden rounded-full bg-muted"
-        >
-          <div
-            className={cn('h-full rounded-full transition-[width]', barColor(percent))}
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-      )}
+      {percent !== null && <Meter label={label} percent={percent} />}
       <div className="flex justify-between gap-2 text-xs text-muted-foreground tabular-nums">
         {!compact && <span>{spent}</span>}
-        {resetsIn !== null && (
-          <span title={formatDateTime(resetsAt!)}>
-            {resetsIn <= 0 ? 'Reset' : `Resets in ${formatDuration(resetsIn)}`}
-          </span>
-        )}
+        {resetsAt !== null && <Resets at={resetsAt} now={now} />}
       </div>
     </div>
   )
@@ -262,8 +268,7 @@ function ReserveReached({ usage, action }: { usage: ClaudeUsageData; action?: Re
  * keeping the rest for the user's own work, and whether it holds them back now.
  */
 function UsageReserve({ usage, now }: { usage: ClaudeUsageData; now: number }) {
-  const queryClient = useQueryClient()
-  const [saving, setSaving] = useState(false)
+  const [saving, change] = useUsageSetting(api.setUsageReserve)
   const { reserve, reserveReached, reportedAt, limitsAt, credits } = usage
   const set = reserve.week !== null || reserve.session !== null
   const creditsOn = credits.some((credit) => credit.kind === 'usage' && credit.enabled)
@@ -283,17 +288,6 @@ function UsageReserve({ usage, now }: { usage: ClaudeUsageData; now: number }) {
         ? 'Once a limit is used up they go on claiming, and run on the API key (below). '
         : 'Once a limit is used up they claim none, rather than spend usage credits. ') +
     'Tickets they hold still get runs for their feedback.'
-
-  const change = async (input: SetUsageReserveInput) => {
-    setSaving(true)
-    try {
-      queryClient.setQueryData(queryKeys.claudeUsage, await api.setUsageReserve(input))
-    } catch (error) {
-      toast.error(errorMessage(error))
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <div className="grid gap-2">
@@ -405,21 +399,9 @@ function DollarInput({
  * a cap per run and per month, and what runs on the key spent this month.
  */
 function ApiKeySetting({ usage }: { usage: ClaudeUsageData }) {
-  const queryClient = useQueryClient()
-  const [saving, setSaving] = useState(false)
+  const [saving, change] = useUsageSetting(api.setAgentApiKey)
   const { enabled, available, runBudgetUsd, monthlyBudgetUsd, spentThisMonthUsd } = usage.apiKey
   const capReached = monthlyBudgetUsd !== null && spentThisMonthUsd >= monthlyBudgetUsd
-
-  const change = async (input: SetAgentApiKeyInput) => {
-    setSaving(true)
-    try {
-      queryClient.setQueryData(queryKeys.claudeUsage, await api.setAgentApiKey(input))
-    } catch (error) {
-      toast.error(errorMessage(error))
-    } finally {
-      setSaving(false)
-    }
-  }
 
   let note: string
   if (!enabled) {
