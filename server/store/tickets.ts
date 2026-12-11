@@ -4,7 +4,6 @@ import {
   type AgentEffort,
   type Approval,
   type AutoMergeWait,
-  CANCELLED_COLUMN,
   type AgentRun,
   type CheckStatus,
   type ClaudeUsageLimit,
@@ -54,7 +53,15 @@ import { publish } from '../events.ts'
 import { logActivity } from './activity.ts'
 import { NO_AUTO_MERGE_REASON } from './auto-merge.ts'
 import { getClaudeUsage, heldModels, isHeldModel } from './claude-usage.ts'
-import { getColumn, listColumns, resolveColumn, workflowColumns } from './columns.ts'
+import {
+  cancelledColumnsSql,
+  doneColumn,
+  doneColumnSql,
+  getColumn,
+  listColumns,
+  resolveColumn,
+  workflowColumns,
+} from './columns.ts'
 import { resolveEpic } from './epics.ts'
 import { resolveTags } from './tags.ts'
 
@@ -138,13 +145,11 @@ export const WAITING_SINCE = `
 const SUBTICKETS = `
   FROM tickets c
   WHERE c.parent_id = t.id
-    AND c.column_id NOT IN (SELECT id FROM columns WHERE board_id = t.board_id AND lower(name) = '${CANCELLED_COLUMN}')`
+    AND c.column_id NOT IN ${cancelledColumnsSql('t.board_id')}`
 
 /** Whether the sub-ticket `c` is finished: merged, or in the board's done column (its last column if it has none). */
 const SUBTICKET_DONE = `
-  (c.pr_state = 'merged' OR c.column_id = coalesce(
-    (SELECT done_column_id FROM boards WHERE id = t.board_id),
-    (SELECT id FROM columns WHERE board_id = t.board_id ORDER BY position DESC LIMIT 1)))`
+  (c.pr_state = 'merged' OR c.column_id = ${doneColumnSql('t.board_id')})`
 
 const SELECT_TICKETS = `
   SELECT t.*,
@@ -1049,7 +1054,7 @@ export function claimNextTicket(boardId: string, input: ClaimNextInput): Ticket 
 function waitsForOpenTicket(boardId: string, ticket: { number: number; description: string }): boolean {
   const numbers = parseBlockers(ticket.description).filter((number) => number !== ticket.number)
   if (!numbers.length) return false
-  const done = workflowColumns(boardId).done ?? listColumns(boardId).at(-1)
+  const done = doneColumn(boardId)
   return sql
     .all<{ column_id: string; pr_state: string | null }>(
       `SELECT column_id, pr_state FROM tickets WHERE board_id = ? AND number IN (${numbers.map(() => '?').join(', ')})`,

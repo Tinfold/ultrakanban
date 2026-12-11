@@ -2,7 +2,6 @@ import {
   type AgentEffort,
   type AgentModelAlias,
   BACKLOG_COLUMN,
-  CANCELLED_COLUMN,
   type BoardDetail,
   type BoardSummary,
   JEV_DEFAULTS,
@@ -14,7 +13,7 @@ import type { CreateBoardInput, UpdateBoardInput } from '../../shared/schemas.ts
 import { newId, now, sql, touchBoard, updateRow } from '../db.ts'
 import { badRequest, notFound } from '../errors.ts'
 import { typesafeKey } from '../typesafe.ts'
-import { createColumn, listColumns, resolveColumn } from './columns.ts'
+import { cancelledColumnsSql, createColumn, listColumns, resolveColumn } from './columns.ts'
 import { listEpics } from './epics.ts'
 import { listTags } from './tags.ts'
 import { listTickets, WAITING_SINCE } from './tickets.ts'
@@ -65,7 +64,7 @@ interface BoardRow {
 /** Whether the ticket `t` of the board `b` is still open: not in the done column or the cancelled one. */
 const OPEN_TICKET = `
   t.column_id IS NOT b.done_column_id
-  AND t.column_id NOT IN (SELECT id FROM columns WHERE board_id = b.id AND lower(name) = '${CANCELLED_COLUMN}')`
+  AND t.column_id NOT IN ${cancelledColumnsSql('b.id')}`
 
 const SELECT_BOARDS = `
   SELECT b.*, (SELECT count(*) FROM tickets t WHERE t.board_id = b.id AND ${OPEN_TICKET}) AS ticket_count,
