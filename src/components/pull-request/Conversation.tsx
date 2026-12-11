@@ -1,6 +1,12 @@
 import { RelativeTime } from '@/components/common/RelativeTime'
 import { useQueryClient } from '@tanstack/react-query'
-import { GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestIcon, TriangleAlertIcon } from 'lucide-react'
+import {
+  GitMergeIcon,
+  GitPullRequestClosedIcon,
+  GitPullRequestIcon,
+  type LucideIcon,
+  TriangleAlertIcon,
+} from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { Link } from 'wouter'
 import { toast } from 'sonner'
@@ -63,6 +69,15 @@ function InlineCommentPlace({ comment, filesUrl }: { comment: LocalPullRequestCo
  * Merge and Close for an open pull request, or the files that conflict with its base when it has conflicts; who merged
  * or closed it otherwise.
  */
+/** The round icon a merge box starts with. */
+function Circle({ icon: Icon, className }: { icon: LucideIcon; className: string }) {
+  return (
+    <span className={`flex size-8 shrink-0 items-center justify-center rounded-full text-white ${className}`}>
+      <Icon className="size-4" />
+    </span>
+  )
+}
+
 function MergeBox({ pullRequest, filesUrl }: { pullRequest: LocalPullRequestDetail; filesUrl: string }) {
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState<'merge' | 'close' | null>(null)
@@ -85,14 +100,12 @@ function MergeBox({ pullRequest, filesUrl }: { pullRequest: LocalPullRequestDeta
 
   if (pullRequest.state !== 'open') {
     const merged = pullRequest.state === 'merged'
-    const Icon = merged ? GitMergeIcon : GitPullRequestClosedIcon
     return (
       <div className="flex items-center gap-3 rounded-lg border p-3 text-sm">
-        <span
-          className={`flex size-8 shrink-0 items-center justify-center rounded-full text-white ${merged ? 'bg-violet-600' : 'bg-red-600'}`}
-        >
-          <Icon className="size-4" />
-        </span>
+        <Circle
+          icon={merged ? GitMergeIcon : GitPullRequestClosedIcon}
+          className={merged ? 'bg-violet-600' : 'bg-red-600'}
+        />
         <p>
           <span className="font-medium">{pullRequest.closedBy ?? 'Someone'}</span> {merged ? 'merged' : 'closed'} this
           pull request
@@ -119,9 +132,7 @@ function MergeBox({ pullRequest, filesUrl }: { pullRequest: LocalPullRequestDeta
     <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
       {conflicts.length ? (
         <>
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-600 text-white">
-            <TriangleAlertIcon className="size-4" />
-          </span>
+          <Circle icon={TriangleAlertIcon} className="bg-amber-600" />
           <div className="min-w-0 flex-1">
             <p className="font-medium">This branch has conflicts that must be resolved</p>
             <p className="text-muted-foreground">
@@ -144,9 +155,7 @@ function MergeBox({ pullRequest, filesUrl }: { pullRequest: LocalPullRequestDeta
         </>
       ) : (
         <>
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
-            <GitPullRequestIcon className="size-4" />
-          </span>
+          <Circle icon={GitPullRequestIcon} className="bg-emerald-600" />
           <p className="min-w-0 flex-1">
             Merge <code className="text-xs">{pullRequest.head}</code> into{' '}
             <code className="text-xs">{pullRequest.base}</code> in the board's local repository.

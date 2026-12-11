@@ -1,15 +1,14 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { CircleArrowUpIcon, Loader2Icon } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import type { AppUpdate } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { queryKeys, useAppUpdate } from '@/hooks/queries'
 import { useNow } from '@/hooks/use-now'
-import { api, errorMessage } from '@/lib/api'
-import { formatRelative } from '@/lib/format'
+import { useSend } from '@/hooks/use-send'
+import { api } from '@/lib/api'
+import { formatRelative, plural } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /** The updater checks in every 30 seconds; after this long without it, nothing would act on a request soon. */
@@ -51,11 +50,10 @@ function UpdateStatus({ update }: { update: AppUpdate }) {
  * checked in, since nothing else would act on the request.
  */
 export function UpdateMenu() {
-  const queryClient = useQueryClient()
   const { data: update } = useAppUpdate()
   const now = useNow()
   const [confirming, setConfirming] = useState(false)
-  const [sending, setSending] = useState(false)
+  const [sending, send] = useSend<AppUpdate>(queryKeys.appUpdate)
   if (!update?.updaterSeenAt) return null
 
   const busy = update.state === 'requested' || update.state === 'running'
@@ -66,17 +64,6 @@ export function UpdateMenu() {
   const stale = !!update.runningCommit && !!update.commit && update.runningCommit !== update.commit
   // Finished since this page loaded, so it runs the old build until reloaded.
   const reload = update.state === 'done' && !!update.finishedAt && update.finishedAt > loadedAt
-
-  const send = async (request: () => Promise<AppUpdate>) => {
-    setSending(true)
-    try {
-      queryClient.setQueryData(queryKeys.appUpdate, await request())
-    } catch (error) {
-      toast.error(errorMessage(error))
-    } finally {
-      setSending(false)
-    }
-  }
 
   return (
     <Popover>
@@ -99,9 +86,9 @@ export function UpdateMenu() {
           {update.version && <p className="truncate font-mono text-xs text-muted-foreground">{update.version}</p>}
           {update.behind !== null && (
             <p className="text-xs text-muted-foreground">
-              {behind > 0 ? `${behind} new commit${behind === 1 ? '' : 's'} to update to.` : 'Up to date.'}
+              {behind > 0 ? `${plural(behind, 'new commit')} to update to.` : 'Up to date.'}
               {ahead > 0 &&
-                ` The checkout has ${ahead} commit${ahead === 1 ? '' : 's'} of its own, which the update keeps on a backup branch.`}
+                ` The checkout has ${plural(ahead, 'commit')} of its own, which the update keeps on a backup branch.`}
             </p>
           )}
           {stale && !reload && (

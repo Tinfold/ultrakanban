@@ -121,24 +121,21 @@ export function useBoardActions(boardId: string) {
           () => api.archiveColumnTickets(columnId),
           (d) => updates.archiveColumn(d, columnId),
         )
-        if (archived) toast.success(`Archived ${archived.length} ticket${archived.length === 1 ? '' : 's'}`)
-        return archived
+        if (archived) toast.success(`Archived ${plural(archived.length, 'ticket')}`)
       },
       /** Unassigns the column's idle tickets and moves them to another column. */
       releaseIdleTickets: async (columnId: string, moveTo: string) => {
         const released = await run(() => api.releaseIdleTickets(columnId, moveTo))
         await queryClient.invalidateQueries({ queryKey: queryKeys.idleTickets(columnId) })
-        if (released) toast.success(`Moved ${released.length} ticket${released.length === 1 ? '' : 's'}`)
-        return released
+        if (released) toast.success(`Moved ${plural(released.length, 'ticket')}`)
       },
       /** Asks the agents to fix the merge conflicts of the review column's pull requests, and wakes them up. */
       fixConflicts: async () => {
         const result = await run(() => api.fixConflicts(boardId))
         if (result) {
           const count = result.tickets.length
-          toast.success(`Asked the agent to fix the conflicts of ${count} ticket${count === 1 ? '' : 's'}`)
+          toast.success(`Asked the agent to fix the conflicts of ${plural(count, 'ticket')}`)
         }
-        return result
       },
 
       createTag: (input: CreateTagInput) => run(() => api.createTag(boardId, input), undefined, updates.addTag),
@@ -295,7 +292,6 @@ export function useBoardActions(boardId: string) {
           (d) => updates.bulkChangeTickets(d, ticketIds, change),
         )
         if (result) toast.success(`Updated ${plural(result.tickets.length, 'ticket')}`)
-        return result
       },
       /**
        * Hides the tickets at once but only deletes them, in one request, when the undo toast closes. Each ticket waits

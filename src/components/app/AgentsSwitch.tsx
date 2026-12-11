@@ -17,12 +17,13 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { queryKeys, useAgentServices, useBoards } from '@/hooks/queries'
 import { useNow } from '@/hooks/use-now'
+import { useSend } from '@/hooks/use-send'
 import { agentsSwitchState } from '@/lib/agents-switch'
-import { api, errorMessage } from '@/lib/api'
+import { api } from '@/lib/api'
 import type { AgentServices } from '@shared/domain'
-import { formatRelative } from '@/lib/format'
+import { formatRelative, plural } from '@/lib/format'
 
-const boards = (count: number) => `${count} board${count === 1 ? '' : 's'}`
+const boards = (count: number) => plural(count, 'board')
 const list = (names: string[]) =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
@@ -40,7 +41,7 @@ export function AgentsSwitch({ boardId }: { boardId?: string }) {
   const { data: boardList } = useBoards()
   const now = useNow()
   const [confirming, setConfirming] = useState(false)
-  const [sending, setSending] = useState(false)
+  const [sending, send] = useSend<AgentServices>(queryKeys.agentServices)
   if (!services?.reportedAt) return null
 
   // The server's time now: it stamped the report, and its clock can be off from this browser's (see the Setup page).
@@ -77,16 +78,6 @@ export function AgentsSwitch({ boardId }: { boardId?: string }) {
           : `Agents are running on ${boards(state.boards)}. Click to stop them.`
   }
 
-  const send = async (request: () => Promise<AgentServices>) => {
-    setSending(true)
-    try {
-      queryClient.setQueryData(queryKeys.agentServices, await request())
-    } catch (error) {
-      toast.error(errorMessage(error))
-    } finally {
-      setSending(false)
-    }
-  }
   const switchTo = (paused: boolean) => send(() => api.setAgentsPaused(paused))
   // The supervisor stops the loop of a board whose agent is switched off, as it does every loop when they are paused.
   const stopBoard = (id: string) =>
@@ -96,6 +87,29 @@ export function AgentsSwitch({ boardId }: { boardId?: string }) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.boards })
       return api.agentServices()
     })
+
+  // What the plain confirmation asks: stopping them all, starting the stopped ones now, or starting them.
+  const confirm = up
+    ? {
+        title: 'Stop all agents?',
+        description:
+          "Every board's agent loop stops, along with the containers their runs use, and none starts until you start them again here. Runs in progress stop too, and carry on where they left off once the agents are back. The board itself keeps running.",
+        confirmLabel: 'Stop agents',
+        onConfirm: () => switchTo(true),
+      }
+    : state.kind === 'missing'
+      ? {
+          title: 'Start the stopped agents now?',
+          description: `The agent loop of ${list(state.boards)} isn't running, and the supervisor starts it again after a wait. This starts it now instead. If it keeps stopping, its log says why: journalctl --user -u 'ultrakanban-agent@*'`,
+          confirmLabel: 'Start now',
+          onConfirm: () => switchTo(false),
+        }
+      : {
+          title: 'Start the agents?',
+          description: `This starts the agent loop of every board whose agent is on (${plural(services.wanted.length, 'board')}), and the containers their runs use. They claim tickets and use your Claude plan right away.`,
+          confirmLabel: 'Start agents',
+          onConfirm: () => switchTo(false),
+        }
 
   return (
     <>
@@ -146,15 +160,6 @@ export function AgentsSwitch({ boardId }: { boardId?: string }) {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      ) : up ? (
-        <ConfirmDialog
-          open={confirming}
-          onOpenChange={setConfirming}
-          title="Stop all agents?"
-          description="Every board's agent loop stops, along with the containers their runs use, and none starts until you start them again here. Runs in progress stop too, and carry on where they left off once the agents are back. The board itself keeps running."
-          confirmLabel="Stop agents"
-          onConfirm={() => switchTo(true)}
-        />
       ) : state.kind === 'failing' ? (
         <AlertDialog open={confirming} onOpenChange={setConfirming}>
           <AlertDialogContent>
@@ -185,24 +190,8 @@ export function AgentsSwitch({ boardId }: { boardId?: string }) {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      ) : state.kind === 'missing' ? (
-        <ConfirmDialog
-          open={confirming}
-          onOpenChange={setConfirming}
-          title="Start the stopped agents now?"
-          description={`The agent loop of ${list(state.boards)} isn't running, and the supervisor starts it again after a wait. This starts it now instead. If it keeps stopping, its log says why: journalctl --user -u 'ultrakanban-agent@*'`}
-          confirmLabel="Start now"
-          onConfirm={() => switchTo(false)}
-        />
       ) : (
-        <ConfirmDialog
-          open={confirming}
-          onOpenChange={setConfirming}
-          title="Start the agents?"
-          description={`This starts the agent loop of every board whose agent is on (${boards(services.wanted.length)}), and the containers their runs use. They claim tickets and use your Claude plan right away.`}
-          confirmLabel="Start agents"
-          onConfirm={() => switchTo(false)}
-        />
+        <ConfirmDialog open={confirming} onOpenChange={setConfirming} {...confirm} />
       )}
     </>
   )

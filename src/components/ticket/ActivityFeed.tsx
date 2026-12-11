@@ -191,6 +191,36 @@ const OUTCOME_STYLES: Record<RunOutcome, { item: string; label: string }> = {
   usage_limit: { item: 'border-amber-500/40 bg-amber-500/5', label: 'text-amber-600 dark:text-amber-400' },
 }
 
+/** A run's line in the feed: its summary, which opens to show more of it. */
+function RunShell({
+  className,
+  open,
+  onToggle,
+  summary,
+  children,
+}: {
+  className?: string
+  open: boolean
+  onToggle: () => void
+  summary: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <li className={cn('rounded-lg border bg-card text-xs', className)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground', open && 'rotate-90')} />
+        {summary}
+      </button>
+      {open && <div className="grid gap-2 border-t px-3 py-2.5">{children}</div>}
+    </li>
+  )
+}
+
 /**
  * An agent run on the ticket (see `RunRecord`), collapsed to one line saying how long it took and how it ended; open, it
  * shows the run's final message and the tool calls it made.
@@ -201,35 +231,31 @@ function RunItem({ run }: { run: RunRecord }) {
   const totals = formatRunTotals(run)
 
   return (
-    <li className={cn('rounded-lg border bg-card text-xs', styles.item)}>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground', open && 'rotate-90')} />
-        <UserAvatar name={run.agent} size="xs" />
-        <p className="min-w-0 text-muted-foreground">
-          <span className="font-medium text-foreground">{run.agent}</span> Run
-          {totals && <> · {totals}</>}
-          <span aria-hidden> · </span>
-          <span className={cn('font-medium', styles.label)}>{formatRunOutcome(run)}</span>
-          <span aria-hidden> · </span>
-          <RelativeTime iso={run.createdAt} className="shrink-0 text-muted-foreground" />
-        </p>
-      </button>
-      {open && (
-        <div className="grid gap-2 border-t px-3 py-2.5">
-          {run.message ? (
-            <Markdown>{run.message}</Markdown>
-          ) : (
-            <p className="text-muted-foreground">The run left no final message.</p>
-          )}
-          {run.steps.length > 0 && <RunSteps run={run} />}
-        </div>
+    <RunShell
+      className={styles.item}
+      open={open}
+      onToggle={() => setOpen(!open)}
+      summary={
+        <>
+          <UserAvatar name={run.agent} size="xs" />
+          <p className="min-w-0 text-muted-foreground">
+            <span className="font-medium text-foreground">{run.agent}</span> Run
+            {totals && <> · {totals}</>}
+            <span aria-hidden> · </span>
+            <span className={cn('font-medium', styles.label)}>{formatRunOutcome(run)}</span>
+            <span aria-hidden> · </span>
+            <RelativeTime iso={run.createdAt} className="shrink-0 text-muted-foreground" />
+          </p>
+        </>
+      }
+    >
+      {run.message ? (
+        <Markdown>{run.message}</Markdown>
+      ) : (
+        <p className="text-muted-foreground">The run left no final message.</p>
       )}
-    </li>
+      {run.steps.length > 0 && <RunSteps run={run} />}
+    </RunShell>
   )
 }
 
@@ -242,37 +268,33 @@ function LiveRunItem({ ticketId, agent, run }: { ticketId: string; agent: string
   const { data: live, isPending } = useLiveRun(ticketId, open)
 
   return (
-    <li className="rounded-lg border border-emerald-500/40 bg-card text-xs">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground', open && 'rotate-90')} />
-        {agent && <UserAvatar name={agent} size="xs" />}
-        <p className="min-w-0 text-muted-foreground">
-          {agent && <span className="font-medium text-foreground">{agent} </span>}
-          Run
-          <span aria-hidden> · </span>
-          <span className="font-medium text-emerald-600 dark:text-emerald-400">going on</span>
-          {run.step && <> · {run.step}</>}
-          <span aria-hidden> · </span>
-          started <RelativeTime iso={run.startedAt} className="shrink-0 text-muted-foreground" />
+    <RunShell
+      className="border-emerald-500/40"
+      open={open}
+      onToggle={() => setOpen(!open)}
+      summary={
+        <>
+          {agent && <UserAvatar name={agent} size="xs" />}
+          <p className="min-w-0 text-muted-foreground">
+            {agent && <span className="font-medium text-foreground">{agent} </span>}
+            Run
+            <span aria-hidden> · </span>
+            <span className="font-medium text-emerald-600 dark:text-emerald-400">going on</span>
+            {run.step && <> · {run.step}</>}
+            <span aria-hidden> · </span>
+            started <RelativeTime iso={run.startedAt} className="shrink-0 text-muted-foreground" />
+          </p>
+        </>
+      }
+    >
+      {live?.steps.length ? (
+        <RunSteps run={live} />
+      ) : (
+        <p className="text-muted-foreground">
+          {isPending ? 'Loading its tool calls…' : "No tool calls yet, or its agent doesn't send them."}
         </p>
-      </button>
-      {open && (
-        <div className="grid gap-2 border-t px-3 py-2.5">
-          {live?.steps.length ? (
-            <RunSteps run={live} />
-          ) : (
-            <p className="text-muted-foreground">
-              {isPending ? 'Loading its tool calls…' : "No tool calls yet, or its agent doesn't send them."}
-            </p>
-          )}
-        </div>
       )}
-    </li>
+    </RunShell>
   )
 }
 

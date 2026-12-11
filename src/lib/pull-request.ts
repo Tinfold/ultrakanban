@@ -17,8 +17,8 @@ const CHECKS_HINTS: Record<CheckStatus, string> = {
 }
 
 /** A list of names for people: `a, b and c`, or the first few and how many more. */
-function nameList(names: string[], shown = 3) {
-  if (names.length > shown) return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`
+function nameList(names: string[]) {
+  if (names.length > 3) return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '')
 }
 

@@ -34,7 +34,7 @@ export function BoardCanvas({ grouping, reorderable, onOpenTicket }: BoardCanvas
         onKeyDown={onCardKeyDown}
         className="flex h-full snap-x snap-mandatory items-start gap-3 overflow-x-auto overscroll-x-contain px-4 pt-3 pb-4 sm:snap-none"
       >
-        <SortableContext items={detail.columns.map((column) => column.id)} strategy={horizontalListSortingStrategy}>
+        <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
           {detail.columns.map((column) => (
             <BoardColumn
               key={column.id}

@@ -1,4 +1,5 @@
 import { ArchiveIcon, CircleOffIcon, LayersIcon, ListFilterIcon, UserRoundXIcon, XIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { ColorDot } from '@/components/common/TagChip'
 import { UserAvatar } from '@/components/common/UserAvatar'
@@ -26,6 +27,40 @@ const toggle = <T,>(values: T[], value: T) =>
 /** Keeps the menu open so several values can be toggled in a row. */
 const keepOpen = (event: Event) => event.preventDefault()
 
+interface FilterSubProps<T> {
+  label: string
+  className: string
+  values: readonly T[]
+  itemKey: (value: T) => string
+  checked: (value: T) => boolean
+  onToggle: (value: T) => void
+  /** Shown above the values, for a list that has none. */
+  empty?: ReactNode
+  children: (value: T) => ReactNode
+}
+
+/** A submenu of values to filter by, each one a checkbox. */
+function FilterSub<T>({ label, className, values, itemKey, checked, onToggle, empty, children }: FilterSubProps<T>) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={className}>
+        {empty}
+        {values.map((value) => (
+          <DropdownMenuCheckboxItem
+            key={itemKey(value)}
+            checked={checked(value)}
+            onSelect={keepOpen}
+            onCheckedChange={() => onToggle(value)}
+          >
+            {children(value)}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  )
+}
+
 interface FilterMenuProps {
   filter: TicketFilter
   onChange: (filter: TicketFilter) => void
@@ -36,8 +71,8 @@ interface FilterMenuProps {
 }
 
 export function FilterMenu({ filter, onChange, archivedCount, showArchived, onShowArchivedChange }: FilterMenuProps) {
-  const { detail, assignees, ticketsById } = useBoardContext()
-  const models = modelsOf([...ticketsById.values()])
+  const { detail, assignees } = useBoardContext()
+  const models = modelsOf(detail.tickets)
   const count = activeFilterCount(filter)
   const epicIds = filter.epicIds ?? []
   const modelFilter = filter.models ?? []
@@ -59,132 +94,111 @@ export function FilterMenu({ filter, onChange, archivedCount, showArchived, onSh
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-48">
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Priority</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-44">
-              {PRIORITIES_DESC.map((priority) => (
-                <DropdownMenuCheckboxItem
-                  key={priority}
-                  checked={filter.priorities.includes(priority)}
-                  onSelect={keepOpen}
-                  onCheckedChange={() => onChange({ ...filter, priorities: toggle(filter.priorities, priority) })}
-                >
-                  <PriorityIcon priority={priority} />
-                  {PRIORITY_LABELS[priority]}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Tags</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-80 w-48 overflow-y-auto">
-              {detail.tags.length === 0 && <div className="px-2 py-1.5 text-sm text-muted-foreground">No tags</div>}
-              {detail.tags.map((tag) => (
-                <DropdownMenuCheckboxItem
-                  key={tag.id}
-                  checked={filter.tagIds.includes(tag.id)}
-                  onSelect={keepOpen}
-                  onCheckedChange={() => onChange({ ...filter, tagIds: toggle(filter.tagIds, tag.id) })}
-                >
-                  <ColorDot color={tag.color} />
-                  <span className="truncate">{tag.name}</span>
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Epic</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-80 w-52 overflow-y-auto">
-              <DropdownMenuCheckboxItem
-                checked={epicIds.includes(null)}
-                onSelect={keepOpen}
-                onCheckedChange={() => onChange({ ...filter, epicIds: toggle(epicIds, null) })}
-              >
-                <CircleOffIcon className="text-muted-foreground" />
-                No epic
-              </DropdownMenuCheckboxItem>
-              {detail.epics.map((epic) => (
-                <DropdownMenuCheckboxItem
-                  key={epic.id}
-                  checked={epicIds.includes(epic.id)}
-                  onSelect={keepOpen}
-                  onCheckedChange={() => onChange({ ...filter, epicIds: toggle(epicIds, epic.id) })}
-                >
+          <FilterSub
+            label="Priority"
+            className="w-44"
+            values={PRIORITIES_DESC}
+            itemKey={(priority) => priority}
+            checked={(priority) => filter.priorities.includes(priority)}
+            onToggle={(priority) => onChange({ ...filter, priorities: toggle(filter.priorities, priority) })}
+          >
+            {(priority) => (
+              <>
+                <PriorityIcon priority={priority} />
+                {PRIORITY_LABELS[priority]}
+              </>
+            )}
+          </FilterSub>
+          <FilterSub
+            label="Tags"
+            className="max-h-80 w-48 overflow-y-auto"
+            empty={detail.tags.length === 0 && <div className="px-2 py-1.5 text-sm text-muted-foreground">No tags</div>}
+            values={detail.tags}
+            itemKey={(tag) => tag.id}
+            checked={(tag) => filter.tagIds.includes(tag.id)}
+            onToggle={(tag) => onChange({ ...filter, tagIds: toggle(filter.tagIds, tag.id) })}
+          >
+            {(tag) => (
+              <>
+                <ColorDot color={tag.color} />
+                <span className="truncate">{tag.name}</span>
+              </>
+            )}
+          </FilterSub>
+          <FilterSub
+            label="Epic"
+            className="max-h-80 w-52 overflow-y-auto"
+            values={[null, ...detail.epics]}
+            itemKey={(epic) => epic?.id ?? ''}
+            checked={(epic) => epicIds.includes(epic?.id ?? null)}
+            onToggle={(epic) => onChange({ ...filter, epicIds: toggle(epicIds, epic?.id ?? null) })}
+          >
+            {(epic) =>
+              epic ? (
+                <>
                   <LayersIcon style={swatch(epic.color)} className="text-(--swatch)" />
                   <span className="truncate">{epic.title}</span>
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Assignee</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-80 w-48 overflow-y-auto">
-              <DropdownMenuCheckboxItem
-                checked={filter.assignees.includes(null)}
-                onSelect={keepOpen}
-                onCheckedChange={() => onChange({ ...filter, assignees: toggle(filter.assignees, null) })}
-              >
-                <UserRoundXIcon className="text-muted-foreground" />
-                Unassigned
-              </DropdownMenuCheckboxItem>
-              {assignees.map((name) => (
-                <DropdownMenuCheckboxItem
-                  key={name}
-                  checked={filter.assignees.includes(name)}
-                  onSelect={keepOpen}
-                  onCheckedChange={() => onChange({ ...filter, assignees: toggle(filter.assignees, name) })}
-                >
+                </>
+              ) : (
+                <>
+                  <CircleOffIcon className="text-muted-foreground" />
+                  No epic
+                </>
+              )
+            }
+          </FilterSub>
+          <FilterSub
+            label="Assignee"
+            className="max-h-80 w-48 overflow-y-auto"
+            values={[null, ...assignees]}
+            itemKey={(name) => name ?? ''}
+            checked={(name) => filter.assignees.includes(name)}
+            onToggle={(name) => onChange({ ...filter, assignees: toggle(filter.assignees, name) })}
+          >
+            {(name) =>
+              name === null ? (
+                <>
+                  <UserRoundXIcon className="text-muted-foreground" />
+                  Unassigned
+                </>
+              ) : (
+                <>
                   <UserAvatar name={name} size="xs" />
                   <span className="truncate">{name}</span>
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Model</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-80 w-48 overflow-y-auto">
-              {[null, ...models].map((model) => (
-                <DropdownMenuCheckboxItem
-                  key={model ?? 'default'}
-                  checked={modelFilter.includes(model)}
-                  onSelect={keepOpen}
-                  onCheckedChange={() => onChange({ ...filter, models: toggle(modelFilter, model) })}
-                >
-                  <span className="truncate">{model ?? 'Board default'}</span>
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Effort</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-44">
-              {[null, ...AGENT_EFFORTS].map((effort) => (
-                <DropdownMenuCheckboxItem
-                  key={effort ?? 'default'}
-                  checked={effortFilter.includes(effort)}
-                  onSelect={keepOpen}
-                  onCheckedChange={() => onChange({ ...filter, efforts: toggle(effortFilter, effort) })}
-                >
-                  {effort ?? 'Board default'}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Estimate</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-44">
-              {[null, ...TICKET_SIZES].map((size) => (
-                <DropdownMenuCheckboxItem
-                  key={size ?? 'none'}
-                  checked={estimateFilter.includes(size)}
-                  onSelect={keepOpen}
-                  onCheckedChange={() => onChange({ ...filter, estimates: toggle(estimateFilter, size) })}
-                >
-                  {size ?? 'No estimate'}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+                </>
+              )
+            }
+          </FilterSub>
+          <FilterSub
+            label="Model"
+            className="max-h-80 w-48 overflow-y-auto"
+            values={[null, ...models]}
+            itemKey={(model) => model ?? 'default'}
+            checked={(model) => modelFilter.includes(model)}
+            onToggle={(model) => onChange({ ...filter, models: toggle(modelFilter, model) })}
+          >
+            {(model) => <span className="truncate">{model ?? 'Board default'}</span>}
+          </FilterSub>
+          <FilterSub
+            label="Effort"
+            className="w-44"
+            values={[null, ...AGENT_EFFORTS]}
+            itemKey={(effort) => effort ?? 'default'}
+            checked={(effort) => effortFilter.includes(effort)}
+            onToggle={(effort) => onChange({ ...filter, efforts: toggle(effortFilter, effort) })}
+          >
+            {(effort) => effort ?? 'Board default'}
+          </FilterSub>
+          <FilterSub
+            label="Estimate"
+            className="w-44"
+            values={[null, ...TICKET_SIZES]}
+            itemKey={(size) => size ?? 'none'}
+            checked={(size) => estimateFilter.includes(size)}
+            onToggle={(size) => onChange({ ...filter, estimates: toggle(estimateFilter, size) })}
+          >
+            {(size) => size ?? 'No estimate'}
+          </FilterSub>
           {archivedCount > 0 && (
             <>
               <DropdownMenuSeparator />

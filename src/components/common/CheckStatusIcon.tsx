@@ -10,20 +10,12 @@ const ICONS: Record<CheckStatus, { icon: LucideIcon; className: string }> = {
 }
 
 /** The combined status of a pull request's checks; hovering it names the failing ones. */
-export function CheckStatusIcon({
-  status,
-  failingChecks,
-  className,
-}: {
-  status: CheckStatus
-  failingChecks?: FailingCheck[]
-  className?: string
-}) {
+export function CheckStatusIcon({ status, failingChecks }: { status: CheckStatus; failingChecks?: FailingCheck[] }) {
   const { icon: Icon, className: statusClass } = ICONS[status]
   const hint = checksHint(status, failingChecks)
   return (
     <span title={hint} className="inline-flex shrink-0">
-      <Icon role="img" aria-label={hint} className={cn('size-4 shrink-0', statusClass, className)} />
+      <Icon role="img" aria-label={hint} className={cn('size-4 shrink-0', statusClass)} />
     </span>
   )
 }

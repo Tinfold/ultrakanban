@@ -3,8 +3,6 @@ import type { RunRecord, TicketUsage } from '@shared/domain'
 
 export const toISODate = (date: Date) => format(date, 'yyyy-MM-dd')
 
-export const parseISODate = (value: string) => parseISO(value)
-
 export function formatDueDate(value: string) {
   const date = parseISO(value)
   const days = differenceInCalendarDays(date, new Date())
