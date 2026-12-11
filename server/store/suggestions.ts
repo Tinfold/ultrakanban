@@ -208,8 +208,6 @@ function pastTickets(boardId: string, agent: string, features: Features): PastTi
   })
 }
 
-const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places
-
 /** Average of `value` over `tickets`, weighted by their similarity; null when none has a value. */
 function weightedAverage(tickets: PastTicket[], value: (past: PastTicket) => number | null) {
   let total = 0
@@ -222,6 +220,8 @@ function weightedAverage(tickets: PastTicket[], value: (past: PastTicket) => num
   }
   return weight ? total / weight : null
 }
+
+export const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places
 
 /** What a finished ticket costs at a setting: its cost per ticket over its success rate; null when nothing finished. */
 const perFinished = (perTicket: number | null, successRate: number, places: number) =>

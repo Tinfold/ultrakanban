@@ -17,7 +17,6 @@ export type JevAnswer =
       score: string
       probabilities: Record<string, number>
       confidence: number
-      legend: unknown
     }
   | { id: string; type: 'noul'; probability: number }
 
@@ -82,9 +81,7 @@ export function fromWireAnswers(wire: Record<string, WireAnswer>, questions: Jev
           names[Number(index)] ? [[names[Number(index)], p]] : [],
         ),
       )
-      return [
-        { id: question.id, type: 'score', score: name, probabilities, confidence: entry.confidence ?? 0, legend: null },
-      ]
+      return [{ id: question.id, type: 'score', score: name, probabilities, confidence: entry.confidence ?? 0 }]
     }
     if (question.type === 'noul' && typeof entry.noul === 'number') {
       return [{ id: question.id, type: 'noul', probability: entry.noul }]
