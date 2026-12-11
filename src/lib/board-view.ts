@@ -122,17 +122,12 @@ export function groupTickets(board: BoardDetail, tickets: Ticket[], sort: SortKe
   )
 }
 
-export function assigneesOf(tickets: Ticket[]) {
-  return [...new Set(tickets.flatMap((ticket) => (ticket.assignee ? [ticket.assignee] : [])))].sort((a, b) =>
-    a.localeCompare(b),
-  )
-}
+const distinctSorted = (tickets: Ticket[], field: 'assignee' | 'agentModel') =>
+  [...new Set(tickets.flatMap((ticket) => ticket[field] || []))].sort((a, b) => a.localeCompare(b))
 
-export function modelsOf(tickets: Ticket[]) {
-  return [...new Set(tickets.flatMap((ticket) => (ticket.agentModel ? [ticket.agentModel] : [])))].sort((a, b) =>
-    a.localeCompare(b),
-  )
-}
+export const assigneesOf = (tickets: Ticket[]) => distinctSorted(tickets, 'assignee')
+
+export const modelsOf = (tickets: Ticket[]) => distinctSorted(tickets, 'agentModel')
 
 /**
  * Who holds a ticket in progress other than the board's agent, e.g. another agent or a person working it through the

@@ -41,7 +41,15 @@ import { queryKeys, useClaudeUsage, useOverview, useOverviewActivity } from '@/h
 import { useNow } from '@/hooks/use-now'
 import { useStoredState } from '@/hooks/use-stored-state'
 import { api, errorMessage } from '@/lib/api'
-import { formatBytes, formatCost, formatDateTime, formatDuration, formatModel, formatTokens } from '@/lib/format'
+import {
+  formatBytes,
+  formatCost,
+  formatDateTime,
+  formatDuration,
+  formatModel,
+  formatTokens,
+  plural,
+} from '@/lib/format'
 import {
   costPerCompletedTicket,
   dailyActivity,
@@ -94,12 +102,7 @@ const TABS = [
   { id: 'activity', label: 'Activity', icon: ActivityIcon },
 ] as const
 
-export type OverviewTab = (typeof TABS)[number]['id']
-
-/** The tab a URL's `:tab` names; Summary for none or one that doesn't exist. */
-function overviewTab(tab: string | undefined): OverviewTab {
-  return TABS.find(({ id }) => id === tab)?.id ?? 'summary'
-}
+type OverviewTab = (typeof TABS)[number]['id']
 
 const tabHref = (tab: OverviewTab) => (tab === 'summary' ? '/overview' : `/overview/${tab}`)
 
@@ -174,7 +177,9 @@ function StatRow({ children }: { children: ReactNode }) {
   return <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{children}</div>
 }
 
-const runs = (count: number) => `${count} ${count === 1 ? 'run' : 'runs'}`
+const formatCount = (value: number) => value.toLocaleString()
+
+const runs = (count: number) => plural(count, 'run')
 
 /** Each model's tokens, cost and runs over the range, most tokens first. */
 function ModelTotals({ usage }: { usage: UsageTotals }) {
@@ -203,7 +208,7 @@ function ModelTotals({ usage }: { usage: UsageTotals }) {
   )
 }
 
-const tickets = (count: number) => `${count} ${count === 1 ? 'ticket' : 'tickets'}`
+const tickets = (count: number) => plural(count, 'ticket')
 
 function formatMedian(values: number[]) {
   const value = median(values)
@@ -215,17 +220,19 @@ interface SectionProps {
   id?: string
   /** Controls shown next to the title. */
   actions?: ReactNode
+  /** A line below the title. */
+  description?: ReactNode
   children: ReactNode
-  className?: string
 }
 
-function Section({ title, id, actions, children, className }: SectionProps) {
+function Section({ title, id, actions, description, children }: SectionProps) {
   return (
-    <section id={id} className={cn('grid scroll-mt-6 grid-cols-1 content-start gap-3', className)}>
+    <section id={id} className="grid scroll-mt-6 grid-cols-1 content-start gap-3">
       <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-medium">{title}</h2>
         {actions && <div className="flex items-center gap-1">{actions}</div>}
       </div>
+      {description && <p className="-mt-1 text-xs text-muted-foreground">{description}</p>}
       {children}
     </section>
   )
@@ -250,7 +257,8 @@ function DiskTotal({ overview: { boards, disk } }: { overview: Overview }) {
 }
 
 export function OverviewPage({ tab: tabParam }: { tab?: string }) {
-  const tab = overviewTab(tabParam)
+  // The tab the URL's `:tab` names; Summary for none or one that doesn't exist.
+  const { id: tab, label: tabLabel } = TABS.find(({ id }) => id === tabParam) ?? TABS[0]
   const [, navigate] = useLocation()
   const main = useRef<HTMLElement>(null)
   const [days, setDays] = useStoredState<OverviewRange>(storageKeys.overviewRange, 14)
@@ -262,7 +270,6 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
   const now = useNow()
   const queryClient = useQueryClient()
 
-  const tabLabel = TABS.find(({ id }) => id === tab)!.label
   useEffect(() => {
     document.title = `${tabLabel} · Overview · ultrakanban`
   }, [tabLabel])
@@ -340,6 +347,8 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
       label: format(day.start, days === 7 ? 'EEE' : 'MMM d'),
       title: format(day.start, 'EEEE, MMM d'),
     }))
+    const chartColumns = <T,>(days: T[], values: (day: T) => number[]) =>
+      days.map((day, i) => ({ ...columns[i], values: values(day) }))
 
     const panels: Record<OverviewTab, ReactNode> = {
       summary: (
@@ -386,12 +395,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
             />
           </StatRow>
           <Section title="Needs attention" id={NEEDS_ATTENTION_ID}>
-            <NeedsAttention
-              waiting={attention.waiting}
-              review={attention.review}
-              stalled={attention.stalled}
-              now={now}
-            />
+            <NeedsAttention {...attention} now={now} />
           </Section>
           {claudeUsage && <ClaudeUsageSummary usage={claudeUsage} now={now} href={tabHref('usage')} />}
           <Section
@@ -476,11 +480,8 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               title="Token usage"
               description="Tokens agent runs used per day, as reported by the agent loop"
               series={[...TOKEN_SERIES]}
-              columns={daily.map((day, i) => ({
-                ...columns[i],
-                values: TOKEN_SERIES.map((series) => day.usage[series.key]),
-              }))}
-              formatValue={(value) => value.toLocaleString()}
+              columns={chartColumns(daily, (day) => TOKEN_SERIES.map((series) => day.usage[series.key]))}
+              formatValue={formatCount}
               formatTick={formatTokens}
               minStep={1}
               storageKey="token-usage"
@@ -490,11 +491,8 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               title="Tokens by model"
               description="Tokens per day by the model that used them, subagents included"
               series={models}
-              columns={daily.map((day, i) => ({
-                ...columns[i],
-                values: models.map((series) => seriesTokens(day.usage, series)),
-              }))}
-              formatValue={(value) => value.toLocaleString()}
+              columns={chartColumns(daily, (day) => models.map((series) => seriesTokens(day.usage, series)))}
+              formatValue={formatCount}
               formatTick={formatTokens}
               minStep={1}
               footer={models.length > 0 && <ModelTotals usage={usage} />}
@@ -520,10 +518,8 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
                 </ToggleGroupItem>
               </ToggleGroup>
             }
+            description={`Tickets agents ran on in the last ${days} days, with all their runs`}
           >
-            <p className="-mt-1 text-xs text-muted-foreground">
-              Tickets agents ran on in the last {days} days, with all their runs
-            </p>
             <TicketUsageTable tickets={overview.tickets} grouping={usageGrouping} />
           </Section>
         </>
@@ -562,10 +558,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
             storageKey="spent-and-saved"
             description="What runs cost per day, and what they saved against the same tokens on Opus"
             series={SAVINGS_SERIES}
-            columns={saving.daily.map((day, i) => ({
-              ...columns[i],
-              values: [day.actualUsd, Math.max(0, saved(day))],
-            }))}
+            columns={chartColumns(saving.daily, (day) => [day.actualUsd, Math.max(0, saved(day))])}
             formatValue={formatCost}
           />
           <Section title="By routing">
@@ -584,17 +577,16 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
       ),
       routing: (
         <>
-          <Section title="Routing">
-            <p className="-mt-1 text-xs text-muted-foreground">
-              Cost per finished ticket had each source picked every ticket’s model and effort, on all boards since
-              routing was recorded
-            </p>
+          <Section
+            title="Routing"
+            description="Cost per finished ticket had each source picked every ticket’s model and effort, on all boards since routing was recorded"
+          >
             <RoutingTable routing={overview.routing} />
           </Section>
-          <Section title="Model and effort">
-            <p className="-mt-1 text-xs text-muted-foreground">
-              How tickets went at the model and effort that did most of their work, on all boards over all time
-            </p>
+          <Section
+            title="Model and effort"
+            description="How tickets went at the model and effort that did most of their work, on all boards over all time"
+          >
             <SettingsTable settings={overview.settings} />
           </Section>
         </>
@@ -618,13 +610,10 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <ColumnChart
               title="Activity"
-              description={`Board events per day, across ${totals.boards} ${totals.boards === 1 ? 'board' : 'boards'}`}
+              description={`Board events per day, across ${plural(totals.boards, 'board')}`}
               series={[...ACTIVITY_SERIES]}
-              columns={daily.map((day, i) => ({
-                ...columns[i],
-                values: ACTIVITY_SERIES.map((series) => day.events[series.kind]),
-              }))}
-              formatValue={(value) => value.toLocaleString()}
+              columns={chartColumns(daily, (day) => ACTIVITY_SERIES.map((series) => day.events[series.kind]))}
+              formatValue={formatCount}
               minStep={1}
               storageKey="activity"
               hiddenByDefault={['Other updates']}
@@ -633,7 +622,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               title="Time worked"
               description="Hours agents spent on claimed tickets per day, until review"
               series={WORK_SERIES}
-              columns={daily.map((day, i) => ({ ...columns[i], values: [day.workedMs / HOUR_MS] }))}
+              columns={chartColumns(daily, (day) => [day.workedMs / HOUR_MS])}
               formatValue={(hours) => formatDuration(hours * HOUR_MS)}
               formatTick={(hours) => `${+hours.toFixed(1)}h`}
               storageKey="time-worked"
@@ -656,13 +645,12 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
                 </SelectContent>
               </Select>
             }
-          >
-            <p className="-mt-1 text-xs text-muted-foreground">
-              {feed.data?.length === OVERVIEW_ACTIVITY_LIMIT
+            description={`${
+              feed.data?.length === OVERVIEW_ACTIVITY_LIMIT
                 ? `The latest ${OVERVIEW_ACTIVITY_LIMIT} events of the last ${days} days`
-                : `Events of the last ${days} days`}
-              , newest first
-            </p>
+                : `Events of the last ${days} days`
+            }, newest first`}
+          >
             {feed.data ? (
               <RecentActivity
                 activity={feed.data}

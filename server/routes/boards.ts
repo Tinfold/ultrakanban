@@ -19,7 +19,7 @@ import {
   updateBoardSchema,
 } from '../../shared/schemas.ts'
 import { transaction } from '../db.ts'
-import { gitHubFailure, HttpError } from '../errors.ts'
+import { gitHubFailure, gitHubUnauthenticated, HttpError } from '../errors.ts'
 import { wake } from '../events.ts'
 import { actorOf, readJson } from '../http.ts'
 import { routeClaim, suggestWithJev } from '../jev-routing.ts'
@@ -84,13 +84,7 @@ export const boardRoutes = ({ pullRequests, mergeQueue, attachmentFiles }: AppSe
       const boardId = getBoard(c.req.param('boardId')).id
       const input = await readJson(c, createGitHubRepoSchema)
       const { github } = pullRequests
-      if (!(await github.auth())) {
-        throw new HttpError(
-          400,
-          'github_unauthenticated',
-          'Not signed in to GitHub. Add a GitHub token on the Setup page (/setup), or set GITHUB_TOKEN',
-        )
-      }
+      if (!(await github.auth())) throw gitHubUnauthenticated()
       const created = await github.createRepository(input).catch((error: unknown) => {
         throw gitHubFailure(error)
       })

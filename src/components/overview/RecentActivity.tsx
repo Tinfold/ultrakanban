@@ -1,8 +1,9 @@
+import { RelativeTime } from '@/components/common/RelativeTime'
 import { useMemo } from 'react'
 import { Link } from 'wouter'
 import type { OverviewActivity } from '@shared/domain'
 import { UserAvatar } from '@/components/common/UserAvatar'
-import { formatDateTime, formatRelative, ticketRef } from '@/lib/format'
+import { formatDateTime, ticketRef } from '@/lib/format'
 import { activityVerb, type ActivityGroup, mergeActivity, ticketHref } from '@/lib/overview'
 import { cn } from '@/lib/utils'
 
@@ -44,10 +45,7 @@ export function RecentActivity({ activity, limit, className }: RecentActivityPro
             </Link>
             {group.column && <> · {group.column}</>}
             <span className="block">
-              {group.ticket.boardName} ·{' '}
-              <time dateTime={group.createdAt} title={formatDateTime(group.createdAt)}>
-                {formatRelative(group.createdAt)}
-              </time>
+              {group.ticket.boardName} · <RelativeTime iso={group.createdAt} />
               {group.also.length > 0 && ` · also ${group.also.join(', ')}`}
             </span>
           </p>

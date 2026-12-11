@@ -21,7 +21,7 @@ export function listTags(boardId: string): Tag[] {
   return sql.all<TagRow>('SELECT * FROM tags WHERE board_id = ? ORDER BY name', boardId).map(toTag)
 }
 
-export function getTag(id: string): Tag {
+function getTag(id: string): Tag {
   const row = sql.get<TagRow>('SELECT * FROM tags WHERE id = ?', id)
   if (!row) throw notFound('Tag', id)
   return toTag(row)

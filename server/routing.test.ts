@@ -16,7 +16,7 @@ import { addTicket, boardId, call, jev, useBoard } from './test-app.ts'
 /** Jev's answers picking `model` at `effort` with `confidence`. */
 const picks = (model: string, effort: AgentEffort, confidence = 0.9): JevAnswer[] => [
   { id: 'model', type: 'choice', choice: model, probabilities: { [model]: 1 }, confidence },
-  { id: 'effort', type: 'score', score: effort, probabilities: { [effort]: 1 }, confidence, legend: null },
+  { id: 'effort', type: 'score', score: effort, probabilities: { [effort]: 1 }, confidence },
   { id: 'fully_specified', type: 'noul', probability: 0.2 },
 ]
 

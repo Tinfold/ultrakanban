@@ -598,10 +598,9 @@ export const MIGRATIONS = [
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'
-const path = databasePath
-if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true })
 
-const db = new DatabaseSync(path)
+const db = new DatabaseSync(databasePath)
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
 
 function migrate() {
@@ -680,12 +679,13 @@ export function wakeAgent(boardId: string) {
 
 type Table = 'boards' | 'columns' | 'tags' | 'epics' | 'tickets'
 
-/** Updates the given columns of a row, ignoring `undefined` values. */
-export function updateRow(table: Table, id: string, fields: Record<string, SQLInputValue | undefined>) {
-  const entries = Object.entries(fields).filter((entry): entry is [string, SQLInputValue] => entry[1] !== undefined)
+/** Updates the given columns of a row, ignoring `undefined` values. Booleans are stored as 0 and 1. */
+export function updateRow(table: Table, id: string, fields: Record<string, SQLInputValue | boolean | undefined>) {
+  const entries = Object.entries(fields).filter((entry) => entry[1] !== undefined)
   if (!entries.length) return
   const assignments = entries.map(([column]) => `${column} = ?`).join(', ')
-  sql.run(`UPDATE ${table} SET ${assignments} WHERE id = ?`, ...entries.map(([, value]) => value), id)
+  const values = entries.map(([, value]) => (typeof value === 'boolean' ? Number(value) : value!))
+  sql.run(`UPDATE ${table} SET ${assignments} WHERE id = ?`, ...values, id)
 }
 
 /** Closes the database, checkpointing the write-ahead log. */
@@ -694,6 +694,8 @@ export const closeDatabase = () => db.close()
 export const newId = () => randomBytes(8).toString('base64url')
 
 export const now = () => new Date().toISOString()
+
+export const DAY_MS = 24 * 60 * 60 * 1000
 
 /** Rewrites `position` so rows follow the order of `ids`. */
 export function reorder(table: Extract<Table, 'columns' | 'tickets'>, ids: string[]) {

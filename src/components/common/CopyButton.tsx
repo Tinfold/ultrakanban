@@ -1,28 +1,22 @@
 import { CheckIcon, CopyIcon } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { copyText } from '@/lib/clipboard'
+import { copyWithToast } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 
 /** Copies the text `getText` returns, showing a check mark for a moment after. */
 export function CopyButton({
   getText,
-  label = 'Copy',
+  label,
   className,
 }: {
   getText: () => string
-  label?: string
+  label: string
   className?: string
 }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
-    try {
-      await copyText(getText())
-    } catch {
-      toast.error("Couldn't copy to the clipboard")
-      return
-    }
+    if (!(await copyWithToast(getText()))) return
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }

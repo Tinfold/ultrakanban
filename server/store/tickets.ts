@@ -4,7 +4,6 @@ import {
   type AgentEffort,
   type Approval,
   type AutoMergeWait,
-  CANCELLED_COLUMN,
   type AgentRun,
   type CheckStatus,
   type ClaudeUsageLimit,
@@ -48,13 +47,21 @@ import type {
   SubmitForReviewInput,
   UpdateTicketInput,
 } from '../../shared/schemas.ts'
-import { newId, now, reorder, sql, touchBoard, updateRow, wakeAgent } from '../db.ts'
+import { DAY_MS, newId, now, reorder, sql, touchBoard, updateRow, wakeAgent } from '../db.ts'
 import { badRequest, conflict, HttpError, notFound } from '../errors.ts'
 import { publish } from '../events.ts'
 import { logActivity } from './activity.ts'
 import { NO_AUTO_MERGE_REASON } from './auto-merge.ts'
 import { getClaudeUsage, heldModels, isHeldModel } from './claude-usage.ts'
-import { getColumn, listColumns, resolveColumn, workflowColumns } from './columns.ts'
+import {
+  cancelledColumnsSql,
+  doneColumn,
+  doneColumnSql,
+  getColumn,
+  listColumns,
+  resolveColumn,
+  workflowColumns,
+} from './columns.ts'
 import { resolveEpic } from './epics.ts'
 import { resolveTags } from './tags.ts'
 
@@ -138,13 +145,11 @@ export const WAITING_SINCE = `
 const SUBTICKETS = `
   FROM tickets c
   WHERE c.parent_id = t.id
-    AND c.column_id NOT IN (SELECT id FROM columns WHERE board_id = t.board_id AND lower(name) = '${CANCELLED_COLUMN}')`
+    AND c.column_id NOT IN ${cancelledColumnsSql('t.board_id')}`
 
 /** Whether the sub-ticket `c` is finished: merged, or in the board's done column (its last column if it has none). */
 const SUBTICKET_DONE = `
-  (c.pr_state = 'merged' OR c.column_id = coalesce(
-    (SELECT done_column_id FROM boards WHERE id = t.board_id),
-    (SELECT id FROM columns WHERE board_id = t.board_id ORDER BY position DESC LIMIT 1)))`
+  (c.pr_state = 'merged' OR c.column_id = ${doneColumnSql('t.board_id')})`
 
 const SELECT_TICKETS = `
   SELECT t.*,
@@ -267,8 +272,6 @@ const toTicket = (row: TicketRow): Ticket => ({
   updatedAt: row.updated_at,
 })
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
 const priorityRank = (priority: Priority) => PRIORITIES.indexOf(priority)
 
 const EDITABLE_FIELDS = [
@@ -284,7 +287,7 @@ const EDITABLE_FIELDS = [
 ] as const
 
 /** Actor recorded for changes caused by GitHub pull request updates. */
-export const GITHUB_ACTOR = 'github'
+const GITHUB_ACTOR = 'github'
 
 export function getTicket(id: string): Ticket {
   const row = sql.get<TicketRow>(`${SELECT_TICKETS} WHERE t.id = ?`, id)
@@ -471,15 +474,28 @@ export function wakeForFeedback(ticket: Pick<Ticket, 'boardId' | 'assignee'>, ac
   if (ticket.assignee && !isAgentOf(ticket.assignee, actor)) wakeAgent(ticket.boardId)
 }
 
-/** Whether a ticket is tagged as a question (`QUESTION_TAG`), answered in a comment rather than a pull request. */
-function isQuestion(ticketId: string) {
-  return Boolean(
+/** Whether a ticket has the tag of this (lowercase) name. */
+const hasTag = (ticketId: string, name: string) =>
+  Boolean(
     sql.get(
       `SELECT 1 FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id WHERE tt.ticket_id = ? AND lower(g.name) = ?`,
       ticketId,
-      QUESTION_TAG,
+      name,
     ),
   )
+
+/** Whether a ticket is tagged as a question (`QUESTION_TAG`), answered in a comment rather than a pull request. */
+const isQuestion = (ticketId: string) => hasTag(ticketId, QUESTION_TAG)
+
+/** Refuses when another agent than this one holds the ticket. */
+function assertHeldBy(ticket: Ticket, agent: string) {
+  if (ticket.assignee && ticket.assignee !== agent) {
+    throw conflict(
+      'claimed_by_other',
+      `Ticket is claimed by "${ticket.assignee}", not "${agent}"`,
+      conflictState(ticket),
+    )
+  }
 }
 
 /**
@@ -628,9 +644,9 @@ export function updateTicket(id: string, input: UpdateTicketInput, actor: string
     due_date: has('dueDate') ? input.dueDate : undefined,
     agent_effort: has('agentEffort') ? input.agentEffort : undefined,
     agent_model: has('agentModel') ? input.agentModel : undefined,
-    agent_docker: has('agentDocker') ? (input.agentDocker == null ? null : Number(input.agentDocker)) : undefined,
-    no_auto_merge: has('noAutoMerge') ? Number(input.noAutoMerge) : undefined,
-    agent_ultracode: has('agentUltracode') ? Number(input.agentUltracode) : undefined,
+    agent_docker: has('agentDocker') ? input.agentDocker : undefined,
+    no_auto_merge: has('noAutoMerge') ? input.noAutoMerge : undefined,
+    agent_ultracode: has('agentUltracode') ? input.agentUltracode : undefined,
   })
 
   if (input.tags) {
@@ -772,11 +788,7 @@ export function claimTicket(id: string, input: ClaimTicketInput): Ticket {
 function assertClaimable(ticket: Ticket, agent: string) {
   assertBelowUsageReserve()
   assertModelNotHeld(ticket, agent)
-  const tagged = sql.get(
-    `SELECT 1 FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id WHERE tt.ticket_id = ? AND lower(g.name) = ?`,
-    ticket.id,
-    BLOCKED_TAG,
-  )
+  const tagged = hasTag(ticket.id, BLOCKED_TAG)
   const unfinishedSubtickets = sql.get(
     `SELECT 1 FROM tickets t WHERE t.id = ? AND EXISTS (SELECT 1 ${SUBTICKETS} AND NOT ${SUBTICKET_DONE})`,
     ticket.id,
@@ -793,13 +805,7 @@ function assertClaimable(ticket: Ticket, agent: string) {
 
 export function releaseTicket(id: string, input: ReleaseTicketInput): Ticket {
   const ticket = getTicket(id)
-  if (ticket.assignee && ticket.assignee !== input.agent && !input.force) {
-    throw conflict(
-      'claimed_by_other',
-      `Ticket is claimed by "${ticket.assignee}", not "${input.agent}"`,
-      conflictState(ticket),
-    )
-  }
+  if (!input.force) assertHeldBy(ticket, input.agent)
   touchBoard(ticket.boardId)
   assign(ticket, null, input.agent)
   if (input.moveTo) relocate(ticket, input.moveTo, undefined, input.agent)
@@ -1049,7 +1055,7 @@ export function claimNextTicket(boardId: string, input: ClaimNextInput): Ticket 
 function waitsForOpenTicket(boardId: string, ticket: { number: number; description: string }): boolean {
   const numbers = parseBlockers(ticket.description).filter((number) => number !== ticket.number)
   if (!numbers.length) return false
-  const done = workflowColumns(boardId).done ?? listColumns(boardId).at(-1)
+  const done = doneColumn(boardId)
   return sql
     .all<{ column_id: string; pr_state: string | null }>(
       `SELECT column_id, pr_state FROM tickets WHERE board_id = ? AND number IN (${numbers.map(() => '?').join(', ')})`,
@@ -1063,13 +1069,7 @@ function waitsForOpenTicket(boardId: string, ticket: { number: number; descripti
 export function submitForReview(id: string, input: SubmitForReviewInput): Ticket {
   const ticket = getTicket(id)
   assertVersion(ticket, input.ifVersion)
-  if (ticket.assignee && ticket.assignee !== input.agent) {
-    throw conflict(
-      'claimed_by_other',
-      `Ticket is claimed by "${ticket.assignee}", not "${input.agent}"`,
-      conflictState(ticket),
-    )
-  }
+  assertHeldBy(ticket, input.agent)
   assertNotHeld(ticket)
   const { review } = workflowColumns(ticket.boardId)
   if (!review) throw badRequest('This board has no review column; choose one in the board settings')
@@ -1109,13 +1109,7 @@ function assertNotHeld(ticket: Ticket) {
  */
 export function postPlan(id: string, input: PostPlanInput): Ticket {
   const ticket = getTicket(id)
-  if (ticket.assignee && ticket.assignee !== input.agent) {
-    throw conflict(
-      'claimed_by_other',
-      `Ticket is claimed by "${ticket.assignee}", not "${input.agent}"`,
-      conflictState(ticket),
-    )
-  }
+  assertHeldBy(ticket, input.agent)
   const { approval_size: approvalSize } = sql.get<{ approval_size: TicketSize | null }>(
     'SELECT approval_size FROM boards WHERE id = ?',
     ticket.boardId,

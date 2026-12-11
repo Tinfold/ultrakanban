@@ -1,3 +1,4 @@
+import { plural } from '@/lib/format'
 import { useState } from 'react'
 import type { Column } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
@@ -25,11 +26,7 @@ export function DeleteColumnDialog({ column, ticketCount, open, onOpenChange }: 
       open={open}
       onOpenChange={onOpenChange}
       title={`Delete “${column.name}”?`}
-      description={
-        ticketCount
-          ? `This column contains ${ticketCount} ticket${ticketCount === 1 ? '' : 's'}.`
-          : 'This column is empty.'
-      }
+      description={ticketCount ? `This column contains ${plural(ticketCount, 'ticket')}.` : 'This column is empty.'}
       confirmLabel="Delete column"
       onConfirm={() => actions.deleteColumn(column.id, target === DELETE_TICKETS ? undefined : target)}
     >

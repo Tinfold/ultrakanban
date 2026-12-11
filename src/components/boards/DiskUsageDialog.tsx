@@ -11,12 +11,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { queryKeys, useDiskUsage } from '@/hooks/queries'
 import { api, errorMessage } from '@/lib/api'
-import { formatBytes, formatRelative, ticketRef } from '@/lib/format'
+import { formatBytes, formatRelative, plural, ticketRef } from '@/lib/format'
 
 /** The ages the attachments cleanup offers, in days; 0 deletes them whatever their age. */
 const AGES = [0, 7, 30, 90] as const
 
-const files = ({ count }: AttachmentBytes) => `${count} file${count === 1 ? '' : 's'}`
+const files = ({ count }: AttachmentBytes) => plural(count, 'file')
 
 function Row({ label, value, detail }: { label: string; value: number; detail?: string }) {
   return (

@@ -4,7 +4,6 @@ import {
   type AgentEffort,
   type AgentSettingStats,
   type AgentSuggestion,
-  CANCELLED_COLUMN,
   parseWorkerName,
   type SettingReport,
   type SimilarTicket,
@@ -18,7 +17,7 @@ import { parseChecklist } from '../../shared/checklist.ts'
 import type { AgentSuggestionQuery } from '../../shared/schemas.ts'
 import { sql } from '../db.ts'
 import { getBoard } from './boards.ts'
-import { listColumns, workflowColumns } from './columns.ts'
+import { cancelledColumnsSql, doneColumn } from './columns.ts'
 import { listTags } from './tags.ts'
 
 /**
@@ -108,7 +107,7 @@ interface RunTotalsRow {
  * cancelled column, or with its pull request closed unmerged).
  */
 export function decidedTickets(boardId: string): PastTicketRow[] {
-  const done = workflowColumns(boardId).done ?? listColumns(boardId).at(-1)
+  const done = doneColumn(boardId)
   return sql.all<PastTicketRow>(
     `SELECT t.id, t.number, t.title, t.description, t.estimate,
        (t.pr_state = 'merged' OR t.column_id IS ?) AS finished,
@@ -116,7 +115,7 @@ export function decidedTickets(boardId: string): PastTicketRow[] {
      FROM tickets t
      WHERE t.board_id = ?
        AND (t.pr_state IN ('merged', 'closed') OR t.column_id IS ? OR t.column_id IN
-         (SELECT id FROM columns WHERE board_id = t.board_id AND lower(name) = '${CANCELLED_COLUMN}'))`,
+         ${cancelledColumnsSql('t.board_id')})`,
     done?.id ?? null,
     boardId,
     done?.id ?? null,
@@ -209,8 +208,6 @@ function pastTickets(boardId: string, agent: string, features: Features): PastTi
   })
 }
 
-const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places
-
 /** Average of `value` over `tickets`, weighted by their similarity; null when none has a value. */
 function weightedAverage(tickets: PastTicket[], value: (past: PastTicket) => number | null) {
   let total = 0
@@ -223,6 +220,8 @@ function weightedAverage(tickets: PastTicket[], value: (past: PastTicket) => num
   }
   return weight ? total / weight : null
 }
+
+export const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places
 
 /** What a finished ticket costs at a setting: its cost per ticket over its success rate; null when nothing finished. */
 const perFinished = (perTicket: number | null, successRate: number, places: number) =>

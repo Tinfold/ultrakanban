@@ -47,12 +47,12 @@ const FULLY_SPECIFIED_QUESTION = 'The ticket says exactly what to change.'
 /** The description is cut to this many characters, to stay well inside Jev's 32k-token context. */
 export const DESCRIPTION_LIMIT = 8000
 /** How many similar past tickets (from `suggestAgent`) go into the state. */
-export const SIMILAR_LIMIT = 5
+const SIMILAR_LIMIT = 5
 /**
  * When the next likeliest effort is within this much probability of Jev's pick, the probability is spread over the
  * two, and the higher one wins (the lower one when Jev thinks the ticket is fully specified, see `spreadEffort`).
  */
-export const TIE_MARGIN = 0.1
+const TIE_MARGIN = 0.1
 
 /** The state Jev routes `ticket` with: the ticket's content and how similar tickets on its board went. */
 export function routingState(ticket: Ticket) {
@@ -92,7 +92,7 @@ export function routingState(ticket: Ticket) {
 }
 
 /** The questions Jev routes a ticket with, choosing among `models`. */
-export function routingQuestions(models: readonly string[]): JevQuestion[] {
+function routingQuestions(models: readonly string[]): JevQuestion[] {
   return [
     {
       id: 'model',
@@ -182,7 +182,7 @@ type Setting = { model: string; effort: AgentEffort }
  * `pick` held to no dearer than `limit`, its model and effort each. A model that can't be ranked against the limit's
  * (a name that isn't one of Claude's) gives way to the limit's.
  */
-export function capSetting(pick: Setting, limit: Setting): Setting {
+function capSetting(pick: Setting, limit: Setting): Setting {
   const rank = modelRank(pick.model)
   const limitRank = modelRank(limit.model)
   const cheaper = pick.model === limit.model || (rank !== null && limitRank !== null && rank <= limitRank)
@@ -197,7 +197,7 @@ export function capSetting(pick: Setting, limit: Setting): Setting {
  * unchecked, so checking steps off doesn't count as a change), tags and epic, and the models it may pick from. Jev's
  * pick is kept with it, and Jev isn't asked again while it stays the same.
  */
-export function contentKey(ticket: Ticket, models: readonly string[]) {
+function contentKey(ticket: Ticket, models: readonly string[]) {
   const description = ticket.description.replace(/^(\s*[-*+]\s+\[)[xX](\]\s)/gm, '$1 $2')
   return createHash('sha256')
     .update(JSON.stringify([ticket.title, description, [...ticket.tagIds].sort(), ticket.epicId, models]))
@@ -205,7 +205,7 @@ export function contentKey(ticket: Ticket, models: readonly string[]) {
 }
 
 /** `pick` raised to no cheaper than `floor`, its model and effort each: the opposite of `capSetting`. */
-export function raiseSetting(pick: Setting, floor: Setting): Setting {
+function raiseSetting(pick: Setting, floor: Setting): Setting {
   const rank = modelRank(pick.model)
   const floorRank = modelRank(floor.model)
   const dearer = pick.model === floor.model || rank === null || floorRank === null || rank >= floorRank
@@ -220,7 +220,7 @@ export function raiseSetting(pick: Setting, floor: Setting): Setting {
  * effort: halfway from the board's threshold to 1 (0.85 at the default 0.7), as the docs advise gating riskier
  * choices higher. Staying at or above the default needs only the threshold.
  */
-export const riskyThreshold = (threshold: number) => threshold + (1 - threshold) / 2
+const riskyThreshold = (threshold: number) => threshold + (1 - threshold) / 2
 
 /** Whether `pick` drops to `haiku` or to `low` effort where the board's default `fallback` doesn't. */
 const risky = (pick: Setting, fallback: Setting) =>
@@ -232,7 +232,7 @@ const risky = (pick: Setting, fallback: Setting) =>
  * each compared on its own. It comes from the source whose model it takes (from Jev when they pick the same model and
  * the same effort), so cost comparisons count it by that source. A model that can't be ranked gives way to Jev's.
  */
-export function combineRoutes(jev: RoutedSetting, history: RoutedSetting, higher: boolean): RoutedSetting {
+function combineRoutes(jev: RoutedSetting, history: RoutedSetting, higher: boolean): RoutedSetting {
   const jevRank = modelRank(jev.model)
   const historyRank = modelRank(history.model)
   const better = (a: number, b: number) => (higher ? a > b : a < b)
@@ -257,7 +257,7 @@ export function combineRoutes(jev: RoutedSetting, history: RoutedSetting, higher
  * setting its last run worked at (`lastRunSetting`): a run that failed or came back with changes requested isn't
  * followed by a cheaper one.
  */
-export function pickRoute(
+function pickRoute(
   ticket: Ticket,
   board: BoardSummary,
   jev: RoutingPick | null,

@@ -10,13 +10,12 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import { type DragEvent, useState } from 'react'
-import { toast } from 'sonner'
 import { type Attachment, isMediaAttachment } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { useTicketAttachments } from '@/hooks/queries'
-import { copyText } from '@/lib/clipboard'
+import { copyWithToast } from '@/lib/clipboard'
 import { formatBytes, pickFiles } from '@/lib/files'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -74,15 +73,7 @@ export function AttachmentViewer({ ticketId, attachment, onClose }: AttachmentVi
   const { actions } = useBoardContext()
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
-  const copyMarkdown = async (item: Attachment) => {
-    try {
-      await copyText(attachmentMarkdown(item))
-    } catch {
-      toast.error("Couldn't copy to the clipboard")
-      return
-    }
-    toast.success('Markdown copied')
-  }
+  const copyMarkdown = (item: Attachment) => copyWithToast(attachmentMarkdown(item), 'Markdown copied')
 
   return (
     <Dialog open={!!attachment} onOpenChange={(open) => !open && onClose()}>

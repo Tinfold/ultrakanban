@@ -2,7 +2,7 @@ import { typesafeBase, typesafeKey } from './typesafe.ts'
 
 /** The pinned Jev model: a versioned one, so routing doesn't change under us when `jev-latest` moves. */
 export const JEV_MODEL = 'jev-1.14.0'
-export const JEV_TIMEOUT_MS = 2000
+const JEV_TIMEOUT_MS = 2000
 
 export type JevQuestion =
   | { id: string; type: 'choice'; question: string; options: { name: string; description?: string }[] }
@@ -17,7 +17,6 @@ export type JevAnswer =
       score: string
       probabilities: Record<string, number>
       confidence: number
-      legend: unknown
     }
   | { id: string; type: 'noul'; probability: number }
 
@@ -82,9 +81,7 @@ export function fromWireAnswers(wire: Record<string, WireAnswer>, questions: Jev
           names[Number(index)] ? [[names[Number(index)], p]] : [],
         ),
       )
-      return [
-        { id: question.id, type: 'score', score: name, probabilities, confidence: entry.confidence ?? 0, legend: null },
-      ]
+      return [{ id: question.id, type: 'score', score: name, probabilities, confidence: entry.confidence ?? 0 }]
     }
     if (question.type === 'noul' && typeof entry.noul === 'number') {
       return [{ id: question.id, type: 'noul', probability: entry.noul }]
@@ -95,7 +92,7 @@ export function fromWireAnswers(wire: Record<string, WireAnswer>, questions: Jev
 
 /** The `fetch` Jev is called with; tests swap in a fake so they never reach the network. */
 let fetchImpl: typeof fetch = (input, init) => fetch(input, init)
-export const setJevFetch = (impl: typeof fetch | null) => void (fetchImpl = impl ?? ((i, n) => fetch(i, n)))
+export const setJevFetch = (impl: typeof fetch) => void (fetchImpl = impl)
 
 /**
  * Asks Jev the questions about `state` (one request, all answered against it). Any failure (no key, timeout, 4xx/5xx,

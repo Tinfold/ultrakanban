@@ -1,3 +1,4 @@
+import { RelativeTime } from '@/components/common/RelativeTime'
 import { BotIcon, ChevronRightIcon, XIcon } from 'lucide-react'
 import { Link } from 'wouter'
 import { type Color, type OverviewAgent, type OverviewBoard, type OverviewTicket, totalTokens } from '@shared/domain'
@@ -13,9 +14,9 @@ import {
   formatDateTime,
   formatDuration,
   formatModel,
-  formatRelative,
   formatTokens,
   ticketRef,
+  plural,
 } from '@/lib/format'
 import { groupAgents, modelsByTokens, ticketHref } from '@/lib/overview'
 import { storageKeys } from '@/lib/storage'
@@ -38,7 +39,7 @@ function StatusBadge({ status }: { status: OverviewAgent['status'] }) {
 }
 
 function usageSummary({ usage }: OverviewAgent) {
-  const runs = `${usage.runs} ${usage.runs === 1 ? 'run' : 'runs'}`
+  const runs = plural(usage.runs, 'run')
   return [
     usage.costUsd === null ? runs : `${runs}, ${formatCost(usage.costUsd)} estimated`,
     `Input: ${usage.inputTokens.toLocaleString()}`,
@@ -79,13 +80,7 @@ function TicketRow({ ticket, now }: { ticket: OverviewTicket; now: number }) {
 }
 
 function LastActive({ agent }: { agent: OverviewAgent }) {
-  return agent.lastActiveAt ? (
-    <time dateTime={agent.lastActiveAt} title={formatDateTime(agent.lastActiveAt)}>
-      {formatRelative(agent.lastActiveAt)}
-    </time>
-  ) : (
-    'Never'
-  )
+  return agent.lastActiveAt ? <RelativeTime iso={agent.lastActiveAt} /> : 'Never'
 }
 
 /** The boards an agent is the host agent of: the name of one, else how many, named in a tooltip. */
@@ -145,19 +140,12 @@ export function AgentList({ agents, boards, worked, now, hidden, onHide }: Agent
   const [idleOpen, setIdleOpen] = useStoredState(storageKeys.overviewIdleAgents, false)
   const { busy, idle } = groupAgents(agents)
 
-  if (!agents.length && hidden) {
-    return (
-      <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-        Every agent is cleared. They come back once they do something on a board.
-      </p>
-    )
-  }
-
   if (!agents.length) {
     return (
       <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-        Nobody has claimed a ticket in this range. Switch a board’s agent on in its settings, or claim tickets through
-        the API.
+        {hidden
+          ? 'Every agent is cleared. They come back once they do something on a board.'
+          : 'Nobody has claimed a ticket in this range. Switch a board’s agent on in its settings, or claim tickets through the API.'}
       </p>
     )
   }
@@ -226,7 +214,7 @@ export function AgentList({ agents, boards, worked, now, hidden, onHide }: Agent
             className="flex w-full items-center gap-2 rounded-xl px-4 py-2.5 text-left text-sm font-medium outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronRightIcon className={cn('size-4 text-muted-foreground', idleOpen && 'rotate-90')} />
-            {idle.length} idle {idle.length === 1 ? 'agent' : 'agents'}
+            {plural(idle.length, 'idle agent')}
           </button>
           {idleOpen && (
             <ul className="grid grid-cols-1 border-t px-2 py-1.5">

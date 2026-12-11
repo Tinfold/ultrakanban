@@ -1,3 +1,4 @@
+import { parseISO } from 'date-fns'
 import {
   CalendarIcon,
   CheckIcon,
@@ -35,7 +36,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useActor } from '@/hooks/use-actor'
 import { swatch } from '@/lib/colors'
-import { autoMergeLabel, boardDockerLabel, dockerLabel, parseISODate, toISODate, ultracodeLabel } from '@/lib/format'
+import { autoMergeLabel, boardDockerLabel, dockerLabel, toISODate, ultracodeLabel } from '@/lib/format'
 import { PRIORITIES_DESC, PRIORITY_LABELS } from '@/lib/priority'
 import { cn } from '@/lib/utils'
 import { useBoardContext } from '../board/board-context'
@@ -333,8 +334,8 @@ export function DueDatePicker({ value, onChange, children }: PickerProps<string 
       <PopoverContent align="start" className="w-auto p-0">
         <Calendar
           mode="single"
-          selected={value ? parseISODate(value) : undefined}
-          defaultMonth={value ? parseISODate(value) : undefined}
+          selected={value ? parseISO(value) : undefined}
+          defaultMonth={value ? parseISO(value) : undefined}
           onSelect={(date) => select(date ? toISODate(date) : null)}
         />
         <div className="flex gap-1 border-t p-2">

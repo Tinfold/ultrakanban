@@ -16,8 +16,7 @@ cancel() {
     return 1
   fi
   note "$id" "Pull request $pr_url was closed without merging, so the ticket moved to $CANCELLED_COLUMN."
-  rm -f "$(state_file "$id")"
-  remove_scratch "$id"
+  forget "$id"
   log "ticket #$number ($id): $pr_url was closed without merging; moved it to $CANCELLED_COLUMN"
 }
 
@@ -30,8 +29,7 @@ requeue() {
     log "error: ticket #$number ($id): can't release it from $column: ${response%$'\n'*}"
     return 1
   fi
-  rm -f "$(state_file "$id")"
-  remove_scratch "$id"
+  forget "$id"
   if [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]]; then git update-ref -d "refs/ultrakanban/work/$id" 2>/dev/null; fi
   if [[ ${column,,} == "${TODO_COLUMN,,}" ]]; then
     note "$id" "The ticket is back in $column, so the agent released it. It will be claimed again from there like \
@@ -41,6 +39,14 @@ any other ticket."
 worked on again."
   fi
   log "ticket #$number ($id): moved back to $column; released it"
+}
+
+# Reads a GitHub pull request's comments, reviews and inline review comments into the caller's issue, reviews and
+# inline: `read_pr_comments <repo> <number>`. Fails when one of them can't be read.
+read_pr_comments() {
+  issue=$(gh_list "repos/$1/issues/$2/comments?per_page=100") &&
+    reviews=$(gh_list "repos/$1/pulls/$2/reviews?per_page=100") &&
+    inline=$(gh_list "repos/$1/pulls/$2/comments?per_page=100")
 }
 
 # Sets the worker for a run on feedback: the ticket's own model and effort (- when it has none), else the setting the
@@ -113,10 +119,7 @@ read_pr_feedback() {
   fi
   # The account the agent posts from (see TRIAGE), read once.
   [[ -n $gh_login ]] || gh_login=$(gh api user --jq .login </dev/null 2>/dev/null) || gh_login=
-  issue=$(gh_list "repos/$repo/issues/$number/comments?per_page=100") &&
-    reviews=$(gh_list "repos/$repo/pulls/$number/reviews?per_page=100") &&
-    inline=$(gh_list "repos/$repo/pulls/$number/comments?per_page=100") ||
-    { log "can't read the comments on $url"; return 1; }
+  read_pr_comments "$repo" "$number" || { log "can't read the comments on $url"; return 1; }
   ci=$(ci_status "$repo" "$sha") || { log "can't read the checks on $url"; return 1; }
   printf '%s\n' "$issue" "$reviews" "$inline" "$ci" |
     jq -cs --arg url "$url" --arg sha "$sha" --argjson pr "$pr" --argjson now "$now" \
@@ -432,11 +435,9 @@ yet."
     fi
   elif [[ -n $pr_repo && -n $pr_number ]]; then
     pr_note="
-The ticket already has a pull request, $(jq -r .pullRequest.url <<<"$ticket"): read its comments, reviews and inline \
+The ticket already has a pull request, $pr_url: read its comments, reviews and inline \
 review comments first (see the skill), and address what they ask for that isn't done yet."
-    if issue=$(gh_list "repos/$pr_repo/issues/$pr_number/comments?per_page=100") &&
-      reviews=$(gh_list "repos/$pr_repo/pulls/$pr_number/reviews?per_page=100") &&
-      inline=$(gh_list "repos/$pr_repo/pulls/$pr_number/comments?per_page=100"); then
+    if read_pr_comments "$pr_repo" "$pr_number"; then
       snapshot=$(jq -c --argjson i "$issue" --argjson r "$reviews" --argjson c "$inline" \
         '. + {issue: ([$i[].id] | max // 0), review: ([$r[].id] | max // 0), inline: ([$c[].id] | max // 0)}' \
         <<<"$snapshot") || true

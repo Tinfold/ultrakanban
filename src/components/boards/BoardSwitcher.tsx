@@ -1,3 +1,4 @@
+import { plural } from '@/lib/format'
 import {
   ChartColumnIcon,
   ChevronsUpDownIcon,
@@ -26,8 +27,6 @@ import { useBoards } from '@/hooks/queries'
 import { useBoardTransfer } from '@/hooks/use-board-transfer'
 import { cn } from '@/lib/utils'
 import { CreateBoardDialog } from './CreateBoardDialog'
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
 function Count({
   icon: Icon,

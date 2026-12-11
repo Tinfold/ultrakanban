@@ -192,7 +192,7 @@ const REPO_MERGE_SETTINGS: Record<MergeMethod, string> = {
  * GitHub REST client authenticated with the token set on the Setup page (`storedToken`), GITHUB_TOKEN / GH_TOKEN, or
  * the GitHub CLI's login, in that order.
  */
-export function createGitHubClient(storedToken: () => string | null = () => null): GitHubClient {
+export function createGitHubClient(storedToken: () => string | null): GitHubClient {
   let credentials: ReturnType<typeof resolveToken> | undefined
   const getCredentials = () => (credentials ??= resolveToken(storedToken))
 
@@ -232,6 +232,17 @@ export function createGitHubClient(storedToken: () => string | null = () => null
         throw error
       },
     ))
+
+  /** A list GitHub pages, read up to 300 items: `pick` takes the items out of each page of 100. */
+  async function paged<T, R>(path: string, pick: (page: T) => R[]): Promise<R[]> {
+    const items: R[] = []
+    for (let page = 1; page <= 3; page++) {
+      const batch = pick(await request<T>('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`))
+      items.push(...batch)
+      if (batch.length < 100) break
+    }
+    return items
+  }
 
   async function getPullRequest(repo: string, number: number): Promise<GitHubPullRequest> {
     const data = await request<PullRequestResponse>('GET', `/repos/${repo}/pulls/${number}`)
@@ -281,15 +292,11 @@ export function createGitHubClient(storedToken: () => string | null = () => null
       }
     },
 
-    async listCheckRuns(repo, sha) {
-      const runs: GitHubCheckRun[] = []
-      for (let page = 1; page <= 3; page++) {
-        const batch = await request<{ check_runs: CheckRunResponse[] }>(
-          'GET',
-          `/repos/${repo}/commits/${sha}/check-runs?filter=latest&per_page=100&page=${page}`,
-        )
-        runs.push(
-          ...batch.check_runs.map((run) => ({
+    listCheckRuns: (repo, sha) =>
+      paged<{ check_runs: CheckRunResponse[] }, GitHubCheckRun>(
+        `/repos/${repo}/commits/${sha}/check-runs?filter=latest`,
+        (data) =>
+          data.check_runs.map((run) => ({
             id: run.id,
             name: run.name,
             status: run.status,
@@ -301,11 +308,7 @@ export function createGitHubClient(storedToken: () => string | null = () => null
               annotationsCount: run.output?.annotations_count ?? 0,
             },
           })),
-        )
-        if (batch.check_runs.length < 100) break
-      }
-      return runs
-    },
+      ),
 
     async listCommitStatuses(repo, sha) {
       const data = await request<{ statuses: CommitStatusResponse[] }>(
@@ -346,18 +349,10 @@ export function createGitHubClient(storedToken: () => string | null = () => null
 
     getPullRequest,
 
-    async listPullRequestFiles(repo, number) {
-      const files: string[] = []
-      for (let page = 1; page <= 3; page++) {
-        const batch = await request<{ filename: string }[]>(
-          'GET',
-          `/repos/${repo}/pulls/${number}/files?per_page=100&page=${page}`,
-        )
-        files.push(...batch.map((file) => file.filename))
-        if (batch.length < 100) break
-      }
-      return files
-    },
+    listPullRequestFiles: (repo, number) =>
+      paged<{ filename: string }[], string>(`/repos/${repo}/pulls/${number}/files`, (files) =>
+        files.map((file) => file.filename),
+      ),
 
     async containsCommit(repo, head, base) {
       const data = await request<{ status: string }>('GET', `/repos/${repo}/compare/${base}...${head}`)
@@ -378,18 +373,11 @@ export function createGitHubClient(storedToken: () => string | null = () => null
       await request('PATCH', `/repos/${repo}/pulls/${number}`, { base })
     },
 
-    async listPullRequestsInto(repo, base) {
-      const numbers: number[] = []
-      for (let page = 1; page <= 3; page++) {
-        const batch = await request<{ number: number }[]>(
-          'GET',
-          `/repos/${repo}/pulls?state=open&base=${encodeURIComponent(base)}&per_page=100&page=${page}`,
-        )
-        numbers.push(...batch.map((pullRequest) => pullRequest.number))
-        if (batch.length < 100) break
-      }
-      return numbers
-    },
+    listPullRequestsInto: (repo, base) =>
+      paged<{ number: number }[], number>(
+        `/repos/${repo}/pulls?state=open&base=${encodeURIComponent(base)}`,
+        (pullRequests) => pullRequests.map((pullRequest) => pullRequest.number),
+      ),
 
     defaultBranch: async (repo) => (await request<{ default_branch: string }>('GET', `/repos/${repo}`)).default_branch,
 

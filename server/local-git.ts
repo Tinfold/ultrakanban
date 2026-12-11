@@ -219,7 +219,7 @@ function quotePath(path: string) {
  * paths in its `diff --git` line, not by order: a file that changes type, turning into a symlink say, has two parts,
  * its deletion and its creation, and gets the hunks of both.
  */
-export function parseDiff(patch: string, files: Pick<DiffFile, 'path' | 'oldPath' | 'status'>[]): DiffFile[] {
+function parseDiff(patch: string, files: Pick<DiffFile, 'path' | 'oldPath' | 'status'>[]): DiffFile[] {
   const parts = new Map<string, string[][]>()
   let part: string[] | null = null
   for (const line of patch.split('\n')) {

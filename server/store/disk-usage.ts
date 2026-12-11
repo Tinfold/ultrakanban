@@ -3,12 +3,12 @@ import {
   type AttachmentBytes,
   type AttachmentCleanup,
   type BoardDiskBreakdown,
-  CANCELLED_COLUMN,
   DISK_USAGE_TICKETS,
   type TicketAttachmentBytes,
 } from '../../shared/domain.ts'
 import type { AttachmentCleanupInput, ReportDiskUsageInput } from '../../shared/schemas.ts'
-import { now, sql, touchBoard } from '../db.ts'
+import { DAY_MS, now, sql, touchBoard } from '../db.ts'
+import { cancelledColumnsSql, doneColumnSql } from './columns.ts'
 import { getBoard } from './boards.ts'
 
 interface AgentDiskUsageRow {
@@ -43,10 +43,8 @@ export const attachmentBytes = () =>
 
 /** Whether the ticket `t` is finished: in its board's done column (its last column if it has none) or Cancelled. */
 const TICKET_FINISHED = `
-  (t.column_id = coalesce(
-    (SELECT done_column_id FROM boards WHERE id = t.board_id),
-    (SELECT id FROM columns WHERE board_id = t.board_id ORDER BY position DESC LIMIT 1))
-  OR t.column_id IN (SELECT id FROM columns WHERE board_id = t.board_id AND lower(name) = '${CANCELLED_COLUMN}'))`
+  (t.column_id = ${doneColumnSql('t.board_id')}
+  OR t.column_id IN ${cancelledColumnsSql('t.board_id')})`
 
 const attachmentBytesWhere = (where: string, ...params: string[]): AttachmentBytes =>
   sql.get<AttachmentBytes>(
@@ -99,7 +97,7 @@ export function cleanUpAttachments(boardId: string, { olderThanDays }: Attachmen
   let where = `t.board_id = ? AND ${TICKET_FINISHED}`
   if (olderThanDays) {
     where += ' AND a.created_at < ?'
-    params.push(new Date(Date.now() - olderThanDays * 86_400_000).toISOString())
+    params.push(new Date(Date.now() - olderThanDays * DAY_MS).toISOString())
   }
   const deleted = attachmentBytesWhere(where, ...params)
   if (deleted.count) {

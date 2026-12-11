@@ -25,7 +25,7 @@ import type { RecordUsage } from '../../shared/schemas.ts'
 import { JEV_MODEL, type JevUsage } from '../jev.ts'
 import { now, sql } from '../db.ts'
 import { getBoard } from './boards.ts'
-import { decidedTickets, suggestAgent } from './suggestions.ts'
+import { decidedTickets, round, suggestAgent } from './suggestions.ts'
 import { getTicket } from './tickets.ts'
 import { recordUsage } from './usage.ts'
 
@@ -347,8 +347,6 @@ function addBoard(boardId: string, totals: Record<RoutedSource, SourceTotals>, j
   }
 }
 
-const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places
-
 /**
  * Compares routing sources on the boards' tickets that were decided since routing was recorded: the cost per finished
  * ticket had Jev (above the board's threshold), the history suggestion or the default picked every setting. A ticket
@@ -387,7 +385,3 @@ export function compareRouting(boardIds: string[]): RoutingComparison {
     jev: { calls: jev.calls, costUsd: round(jev.costUsd, 6) },
   }
 }
-
-/** `compareRouting` over every board. */
-export const compareAllRouting = () =>
-  compareRouting(sql.all<{ id: string }>('SELECT id FROM boards').map((row) => row.id))
