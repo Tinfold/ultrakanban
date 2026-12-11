@@ -19,6 +19,7 @@ import type {
   LocalPullRequestDetail,
   LocalPullRequestComment,
   LocalPullRequestDiff,
+  LocalRepositoryCheck,
   MergeMethod,
   MergePlan,
   MergeRun,
@@ -194,6 +195,8 @@ export const api = {
     request<Ticket>('POST', `/tickets/${ticketId}/merge`, { method }),
   fixConflicts: (boardId: string) => request<{ tickets: Ticket[] }>('POST', `/boards/${boardId}/fix-conflicts`),
   githubStatus: () => request<{ auth: SetupStatus['github']['auth'] }>('GET', '/github'),
+  checkLocalRepository: (path: string) => request<LocalRepositoryCheck>('GET', `/local-repository${query({ path })}`),
+  createLocalRepository: (path: string) => request<LocalRepositoryCheck>('POST', '/local-repository', { path }),
   listAttachments: (ticketId: string) => request<Attachment[]>('GET', `/tickets/${ticketId}/attachments`),
   uploadAttachment: (ticketId: string, file: File) => {
     const form = new FormData()

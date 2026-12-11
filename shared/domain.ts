@@ -382,6 +382,36 @@ export interface LocalPullRequestDetail extends LocalPullRequest {
   mergeability: LocalMergeability | null
 }
 
+/**
+ * What is at a local repository path (`BoardSummary.localRepoPath`), for the board's settings
+ * (GET /local-repository):
+ * - `ready`: a git repository with a commit checked out, which the agent can clone and make worktrees of;
+ * - `empty`: a git repository without commits yet. The board gives it an empty first commit when its settings are saved
+ *   with this path, and the agent loop before it clones it (git can't check out a repository without one);
+ * - `missing`: nothing there;
+ * - `not_repository`: a folder that isn't a git repository of its own (it may be a folder inside one);
+ * - `unusable`: a git repository the agent can't start from as it is, such as one on a new branch without commits
+ *   while other branches have some, or one the board can't read.
+ */
+export type LocalRepositoryState = 'ready' | 'empty' | 'missing' | 'not_repository' | 'unusable'
+
+export interface LocalRepositoryCheck {
+  /** The path as given. */
+  path: string
+  /** Where the board looked: the path with `~/` expanded. */
+  resolvedPath: string
+  state: LocalRepositoryState
+  /** The branch its HEAD is on; null when it isn't a repository or HEAD is detached. */
+  branch: string | null
+  /**
+   * Whether POST /local-repository can create a repository there: the path is missing, or an empty folder. A folder
+   * with files is left for people to make a repository of, committing what the agent should start from.
+   */
+  creatable: boolean
+  /** Why the agent can't use it, when it is `missing`, `not_repository` or `unusable`. */
+  problem: string | null
+}
+
 /** Whether an open local pull request's head branch merges into its base branch cleanly, as they are now. */
 export interface LocalMergeability {
   baseSha: string

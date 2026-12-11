@@ -213,6 +213,20 @@ ticket in the review column whose open pull request has merge conflicts, asking 
 only fix conflicts (`agentConflictConcurrency`) and those that work tickets fix them side by side. It returns
 `{ tickets: Ticket[] }`, the tickets it commented on; `400` if the board has no review column.
 
+### Local repository paths
+
+What is at a path for a board's `localRepoPath`, for its settings, and creating a repository there. Saving a board with
+a path to a git repository without commits gives it an empty first commit, as the agent can't clone and check out one
+without.
+
+| Method | Path                      | Body       | Returns                                                                                         |
+| ------ | ------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
+| GET    | `/local-repository?path=` |            | `LocalRepositoryCheck`: its `state` (`ready`, `empty`, `missing`, `not_repository`, `unusable`) |
+| POST   | `/local-repository`       | `{ path }` | `201 LocalRepositoryCheck`: a new repository with an empty first commit; 409 if `!creatable`    |
+
+`creatable` is true for a missing path or an empty folder; `problem` says what is wrong when the agent can't use it.
+POST on a repository already there only adds the first commit it may lack (200).
+
 ### Local pull requests
 
 A board with a local repository (`localRepoPath`, see [Boards](#boards)) has pull requests of its own, so nothing has

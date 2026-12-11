@@ -559,8 +559,13 @@ menu): each of the board's loops then removes its checkout's ignored files betwe
 A board can work on a git repository on the machine instead of one on GitHub: in its settings, turn on **Local
 repository** and give the repository's path (absolute, or starting with `~/`; `localRepoPath` in the API), then switch
 on **Run the agent on this board**. The supervisor starts its loop as for a GitHub board, and the board's clone is made
-with `git clone <path>` (`~/` is the agents' home directory) rather than `gh repo clone`, worktrees and all. The local
-repository is the clone's `origin`: the loop fetches from it before every run, and the agents push their branches to it,
+with `git clone <path>` (`~/` is the agents' home directory) rather than `gh repo clone`, worktrees and all. The
+settings check the path as you type it: a green check when it is a git repository, and what is wrong in red when it
+isn't, with **Create one** for a missing path or an empty folder (a new repository with an empty first commit). A
+repository without commits yet gets an empty first commit on its current branch, as git can't check out a repository
+without one: when the settings are saved, and from the loop before it clones it. Anything else is left as it is: a
+folder that has files but isn't a repository fails until you make it one (`git init`, then commit what the agent should
+start from). The local repository is the clone's `origin`: the loop fetches from it before every run, and the agents push their branches to it,
 so they show up there, and you review and merge them on the board. Changing the path makes a new clone. The default
 branch the runs start from is the one the repository had checked out when the clone was made. With Docker runs on, the
 repository is mounted in each run's container too.

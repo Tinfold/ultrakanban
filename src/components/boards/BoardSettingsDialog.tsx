@@ -12,6 +12,7 @@ import { flushSync } from 'react-dom'
 import { Link } from 'wouter'
 import { useBoardContext } from '@/components/board/board-context'
 import { CreateGitHubRepoDialog } from '@/components/boards/CreateGitHubRepoDialog'
+import { LocalRepositoryStatus } from '@/components/boards/LocalRepositoryStatus'
 import { SideTabs } from '@/components/common/SideTabs'
 import { ColorDot } from '@/components/common/TagChip'
 import { Button } from '@/components/ui/button'
@@ -603,7 +604,7 @@ function BoardSettingsForm({ onClose }: { onClose: () => void }) {
                 Local repository
               </label>
               <Hint>The agent works in its own clone of this repository and opens its pull requests there.</Hint>
-              <GitHubStatus />
+              {localRepo ? <LocalRepositoryStatus path={localRepoPath} /> : <GitHubStatus />}
             </div>
 
             <Group title="Columns">

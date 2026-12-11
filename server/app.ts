@@ -12,6 +12,7 @@ import { listAttachmentIds } from './store/attachments.ts'
 import { boardRoutes } from './routes/boards.ts'
 import { columnRoutes } from './routes/columns.ts'
 import { localPullRequestRoutes } from './routes/local-pull-requests.ts'
+import { localRepositoryRoutes } from './routes/local-repository.ts'
 import { eventRoutes } from './routes/events.ts'
 import { overviewRoutes } from './routes/overview.ts'
 import { epicRoutes } from './routes/epics.ts'
@@ -49,6 +50,7 @@ export function createApp(services: AppServices) {
     .route('/overview', overviewRoutes)
     .route('/system', systemRoutes(services))
     .route('/', localPullRequestRoutes)
+    .route('/', localRepositoryRoutes)
     .route('/', planRoutes(services))
     .all('*', (c) => c.json(errorBody('not_found', `No route for ${c.req.method} ${c.req.path}`), 404))
 

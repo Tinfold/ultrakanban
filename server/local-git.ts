@@ -1,8 +1,17 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { mkdir, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { DiffFile, DiffHunk, LocalCommit, LocalMergeability, LocalPullRequestDiff } from '../shared/domain.ts'
+import type {
+  DiffFile,
+  DiffHunk,
+  LocalCommit,
+  LocalMergeability,
+  LocalPullRequestDiff,
+  LocalRepositoryCheck,
+  LocalRepositoryState,
+} from '../shared/domain.ts'
 import { badRequest, conflict, HttpError } from './errors.ts'
 
 /**
@@ -30,10 +39,12 @@ const FALLBACK_IDENTITY = {
 function run(cwd: string, args: string[], env: NodeJS.ProcessEnv = gitEnv()): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     const argv = ['-c', 'core.quotePath=false', ...args]
-    execFile('git', argv, { cwd, env, maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const child = execFile('git', argv, { cwd, env, maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error && typeof error.code !== 'number') return reject(error)
       resolve({ code: error ? (error.code as number) : 0, stdout, stderr })
     })
+    // Nothing is written to git: a command that reads its input (mktree) gets none rather than waiting for it.
+    child.stdin?.end()
   })
 }
 
@@ -56,10 +67,14 @@ const heads = (branch: string) => `refs/heads/${branch}`
 /** Where `~/` points: the host's home directory when the board runs in Docker (see docker-compose.yml), else its own. */
 const home = () => process.env.ULTRAKANBAN_HOME || homedir()
 
+/** A local repository path with `~/` expanded. */
+const resolvePath = (localRepoPath: string) =>
+  localRepoPath.startsWith('~/') ? join(home(), localRepoPath.slice(2)) : localRepoPath
+
 /** The board's local repository, `~` expanded; fails clearly when it isn't a git repository. */
 export async function openRepository(localRepoPath: string | null) {
   if (!localRepoPath) throw badRequest('This board has no local repository; set one in the board settings')
-  const path = localRepoPath.startsWith('~/') ? join(home(), localRepoPath.slice(2)) : localRepoPath
+  const path = resolvePath(localRepoPath)
   const result = await run(path, ['rev-parse', '--git-dir']).catch((error: NodeJS.ErrnoException) => {
     // A missing directory and a missing git both fail to spawn with ENOENT.
     if (error.code === 'ENOENT' && !existsSync(path)) {
@@ -279,6 +294,110 @@ async function worktreeWith(repo: string, branch: string) {
 async function commitEnv(repo: string) {
   const { code } = await run(repo, ['-c', 'user.useConfigOnly=true', 'var', 'GIT_COMMITTER_IDENT'])
   return code === 0 ? gitEnv() : { ...gitEnv(), ...FALLBACK_IDENTITY }
+}
+
+/**
+ * What is at a local repository path: whether the agent can clone it and make worktrees of it, which takes a commit
+ * checked out (see `LocalRepositoryCheck`). Changes nothing.
+ */
+export async function checkLocalRepository(localRepoPath: string): Promise<LocalRepositoryCheck> {
+  const path = resolvePath(localRepoPath)
+  const check = (
+    state: LocalRepositoryState,
+    problem: string | null,
+    { branch = null, creatable = false }: { branch?: string | null; creatable?: boolean } = {},
+  ): LocalRepositoryCheck => ({ path: localRepoPath, resolvedPath: path, state, branch, creatable, problem })
+
+  let stats
+  try {
+    stats = await stat(path)
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return check('missing', `There is no git repository at ${path}: nothing is there`, { creatable: true })
+    }
+    return check('unusable', `The board can't read ${path} (${code})`)
+  }
+  if (!stats.isDirectory()) return check('not_repository', `${path} is a file, not a git repository`)
+
+  let gitDir
+  try {
+    gitDir = await run(path, ['rev-parse', '--git-dir'])
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    return check('unusable', code === 'ENOENT' ? "git isn't installed where the board runs" : String(error))
+  }
+  const empty = async () => (await readdir(path).catch(() => ['?'])).length === 0
+  if (gitDir.code !== 0) {
+    return (await empty())
+      ? check('not_repository', `${path} is an empty folder, not a git repository`, { creatable: true })
+      : check(
+          'not_repository',
+          `${path} has files but isn't a git repository: make it one (git init) and commit what the agent should start from`,
+        )
+  }
+  // In a folder of some other repository, git finds that one: its clone wouldn't be this folder.
+  if ((await git(path, ['rev-parse', '--show-prefix'])).stdout.trim()) {
+    const top = (await git(path, ['rev-parse', '--show-toplevel'])).stdout.trim()
+    return check('not_repository', `${path} is a folder in the git repository ${top}, not a repository of its own`, {
+      creatable: await empty(),
+    })
+  }
+
+  const symbolic = await git(path, ['symbolic-ref', '--quiet', 'HEAD'], { codes: [0, 1, 128] })
+  const ref = symbolic.code === 0 ? symbolic.stdout.trim() : ''
+  const branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null
+  const head = await git(path, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { codes: [0, 1, 128] })
+  if (head.code === 0) return check('ready', null, { branch })
+  if (!branch) return check('unusable', `${path} has no commit checked out`)
+  if ((await git(path, ['for-each-ref', '--count=1', 'refs/heads'])).stdout.trim()) {
+    return check('unusable', `${path} is on ${branch}, a branch with no commits yet: check out one that has some`, {
+      branch,
+    })
+  }
+  return check('empty', null, { branch })
+}
+
+/**
+ * Gives a local repository without commits an empty first commit on the branch its HEAD names, so the agent can clone
+ * it and check it out (as scripts/agent-loop/checkout.sh's prepare_local_repo does before it clones). It is made with
+ * plumbing, so the repository's files and index (anything already staged) stay as they were. Anything else is left as
+ * it is. Returns what is there now.
+ */
+export async function prepareLocalRepository(localRepoPath: string) {
+  const check = await checkLocalRepository(localRepoPath)
+  if (check.state !== 'empty') return check
+  const repo = check.resolvedPath
+  const tree = (await git(repo, ['mktree'])).stdout.trim()
+  const env = await commitEnv(repo)
+  const commit = (await git(repo, ['commit-tree', tree, '-m', 'Initial commit'], { env })).stdout.trim()
+  // An empty old value: if a commit appeared meanwhile, it is kept and this fails.
+  await git(repo, ['update-ref', '-m', 'ultrakanban: initial commit', 'HEAD', commit, ''])
+  return checkLocalRepository(localRepoPath)
+}
+
+/**
+ * Makes a git repository at a local repository path where there is none, the path missing or an empty folder (its
+ * folders made as needed), with an empty first commit on git's default branch (`init.defaultBranch`, else `main`).
+ * A repository already there only gets the first commit it may lack. Fails for anything else, such as a folder with
+ * files, which is left for people to make a repository of.
+ */
+export async function createLocalRepository(localRepoPath: string) {
+  const check = await checkLocalRepository(localRepoPath)
+  if (check.state === 'ready' || check.state === 'empty') {
+    return { created: false, check: await prepareLocalRepository(localRepoPath) }
+  }
+  if (!check.creatable) {
+    throw conflict('not_creatable', check.problem ?? `The board can't create a repository at ${check.resolvedPath}`)
+  }
+  const path = check.resolvedPath
+  await mkdir(path, { recursive: true }).catch((error: NodeJS.ErrnoException) => {
+    throw new HttpError(409, 'not_creatable', `The board can't make the folder ${path}: ${error.message}`)
+  })
+  const configured = await run(path, ['config', '--get', 'init.defaultBranch'])
+  const branch = (configured.code === 0 && configured.stdout.trim()) || 'main'
+  await git(path, ['init', '--quiet', `--initial-branch=${branch}`])
+  return { created: true, check: await prepareLocalRepository(localRepoPath) }
 }
 
 /** Runs what it is given under the same key one at a time, each once the ones before it are done, failed or not. */

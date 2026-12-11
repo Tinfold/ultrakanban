@@ -174,6 +174,9 @@ export const updateBoardSchema = z.object({
 })
 
 /** Creates a repository on GitHub and links it to the board. */
+/** A local repository path to check, or to create a repository at (GET and POST /local-repository). */
+export const localRepositorySchema = z.object({ path: localRepoPath.unwrap() })
+
 export const createGitHubRepoSchema = z.object({
   /** User or organization to create it under; the server's GitHub account when omitted. */
   owner: z
@@ -876,6 +879,7 @@ export const boardExportSchema = z.object({
 export type CreateBoardInput = z.input<typeof createBoardSchema>
 export type UpdateBoardInput = z.input<typeof updateBoardSchema>
 export type CreateGitHubRepoInput = z.input<typeof createGitHubRepoSchema>
+export type LocalRepositoryInput = z.input<typeof localRepositorySchema>
 export type CreateColumnInput = z.input<typeof createColumnSchema>
 export type UpdateColumnInput = z.input<typeof updateColumnSchema>
 export type CreateTagInput = z.input<typeof createTagSchema>
