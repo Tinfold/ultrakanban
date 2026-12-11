@@ -71,11 +71,18 @@ if unit_outdated; then
 fi
 
 mkdir -p "$dir" || exit 1
-if [[ $(git -C "$dir/repo" config --get ultrakanban.repo 2>/dev/null) != "$repo" ]]; then
-  if [[ -n $local_repo ]] && ! git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then
-    echo "$repo (the board's local repository) isn't a git repository"
-    exit 1
-  fi
+# A local repository without commits gets an empty first commit, for the clone to check out (see prepare_local_repo);
+# one with commits is left as it is, and anything else fails until it is a repository.
+if [[ -n $local_repo ]]; then
+  # shellcheck source=agent-loop/checkout.sh
+  . "$here/agent-loop/checkout.sh" || exit 1
+  prepare_local_repo "$repo" || exit 1
+fi
+has_commit() { git -C "$1" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1; }
+# Cloned again when the board's repository changes, and when the clone has no commits at all (no refs): it was made
+# while the repository had none, and fetching doesn't give it a branch to check out.
+if [[ $(git -C "$dir/repo" config --get ultrakanban.repo 2>/dev/null) != "$repo" ||
+  -z $(git -C "$dir/repo" for-each-ref --count=1 2>/dev/null) ]]; then
   echo "cloning $repo into $dir/repo"
   rm -rf "$dir/repo" "$dir/worktrees"
   if [[ -n $local_repo ]]; then
@@ -84,6 +91,11 @@ if [[ $(git -C "$dir/repo" config --get ultrakanban.repo 2>/dev/null) != "$repo"
     gh repo clone "$repo" "$dir/repo" -- --quiet || { echo "can't clone $repo"; exit 1; }
   fi
   git -C "$dir/repo" config ultrakanban.repo "$repo"
+fi
+# Only a GitHub repository can still have none here.
+if ! has_commit "$dir/repo"; then
+  echo "$repo has no commits yet, and the agent needs one to start from: push a first commit to it"
+  exit 1
 fi
 # gh clones a fork with its parent as the remote "upstream" and makes that gh's default repository, so pull requests
 # would go to the parent. Make origin, the board's repository, the default instead, in the clone and its worktrees.

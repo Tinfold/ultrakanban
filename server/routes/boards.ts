@@ -23,6 +23,7 @@ import { gitHubFailure, HttpError } from '../errors.ts'
 import { wake } from '../events.ts'
 import { actorOf, readJson } from '../http.ts'
 import { routeClaim, suggestWithJev } from '../jev-routing.ts'
+import { prepareLocalRepository } from '../local-git.ts'
 import { heldModels } from '../store/claude-usage.ts'
 import { typesafeKey } from '../typesafe.ts'
 import type { AppServices } from '../app.ts'
@@ -47,15 +48,21 @@ import { suggestAgent } from '../store/suggestions.ts'
 import { exportBoard, importBoard } from '../store/transfer.ts'
 import { listBoardUsage, recordBoardUsage } from '../store/usage.ts'
 
+/**
+ * Gives the local repository a board is set to a first commit when it has none (see `prepareLocalRepository`), so the
+ * agent can start from it. Quietly: a path with no repository is the settings' to point out.
+ */
+const prepareRepository = (localRepoPath: string | null | undefined) =>
+  localRepoPath ? prepareLocalRepository(localRepoPath).catch(() => {}) : Promise.resolve()
+
 export const boardRoutes = ({ pullRequests, mergeQueue, attachmentFiles }: AppServices) =>
   new Hono()
     .get('/', (c) => c.json(listBoards()))
     .post('/', async (c) => {
       const input = await readJson(c, createBoardSchema)
-      return c.json(
-        transaction(() => createBoard(input)),
-        201,
-      )
+      const board = transaction(() => createBoard(input))
+      await prepareRepository(board.localRepoPath)
+      return c.json(board, 201)
     })
     .post('/import', async (c) => {
       const data = await readJson(c, boardExportSchema)
@@ -74,7 +81,9 @@ export const boardRoutes = ({ pullRequests, mergeQueue, attachmentFiles }: AppSe
     })
     .patch('/:boardId', async (c) => {
       const input = await readJson(c, updateBoardSchema)
-      return c.json(transaction(() => updateBoard(c.req.param('boardId'), input)))
+      const board = transaction(() => updateBoard(c.req.param('boardId'), input))
+      if (input.localRepoPath) await prepareRepository(board.localRepoPath)
+      return c.json(board)
     })
     .delete('/:boardId', (c) => {
       transaction(() => deleteBoard(c.req.param('boardId')))

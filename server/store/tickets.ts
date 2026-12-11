@@ -2,6 +2,7 @@ import { basename } from 'node:path'
 import {
   AGENT_IDLE_MINUTES,
   type AgentEffort,
+  BACKLOG_COLUMN,
   type Approval,
   type AutoMergeWait,
   CANCELLED_COLUMN,
@@ -28,6 +29,7 @@ import {
   type CompactTicket,
   type Ticket,
   type TicketSize,
+  TODO_COLUMN,
   workerModel,
 } from '../../shared/domain.ts'
 import { BLOCKED_TAG, parseBlockers } from '../../shared/blockers.ts'
@@ -456,7 +458,7 @@ function place(ticket: Ticket, columnId: string, position?: number) {
  * rule the agent loop tells its own names by (`ours` in scripts/agent-loop/board.sh): the agent's own name (the
  * assignee's up to its first "/"), its loop's (`<agent>-loop`) or one of its workers' (`<agent>/<model>/<effort>`).
  */
-function isAgentOf(assignee: string, actor: string) {
+export function isAgentOf(assignee: string, actor: string) {
   const agent = assignee.split('/')[0]
   return actor === assignee || actor === agent || actor === `${agent}-loop` || actor.startsWith(`${agent}/`)
 }
@@ -469,6 +471,20 @@ function isAgentOf(assignee: string, actor: string) {
  */
 export function wakeForFeedback(ticket: Pick<Ticket, 'boardId' | 'assignee'>, actor: string) {
   if (ticket.assignee && !isAgentOf(ticket.assignee, actor)) wakeAgent(ticket.boardId)
+}
+
+/**
+ * Wakes the board's agent up (see `wakeAgent`) for a ticket that is now there for it to claim: unassigned, in the
+ * column the agent loop claims from (`TODO_COLUMN`), or in the backlog on a board whose agent works it. An idle loop
+ * then claims it within seconds rather than after its idle wait.
+ */
+function wakeForClaimable(boardId: string, column: string, assignee: string | null) {
+  if (assignee) return
+  const name = column.toLowerCase()
+  const backlog =
+    name === BACKLOG_COLUMN &&
+    sql.get<{ on: number }>('SELECT agent_backlog AS "on" FROM boards WHERE id = ?', boardId)?.on === 1
+  if (name === TODO_COLUMN || backlog) wakeAgent(boardId)
 }
 
 /** Whether a ticket is tagged as a question (`QUESTION_TAG`), answered in a comment rather than a pull request. */
@@ -509,6 +525,7 @@ function relocate(ticket: Ticket, columnRef: string, position: number | undefine
   if (target.id !== ticket.columnId) {
     logActivity(ticket.id, actor, 'moved', { from: getColumn(ticket.columnId).name, to: target.name })
     if (target.name.toLowerCase() === IN_PROGRESS_COLUMN) wakeForFeedback(ticket, actor)
+    else wakeForClaimable(ticket.boardId, target.name, ticket.assignee)
   }
 }
 
@@ -606,6 +623,7 @@ export function createTicket(boardId: string, input: CreateTicketInput, actor: s
     timestamp,
   )
   logActivity(id, actor, 'created', { column: column.name })
+  wakeForClaimable(boardId, column.name, input.assignee ?? null)
   if (input.position !== undefined) place(getTicket(id), column.id, input.position)
   if (input.tags) setTags(id, resolveTags(boardId, input.tags, { create: true }))
   if (input.pullRequest) linkPullRequest(getTicket(id), input.pullRequest, actor)

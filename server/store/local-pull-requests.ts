@@ -135,6 +135,20 @@ export function recordLocalConflicts(boardId: string, number: number, conflicts:
 }
 
 /**
+ * Points an open local pull request at another base branch, as GitHub does with one stacked on a branch that was
+ * merged: the merge queue moves it onto where that branch went.
+ */
+export function retargetLocalPullRequest(boardId: string, number: number, base: string) {
+  sql.run(
+    "UPDATE local_pull_requests SET base_branch = ?, updated_at = ? WHERE board_id = ? AND number = ? AND state = 'open'",
+    base,
+    now(),
+    boardId,
+    number,
+  )
+}
+
+/**
  * Opens a local pull request for the ticket and links it as the ticket's pull request, as `pullRequest` does with a
  * GitHub one. One head branch has one open pull request at a time, and so does one ticket: another would leave the
  * first open but no longer linked, so merging it would merge its changes without moving the ticket.

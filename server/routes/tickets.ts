@@ -57,7 +57,6 @@ import {
 } from '../store/tickets.ts'
 import { listRuns, recordRun } from '../store/runs.ts'
 import { listUsage, recordUsage } from '../store/usage.ts'
-import { mergeLocalPullRequest } from './local-pull-requests.ts'
 
 /** Posts the comment on the ticket's pull request, on GitHub or a local one; returns its URL. */
 async function commentOnPullRequest(github: GitHubClient, ticketId: string, body: string, actor: string) {
@@ -138,13 +137,8 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
     .post('/:ticketId/pull-request/sync', async (c) => c.json(await pullRequests.syncTicket(c.req.param('ticketId'))))
     .post('/:ticketId/merge', async (c) => {
       const { method } = await readJson(c, mergeTicketSchema)
-      const ticketId = c.req.param('ticketId')
-      const local = parseLocalPullRequestUrl(getTicket(ticketId).pullRequest?.url ?? '')
-      if (local) {
-        await mergeLocalPullRequest(local.boardId, local.number, actorOf(c))
-        return c.json(getTicket(ticketId))
-      }
-      return c.json(await mergeQueue.mergeTicket(ticketId, method, actorOf(c)))
+      // Local pull requests too, by the same rules as GitHub ones (see `mergeTicket`).
+      return c.json(await mergeQueue.mergeTicket(c.req.param('ticketId'), method, actorOf(c)))
     })
     .get('/:ticketId/attachments', (c) => c.json(listAttachments(c.req.param('ticketId'))))
     .post(

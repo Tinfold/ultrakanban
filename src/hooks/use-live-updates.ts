@@ -18,6 +18,8 @@ export function useLiveUpdates() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.allAttachments })
       void queryClient.invalidateQueries({ queryKey: queryKeys.allOverviews })
       void queryClient.invalidateQueries({ queryKey: queryKeys.localPullRequests(boardId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.plans(boardId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allPlans })
     })
     let connected = false
     source.addEventListener('open', () => {

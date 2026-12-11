@@ -107,6 +107,13 @@ export function recordUsage(ticketId: string, input: RecordUsage): TokenUsage {
 export const recordBoardUsage = (boardId: string, input: RecordUsage): TokenUsage =>
   insertUsage(boardId, null, input, null)
 
+/** Records the tokens an agent run used drafting a plan: the board's, as no ticket's, and counted on the plan. */
+export function recordPlanUsage(boardId: string, planId: string, input: RecordUsage): TokenUsage {
+  const usage = insertUsage(boardId, null, input, null)
+  sql.run('UPDATE token_usage SET plan_id = ? WHERE id = ?', planId, usage.id)
+  return usage
+}
+
 function insertUsage(
   boardId: string,
   ticketId: string | null,

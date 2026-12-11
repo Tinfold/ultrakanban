@@ -213,6 +213,20 @@ ticket in the review column whose open pull request has merge conflicts, asking 
 only fix conflicts (`agentConflictConcurrency`) and those that work tickets fix them side by side. It returns
 `{ tickets: Ticket[] }`, the tickets it commented on; `400` if the board has no review column.
 
+### Local repository paths
+
+What is at a path for a board's `localRepoPath`, for its settings, and creating a repository there. Saving a board with
+a path to a git repository without commits gives it an empty first commit, as the agent can't clone and check out one
+without.
+
+| Method | Path                      | Body       | Returns                                                                                         |
+| ------ | ------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
+| GET    | `/local-repository?path=` |            | `LocalRepositoryCheck`: its `state` (`ready`, `empty`, `missing`, `not_repository`, `unusable`) |
+| POST   | `/local-repository`       | `{ path }` | `201 LocalRepositoryCheck`: a new repository with an empty first commit; 409 if `!creatable`    |
+
+`creatable` is true for a missing path or an empty folder; `problem` says what is wrong when the agent can't use it.
+POST on a repository already there only adds the first commit it may lack (200).
+
 ### Local pull requests
 
 A board with a local repository (`localRepoPath`, see [Boards](#boards)) has pull requests of its own, so nothing has
@@ -254,8 +268,11 @@ state as it does a GitHub pull request's: merging it moves the ticket to the don
   them first; it marks the ticket's `pullRequest.conflicts` too), `409 merge_failed` when git refuses (e.g. uncommitted changes in the worktree that the merge would
   overwrite) or can't run, or when the worktree that has the base checked out isn't there (`git worktree prune` forgets
   one that was deleted), `409 branch_missing` and `409 pull_request_not_open`. Merge commits are by the repository's git identity,
-  or `ultrakanban <ultrakanban@localhost>` when it has none. `POST /tickets/:ticketId/merge` merges a ticket's local
-  pull request the same way; "merge all" skips them, and auto-merge and the `ready` notification leave them out.
+  or `ultrakanban <ultrakanban@localhost>` when it has none. Merging treats them as GitHub pull requests in
+  everything else: `POST /tickets/:ticketId/merge`, "merge all" and auto-merge merge them by the same rules (no
+  conflicts, the ticket's checklist done, not marked `noAutoMerge` for auto-merge, and after the pull requests they
+  build on, which they are retargeted from once merged), with a merge commit whatever the method, and the `ready`
+  notification counts them.
 - **Closing** leaves the branches as they are and the ticket where it is (its `pullRequest.state` is `closed`).
 - Once merged or closed, its diff and commits are read from the commits it had then (`headSha`, `baseSha`), so they
   stay readable when its branches move on or are deleted, until git prunes them (`409 commit_missing`).
@@ -408,6 +425,57 @@ interface Epic {
   color: Color
   progress: { done: number; total: number } // its finished tickets out of all but cancelled ones
   done: boolean // it has tickets and they are all finished
+  createdAt: string
+  updatedAt: string
+}
+
+// A goal the board's agent turns into a proposal of tickets, revised with people until approved (see Plans)
+interface Plan {
+  id: string
+  boardId: string
+  number: number // per board, shown as P3
+  title: string
+  goal: string // markdown
+  status: 'drafting' | 'review' | 'revising' | 'applied' | 'discarded'
+  granularity: 'coarse' | 'balanced' | 'fine' // how finely to split the work
+  targetColumnId: string | null // where approved tickets go; null for the board's first column
+  agentModel: string | null // what its runs work with; null for the board's model and high effort
+  agentEffort: AgentEffort | null
+  createdBy: string
+  revision: number // its latest revision; 0 before the first
+  counts: { epics; tags; tickets; questions } | null // what the latest revision proposes
+  openThreads: number // comment threads sent and not resolved
+  run: { agent; startedAt; seenAt; step; tokens; stopRequested } | null // the run writing its next revision
+  failures: number // failed runs in a row; at 3 it waits for POST /plans/:id/retry
+  lastError: string | null
+  approvedBy: string | null
+  approvedAt: string | null
+  progress: { done: number; total: number } | null // its tickets, once approved, like an epic's
+  usage: TicketUsage // what its runs used
+  createdAt: string
+  updatedAt: string
+}
+
+interface PlanDetail extends Plan {
+  revisions: { number; author; body: string; proposal: PlanProposal; summary: string; createdAt }[] // oldest first
+  comments: PlanComment[] // oldest first; others' drafts left out
+  feedback: PlanComment[] // what the next revision answers (see Plans)
+  tickets: { key: string; ticketId: string | null; number: number | null }[] // what approving created
+}
+
+interface PlanComment {
+  id: string
+  planId: string
+  revision: number | null // the revision it was made on
+  parentId: string | null // the comment it replies to
+  author: string
+  body: string // markdown
+  anchor: { startLine: number; endLine: number; quote: string } | null // lines of the revision's body it is on
+  itemKey: string | null // the proposed ticket or epic it is on (T3, E1)
+  pending: boolean // a draft only its author sees, until they send their feedback
+  submittedAt: string | null
+  resolved: boolean
+  resolvedBy: string | null
   createdAt: string
   updatedAt: string
 }
@@ -706,6 +774,80 @@ ticket can be in one epic, sub-tickets included.
 - **Filing several tickets for one larger feature?** Group them in an epic: create it first
   (`POST /boards/:boardId/epics` with a title and a description of the feature), then pass its title or id as `epic`
   on each ticket. Check `GET /boards/:boardId/epics` for one that fits before creating another.
+
+## Plans
+
+A plan is a goal someone gives the board for its agent to turn into a proposal: epics, tags, and tickets with their
+sub-tickets and blockers. People comment on it, on lines of its write-up or on its proposed tickets, like on a pull
+request, and the agent revises it until someone approves it. Approving creates everything at once; until then, the
+plan changes nothing on the board. Plans are numbered per board (`P1`, `P2`, …).
+
+A plan goes `drafting` (its agent writes the first revision) → `review` (it waits for a person) → `revising` (feedback
+was sent; the agent writes the next revision) → `review` … until it is `applied` (approved) or `discarded`.
+
+| Method | Path                                 | Body / query                                                                                                                | Returns                                                                                                                                                                                                                                                |
+| ------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/boards/:boardId/plans`             | `?status=review` (repeatable)                                                                                               | `Plan[]`, newest first                                                                                                                                                                                                                                 |
+| POST   | `/boards/:boardId/plans`             | `{ title, goal?: markdown, granularity?: 'coarse' \| 'balanced' \| 'fine', targetColumn?: ref, agentModel?, agentEffort? }` | `Plan` (201), `drafting`; wakes the board's agent                                                                                                                                                                                                      |
+| GET    | `/plans/:planId`                     |                                                                                                                             | `PlanDetail`: with its revisions, its comments (a person's drafts only for them) and `feedback`                                                                                                                                                        |
+| PATCH  | `/plans/:planId`                     | `{ title?, goal?, granularity?, targetColumn?: ref \| null, agentModel?, agentEffort? }`                                    | `Plan`; `409 plan_closed` once approved or discarded                                                                                                                                                                                                   |
+| DELETE | `/plans/:planId`                     |                                                                                                                             | `204`; the tickets it created stay                                                                                                                                                                                                                     |
+| POST   | `/boards/:boardId/plans/claim-next`  | `{ agent }`                                                                                                                 | `PlanDetail`: the plan that has waited longest for its agent, which `agent` now works on; `404 no_plan_available` when none does (a plan another run works on, or whose runs failed `PLAN_MAX_ATTEMPTS` times in a row, or recently, isn't handed out) |
+| POST   | `/plans/:planId/claim`               | `{ agent }`                                                                                                                 | `PlanDetail`; `409 plan_not_waiting` unless it is `drafting` or `revising`, `409 plan_claimed` if another agent's run works on it                                                                                                                      |
+| POST   | `/plans/:planId/heartbeat`           | `{ step?, tokens? }` (optional)                                                                                             | `{ stopRequested, status }`; `409` once the run no longer has the plan (it posted its revision, or the plan was approved or discarded): stop then                                                                                                      |
+| DELETE | `/plans/:planId/claim`               | `{ error? }` (optional)                                                                                                     | `Plan`: the run lets go without a revision; with an `error` it failed, which backs off the next run (2, 4 then 8 minutes) and after `PLAN_MAX_ATTEMPTS` (3) waits for `retry`                                                                          |
+| POST   | `/plans/:planId/stop`                |                                                                                                                             | `Plan`: asks the run working on it to stop (the agent loop sees it at its next heartbeat); the plan then waits for the person: in `review` if it has a revision, else for `retry`. `409 no_run` without a run                                          |
+| POST   | `/plans/:planId/revisions`           | `{ body: markdown, proposal: PlanProposal, summary?, agent?, replies?: { comment: id, body, resolve? }[] }`                 | `PlanDetail` (201): the next revision, which ends the run. `400 invalid_proposal` with `details.problems` when the proposal doesn't hold up. The plan goes to `review`, or straight back to `revising` if feedback came in during the run              |
+| POST   | `/plans/:planId/comments`            | `{ body, revision?, parent?: id, anchor?: { startLine, endLine, quote? }, itemKey?, pending? }`                             | `PlanComment` (201): on the whole plan, on lines of a revision's body (`anchor`), on a proposed ticket or epic (`itemKey`), or a reply (`parent`). `pending: true` makes it a draft only its author sees, until they send their feedback               |
+| PATCH  | `/plans/:planId/comments/:commentId` | `{ body?, resolved? }`                                                                                                      | `PlanComment`: edits a draft (its author only), or resolves or reopens its thread                                                                                                                                                                      |
+| DELETE | `/plans/:planId/comments/:commentId` |                                                                                                                             | `204`; a draft of the actor's only (`409 comment_sent` once sent)                                                                                                                                                                                      |
+| POST   | `/plans/:planId/feedback`            | `{ body? }` (optional)                                                                                                      | `PlanDetail`: sends the actor's drafts (and `body` as a comment on the whole plan) to the agent: a plan in `review` goes to `revising` and the agent is woken up. `409 nothing_to_send` without any feedback                                           |
+| POST   | `/plans/:planId/approve`             | `{ revision?, column?: ref, exclude?: key[] }` (optional)                                                                   | `PlanDetail`, `applied`, with the `tickets` it created: see below. `409 plan_changed` if `revision` isn't the latest, `409 plan_busy` while a run writes another, `409 plan_not_ready` without a revision                                              |
+| POST   | `/plans/:planId/discard`             |                                                                                                                             | `Plan`, `discarded`; a run on it is stopped                                                                                                                                                                                                            |
+| POST   | `/plans/:planId/reopen`              |                                                                                                                             | `Plan`: a discarded plan back in `review` (or `drafting`, without a revision)                                                                                                                                                                          |
+| POST   | `/plans/:planId/retry`               |                                                                                                                             | `Plan`: clears its failed runs and wakes the agent                                                                                                                                                                                                     |
+| POST   | `/plans/:planId/usage`               | as for a ticket's usage                                                                                                     | `TokenUsage` (201): a run on the plan, counted on the board (`ticketId: null`) and on the plan's `usage`                                                                                                                                               |
+
+```ts
+interface PlanProposal {
+  epics: { key; title; description?; color? }[] // created on approval, or the board's of the same title reused
+  tags: { name; color? }[] // the colors of new tags its tickets use
+  tickets: {
+    key: string // e.g. T1: what comments, blockers and sub-tickets refer to; kept across revisions
+    title: string
+    description?: string // markdown, with a - [ ] checklist
+    priority?: Priority
+    tags?: string[] // names: the board's, or new ones
+    epic?: string | null // a proposal epic's key, or a board epic's title
+    parent?: string | null // another ticket's key: a sub-ticket of it
+    blockedBy?: string[] // keys of the plan's tickets, or #12 for a ticket on the board
+    estimate?: 'S' | 'M' | 'L' | null
+    agentModel?: string | null
+    agentEffort?: AgentEffort | null
+  }[] // 1 to 100
+  questions: string[] // what the agent needs answered; it plans on its best assumptions meanwhile
+}
+```
+
+A proposal is turned down when keys repeat, a reference names nothing (an epic, a parent, a blocker, a `#12` that
+isn't on the board), or tickets wait for each other in a circle (a parent waits for its sub-tickets, so one can't be
+blocked by its parent).
+
+`feedback` (on `PlanDetail`) is what the next revision answers: the comments sent since the run that wrote the latest
+revision started, other than the agent's, in threads that aren't resolved. Comments are ordered as they were sent,
+not by time, so one sent as a run starts is never lost. A person replying in a resolved thread opens it again.
+
+**Approving** creates, in one transaction, the plan's new tags with their colors, its epics (reusing the board's of
+the same title), and its tickets in `column` (the plan's `targetColumn`, else the board's first column), parents
+before their sub-tickets, with their priority, tags, epic, model and effort. Blockers go into the descriptions as
+`Blocked by #12, #13`, so the board's agent works the tickets in order, and each description ends with a link back to
+the plan. Tickets in `exclude` are left out, along with blockers and parents that refer to them, and epics left
+empty. `409 plan_outdated` when the board changed so the revision no longer holds up (a `#12` it waits for was
+deleted). The plan's `progress` then follows its tickets, like an epic's.
+
+The agent loop drafts and revises plans between its tickets' feedback and claiming new ones (see `docs/agents.md`):
+it claims one with `claim-next`, runs claude on it (reading the repository, changing nothing), and the run posts the
+revision. A board whose agent is off leaves plans waiting; anyone can draft one with the skill's "Plans" section.
 
 ## Token usage
 
@@ -1335,7 +1477,8 @@ anyone but that agent: a comment, an approved plan (`POST /tickets/:ticketId/app
 `In progress` column (the loop's `IN_PROGRESS_COLUMN` default, by name, case-insensitive). The agent's own names
 don't count: its assignee name, the agent's name before the first `/`, its loop's `<agent>-loop` and its other
 workers' `<agent>/...`. It also sends one for fixing conflicts (`POST /boards/:boardId/fix-conflicts`), stopping a run
-(`POST /tickets/:ticketId/stop`) and clearing build output (`POST /boards/:boardId/agent-cleanup`). Each change sends
+(`POST /tickets/:ticketId/stop`), clearing build output (`POST /boards/:boardId/agent-cleanup`), and for plans: a new
+one, feedback sent on one, retrying one, and stopping a run on one. Each change sends
 at most one per board, and only once it is committed.
 
 ## Examples

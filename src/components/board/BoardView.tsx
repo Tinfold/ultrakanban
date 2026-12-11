@@ -1,5 +1,8 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
-import { useSearchParams } from 'wouter'
+import { useLocation, useSearchParams } from 'wouter'
+import type { Plan } from '@shared/domain'
+import { planUrl } from '@shared/plans'
+import type { CreateMode } from '@/components/ticket/CreateTicketDialog'
 import { useHotkey } from '@/hooks/use-hotkey'
 import { useViewPrefs } from '@/hooks/use-view-prefs'
 import { activeFilterCount, filterTickets, groupTickets } from '@/lib/board-view'
@@ -25,7 +28,8 @@ export function BoardView() {
   const [prefs, setPrefs] = useViewPrefs(detail.board.id)
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState<CreateMode | null>(null)
+  const [, navigate] = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const openTicketId = searchParams.get(TICKET_PARAM)
 
@@ -75,7 +79,8 @@ export function BoardView() {
         visibleCount={visible.length}
         totalCount={detail.tickets.length - (prefs.showArchived ? 0 : archivedCount)}
         archivedCount={archivedCount}
-        onNewTicket={() => setCreating(true)}
+        onNewTicket={() => setCreating('ticket')}
+        onNewPlan={() => setCreating('plan')}
         selecting={selecting}
         onSelectingChange={(on) => (on ? setSelectMode(true) : clearSelection())}
       />
@@ -95,6 +100,7 @@ export function BoardView() {
             grouping={grouping}
             reorderable={prefs.sort === 'manual' && !filtered}
             onOpenTicket={openTicket}
+            onNewPlan={() => setCreating('plan')}
           />
         </SelectionContext.Provider>
       </main>
@@ -113,6 +119,7 @@ export function BoardView() {
             open={creating}
             onOpenChange={setCreating}
             onCreated={openTicket}
+            onPlanCreated={(plan: Plan) => navigate(planUrl(plan.boardId, plan.id))}
             epicId={newTicketEpicId}
           />
         )}

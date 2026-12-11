@@ -1,4 +1,4 @@
-import { KeyboardIcon, ListChecksIcon, PlusIcon, SearchIcon, XIcon } from 'lucide-react'
+import { ClipboardListIcon, KeyboardIcon, ListChecksIcon, PlusIcon, SearchIcon, XIcon } from 'lucide-react'
 import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
@@ -14,6 +14,7 @@ import { SortMenu } from './SortMenu'
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['/'], label: 'Search' },
   { keys: ['C'], label: 'New ticket' },
+  { keys: ['P'], label: 'New plan (the agent drafts tickets for you to approve)' },
   { keys: ['X'], label: 'Select tickets' },
   { keys: ['↑', '↓', '←', '→'], label: 'Move focus between cards' },
   { keys: ['↵'], label: 'Open the focused card' },
@@ -53,6 +54,7 @@ interface BoardToolbarProps {
   totalCount: number
   archivedCount: number
   onNewTicket: () => void
+  onNewPlan: () => void
   /** Whether clicks select tickets, for bulk actions. */
   selecting: boolean
   onSelectingChange: (selecting: boolean) => void
@@ -67,6 +69,7 @@ export function BoardToolbar({
   totalCount,
   archivedCount,
   onNewTicket,
+  onNewPlan,
   selecting,
   onSelectingChange,
 }: BoardToolbarProps) {
@@ -74,6 +77,7 @@ export function BoardToolbar({
   const searchRef = useRef<HTMLInputElement>(null)
   useHotkey('/', () => searchRef.current?.focus())
   useHotkey('c', onNewTicket)
+  useHotkey('p', onNewPlan)
   useHotkey('x', () => onSelectingChange(!selecting))
 
   return (
@@ -128,7 +132,18 @@ export function BoardToolbar({
       <span className="ml-auto hidden text-xs text-muted-foreground tabular-nums md:inline">
         {visibleCount === totalCount ? `${totalCount} tickets` : `${visibleCount} of ${totalCount} tickets`}
       </span>
-      <Button size="sm" className="ml-auto md:ml-0" onClick={onNewTicket} aria-label="New ticket">
+      <Button
+        variant="outline"
+        size="sm"
+        className="ml-auto border-violet-500/40 text-violet-700 hover:bg-violet-500/10 hover:text-violet-800 md:ml-0 dark:text-violet-300 dark:hover:text-violet-200"
+        onClick={onNewPlan}
+        aria-label="New plan"
+        title="New plan: describe a goal and the agent drafts epics, tickets and blockers for you to approve (P)"
+      >
+        <ClipboardListIcon />
+        <span className="hidden sm:inline">Plan</span>
+      </Button>
+      <Button size="sm" onClick={onNewTicket} aria-label="New ticket">
         <PlusIcon />
         <span className="hidden sm:inline">New ticket</span>
         <Kbd className="hidden bg-primary-foreground/15 text-primary-foreground sm:inline-flex">C</Kbd>

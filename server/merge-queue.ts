@@ -11,13 +11,16 @@ import {
 } from '../shared/domain.ts'
 import { parseChecklist } from '../shared/checklist.ts'
 import { failsOnlyForBilling } from './checks.ts'
-import { newId, now } from './db.ts'
+import { newId, now, transaction } from './db.ts'
 import { badRequest, conflict, HttpError } from './errors.ts'
 import type { GitHubPullRequest } from './github.ts'
+import * as git from './local-git.ts'
 import type { Notifier } from './notifications.ts'
 import type { PullRequestSync } from './pull-request-sync.ts'
+import { mergeLocalPullRequest } from './routes/local-pull-requests.ts'
 import { type AutoMergeFinding, NO_AUTO_MERGE_REASON, setAutoMergeWaits } from './store/auto-merge.ts'
 import { getBoard, listBoards } from './store/boards.ts'
+import { getLocalPullRequest, retargetLocalPullRequest } from './store/local-pull-requests.ts'
 import { getTicket, listTickets, pullRequestChecks } from './store/tickets.ts'
 
 export interface MergeQueueOptions {
@@ -64,6 +67,48 @@ function warning(pullRequest: GitHubPullRequest) {
       return 'Some checks are failing'
     default:
       return null
+  }
+}
+
+/** How local pull requests merge: with a merge commit (see `git.merge`). */
+const LOCAL_MERGE_METHODS: MergeMethod[] = ['merge']
+
+/** A pull request's URL, if it is a local one (see `LocalPullRequest`). */
+const localOf = (url: string) => parseLocalPullRequestUrl(url)
+
+/** The board's local repository, for its local pull requests. */
+const localRepository = (boardId: string) => git.openRepository(getBoard(boardId).localRepoPath)
+
+/**
+ * A local pull request as GitHub would report one, so merging treats both alike: open, merged or closed, whether it
+ * conflicts with its base branch, and its head commit, as git finds them now. Fails when the board's local repository
+ * or the pull request's branches can't be read.
+ */
+async function readLocalPullRequest(boardId: string, number: number): Promise<GitHubPullRequest> {
+  const local = getLocalPullRequest(boardId, number)
+  const open = local.state === 'open'
+  let conflicts = false
+  let headSha = local.headSha ?? ''
+  if (open) {
+    const repo = await localRepository(boardId)
+    const mergeability = await git.mergeability(repo, local.base, local.head)
+    if (!mergeability) {
+      throw conflict('branch_missing', `The local repository has no branch "${local.head}" or "${local.base}"`)
+    }
+    conflicts = mergeability.conflicts.length > 0
+    headSha = mergeability.headSha
+  }
+  return {
+    state: open ? 'open' : 'closed',
+    merged: local.state === 'merged',
+    draft: false,
+    title: local.title,
+    mergeable: !conflicts,
+    mergeableState: conflicts ? 'dirty' : 'clean',
+    base: local.base,
+    head: local.head,
+    headRepo: null,
+    headSha,
   }
 }
 
@@ -171,8 +216,15 @@ export function createMergeQueue(
   const runs = new Map<string, MergeRun>()
   const starting = new Set<string>()
 
+  /** Reads a pull request once: a local one from the board's repository, any other from GitHub. */
+  function read({ url, repo, number }: { url: string; repo: string; number: number }) {
+    const local = localOf(url)
+    return local ? readLocalPullRequest(local.boardId, local.number) : github.getPullRequest(repo, number)
+  }
+
   /** Reads a pull request, giving GitHub time to compute whether it can be merged. */
-  async function fetchSettled(repo: string, number: number) {
+  async function fetchSettled({ url, repo, number }: { url: string; repo: string; number: number }) {
+    if (localOf(url)) return read({ url, repo, number })
     let pullRequest = await github.getPullRequest(repo, number)
     for (let poll = 1; poll < maxPolls && pullRequest.state === 'open' && pullRequest.mergeable === null; poll++) {
       await sleep(pollMs)
@@ -214,13 +266,15 @@ export function createMergeQueue(
       warning: null,
       skip: null,
     }
-    if (parseLocalPullRequestUrl(url)) {
-      item.skip = 'A local pull request: merge it on its page'
-      return { item, index, pullRequest: null, files: new Set() }
-    }
+    const local = localOf(url)
     try {
-      const pullRequest = await fetchSettled(repo, number)
-      const files = pullRequest.state === 'open' ? await github.listPullRequestFiles(repo, number) : []
+      const pullRequest = await fetchSettled({ url, repo, number })
+      const files =
+        pullRequest.state !== 'open'
+          ? []
+          : local
+            ? await git.changedFiles(await localRepository(local.boardId), pullRequest.base, pullRequest.head)
+            : await github.listPullRequestFiles(repo, number)
       Object.assign(item, {
         title: pullRequest.title,
         base: pullRequest.base,
@@ -231,7 +285,7 @@ export function createMergeQueue(
       })
       return { item, index, pullRequest, files: new Set(files) }
     } catch (error) {
-      item.skip = `Couldn't read it from GitHub: ${errorMessage(error)}`
+      item.skip = `Couldn't read it from ${local ? 'the local repository' : 'GitHub'}: ${errorMessage(error)}`
       return { item, index, pullRequest: null, files: new Set() }
     }
   }
@@ -242,6 +296,11 @@ export function createMergeQueue(
     if (b.pullRequest.base === a.pullRequest.head) return true
     // Containing another's commits means changing its files too, so only overlapping pairs need checking.
     if (!overlapping || a.pullRequest.headSha === b.pullRequest.headSha) return false
+    const local = localOf(b.item.url)
+    if (local) {
+      const repo = await localRepository(local.boardId)
+      return git.isAncestor(repo, a.pullRequest.headSha, b.pullRequest.headSha).catch(() => false)
+    }
     return github.containsCommit(b.item.repo, b.pullRequest.headSha, a.pullRequest.headSha).catch(() => false)
   }
 
@@ -261,8 +320,8 @@ export function createMergeQueue(
     const tickets = listTickets(boardId, { column: reviewColumnId }).filter(
       (ticket) => ticket.pullRequest && !['merged', 'closed'].includes(ticket.pullRequest.state),
     )
-    // Local pull requests are only listed, to merge on their page, so a board with only those needs no token.
-    const onGitHub = tickets.some((ticket) => !parseLocalPullRequestUrl(ticket.pullRequest!.url))
+    // Local pull requests merge in the board's local repository, so a board with only those needs no token.
+    const onGitHub = tickets.some((ticket) => !localOf(ticket.pullRequest!.url))
     if (onGitHub && !(await github.auth())) {
       throw badRequest('Merging needs a GitHub token: add one on the Setup page (/setup), or set GITHUB_TOKEN')
     }
@@ -291,22 +350,30 @@ export function createMergeQueue(
       item.skip ??= blocked ? `Builds on #${blocked.ticketNumber}, which won't be merged` : null
     }
 
-    const repos = [...new Set(ordered.filter((item) => !item.skip).map((item) => item.repo))]
-    const allowed = await Promise.all(repos.map((repo) => github.mergeMethods(repo).catch(() => [...MERGE_METHODS])))
+    const toMerge = ordered.filter((item) => !item.skip)
+    const localRepos = new Set(toMerge.filter((item) => localOf(item.url)).map((item) => item.repo))
+    const repos = [...new Set(toMerge.map((item) => item.repo))]
+    const allowed = await Promise.all(
+      repos.map((repo) =>
+        localRepos.has(repo) ? LOCAL_MERGE_METHODS : github.mergeMethods(repo).catch(() => [...MERGE_METHODS]),
+      ),
+    )
     const methods = MERGE_METHODS.filter((method) => allowed.every((repoMethods) => repoMethods.includes(method)))
     return { items: ordered, methods, pullRequestOf }
   }
 
   async function mergeStep(run: MergeRun, step: MergeRunStep, merged: Map<string, GitHubPullRequest>) {
     const { repo, number } = step
-    let pullRequest = await github.getPullRequest(repo, number)
+    const local = localOf(step.url)
+    let pullRequest = await read(step)
     // Stacked on a branch merged earlier in this run: retarget it to where that branch went, unless GitHub
     // already did so when the branch was deleted.
     const parent = step.after.map((id) => merged.get(id)).find((other) => other?.head === pullRequest.base)
-    if (parent) await github.setPullRequestBase(repo, number, parent.base)
+    if (parent && local) transaction(() => retargetLocalPullRequest(local.boardId, local.number, parent.base))
+    else if (parent) await github.setPullRequestBase(repo, number, parent.base)
     // Right after a merge GitHub may still report whether it could be merged before.
-    if (merged.size) await sleep(pollMs)
-    pullRequest = await fetchSettled(repo, number)
+    if (merged.size && !local) await sleep(pollMs)
+    pullRequest = await fetchSettled(step)
 
     if (pullRequest.merged) return { status: 'merged' as const, message: 'Already merged', pullRequest }
     if (step.headSha && pullRequest.headSha !== step.headSha) {
@@ -320,7 +387,9 @@ export function createMergeQueue(
       const conflicts = pullRequest.mergeable === false && !pullRequest.draft && pullRequest.state === 'open'
       return { status: 'skipped' as const, message: conflicts ? `${reason}; its agent can resolve them` : reason }
     }
-    await github.mergePullRequest(repo, number, { method: run.method, sha: pullRequest.headSha })
+    // A local one merges with a merge commit whatever the method, and moves its ticket to the done column itself.
+    if (local) await mergeLocalPullRequest(local.boardId, local.number, run.actor)
+    else await github.mergePullRequest(repo, number, { method: run.method, sha: pullRequest.headSha })
     return { status: 'merged' as const, message: null, pullRequest }
   }
 
@@ -342,7 +411,7 @@ export function createMergeQueue(
           if (result.status === 'merged') {
             merged.set(step.ticketId, result.pullRequest)
             // Moves the ticket to the done column right away rather than at the next poll.
-            await pullRequests.syncTicket(step.ticketId).catch(() => null)
+            if (!localOf(step.url)) await pullRequests.syncTicket(step.ticketId).catch(() => null)
           }
         } catch (error) {
           Object.assign(step, { status: 'failed', message: errorMessage(error) })
@@ -410,7 +479,7 @@ export function createMergeQueue(
     }
     if (!checklistDone(ticket)) return knownWait(ticket)
     if (!pullRequest || !(readyToMerge(pullRequest) || billingOnly)) {
-      return { reason: pullRequest ? notReadyReason(pullRequest, ticket) : 'Not found on GitHub', failed: false }
+      return { reason: pullRequest ? notReadyReason(pullRequest, ticket) : "Couldn't be read", failed: false }
     }
     const waiting = item.after.find((id) => !ready.has(id))
     if (waiting) return { reason: `Waits for #${byTicket.get(waiting)?.ticketNumber} to merge first`, failed: false }
@@ -456,8 +525,6 @@ export function createMergeQueue(
       const ready = new Set<string>()
       findings.clear()
       for (const item of items) {
-        // The plan lists local pull requests too, as ones "merge all" skips; auto-merge leaves them out altogether.
-        if (parseLocalPullRequestUrl(item.url)) continue
         const ticket = getTicket(item.ticketId)
         const pullRequest = pullRequestOf.get(item.ticketId) ?? null
         const billingOnly =
@@ -495,17 +562,14 @@ export function createMergeQueue(
   }
 
   /**
-   * The review column's tickets with a GitHub pull request that isn't merged or closed, going by what the board knows.
-   * Local pull requests aren't on GitHub, and are merged only on their page.
+   * The review column's tickets with a pull request, on GitHub or local, that isn't merged or closed, going by what the
+   * board knows.
    */
   function reviewTickets(boardId: string) {
     const reviewColumnId = getBoard(boardId).reviewColumnId
     if (!reviewColumnId) return []
     return listTickets(boardId, { column: reviewColumnId }).filter(
-      (ticket) =>
-        ticket.pullRequest &&
-        !parseLocalPullRequestUrl(ticket.pullRequest.url) &&
-        !['merged', 'closed'].includes(ticket.pullRequest.state),
+      (ticket) => ticket.pullRequest && !['merged', 'closed'].includes(ticket.pullRequest.state),
     )
   }
 
@@ -521,8 +585,8 @@ export function createMergeQueue(
   async function notifyReady(boardId: string) {
     const notified: Ticket[] = []
     for (const ticket of mergeCandidates(boardId)) {
-      const { repo, number, url } = ticket.pullRequest!
-      const pullRequest = await github.getPullRequest(repo, number).catch(() => null)
+      const { url } = ticket.pullRequest!
+      const pullRequest = await read(ticket.pullRequest!).catch(() => null)
       if (!pullRequest) continue
       const passed = readyToMerge(pullRequest)
       if (!passed && !(await onlyBillingFails(ticket, pullRequest))) continue
@@ -598,13 +662,18 @@ export function createMergeQueue(
         }
         if (item.skip) throw conflict('cannot_merge', item.skip)
 
-        const allowed = await github.mergeMethods(item.repo).catch(() => [...MERGE_METHODS])
+        const allowed = localOf(item.url)
+          ? LOCAL_MERGE_METHODS
+          : await github.mergeMethods(item.repo).catch(() => [...MERGE_METHODS])
         const chosen = method && allowed.includes(method) ? method : (allowed[0] ?? 'merge')
         const run = newRun(boardId, chosen, actor, [item])
         await execute(run)
         const [step] = run.steps
         if (step.status === 'skipped') throw conflict('cannot_merge', step.message ?? "Couldn't merge it")
-        if (step.status !== 'merged') throw new HttpError(502, 'github_error', step.message ?? "Couldn't merge it")
+        if (step.status !== 'merged') {
+          const code = localOf(item.url) ? 'merge_failed' : 'github_error'
+          throw new HttpError(502, code, step.message ?? "Couldn't merge it")
+        }
         return getTicket(ticketId)
       })
     },
