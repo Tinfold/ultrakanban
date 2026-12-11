@@ -99,11 +99,11 @@ function StepRow({
 
 function StepList({ items }: { items: (MergePlanItem | MergeRunStep)[] }) {
   const numbers = new Map(items.map((item) => [item.ticketId, item.ticketNumber]))
-  let position = 0
+  const merging = items.filter((item) => !item.skip).map((item) => item.ticketId)
   return (
     <ol className="divide-y">
       {items.map((item) => (
-        <StepRow key={item.ticketId} item={item} position={item.skip ? 0 : ++position} numbers={numbers} />
+        <StepRow key={item.ticketId} item={item} position={merging.indexOf(item.ticketId) + 1} numbers={numbers} />
       ))}
     </ol>
   )
