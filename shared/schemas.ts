@@ -202,10 +202,9 @@ export const updateEpicSchema = z.object({
   color: color.optional(),
 })
 
-export const createTicketSchema = z.object({
-  title: name,
+/** The fields that creating and updating a ticket take alike. */
+const ticketFields = {
   description: z.string().max(100_000).optional(),
-  column: ref.optional(),
   priority: priority.optional(),
   tags: z.array(ref).max(50).optional(),
   assignee: name.nullable().optional(),
@@ -216,6 +215,12 @@ export const createTicketSchema = z.object({
   noAutoMerge: z.boolean().optional(),
   agentUltracode: z.boolean().optional(),
   pullRequest: pullRequestUrl.nullable().optional(),
+}
+
+export const createTicketSchema = z.object({
+  title: name,
+  column: ref.optional(),
+  ...ticketFields,
   position: position.optional(),
   /** The ticket it is a sub-ticket of: its id or number (`12` or `#12`). */
   parent: ref.nullable().optional(),
@@ -229,17 +234,7 @@ export const createSubticketSchema = createTicketSchema.omit({ parent: true })
 
 export const updateTicketSchema = z.object({
   title: name.optional(),
-  description: z.string().max(100_000).optional(),
-  priority: priority.optional(),
-  tags: z.array(ref).max(50).optional(),
-  assignee: name.nullable().optional(),
-  dueDate: isoDate.optional(),
-  agentEffort: agentEffort.optional(),
-  agentModel: agentModel.optional(),
-  agentDocker: z.boolean().nullable().optional(),
-  noAutoMerge: z.boolean().optional(),
-  agentUltracode: z.boolean().optional(),
-  pullRequest: pullRequestUrl.nullable().optional(),
+  ...ticketFields,
   /** Makes it a sub-ticket of another ticket (its id or number), or with `null` a ticket of its own again. */
   parent: ref.nullable().optional(),
   /** Puts it in an epic (its id or title; an unknown title creates the epic), or with `null` takes it out of one. */

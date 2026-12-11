@@ -9,21 +9,29 @@ export interface ChecklistItem {
 const TASK_PATTERN = /^(\s*[-*+]\s+\[)( |x|X)(\]\s.*)$/
 const FENCE_PATTERN = /^\s*(```|~~~)/
 
-/** Splits markdown into lines and finds the checklist items among them, skipping fenced code blocks. */
-function scan(markdown: string) {
+/** The markdown's lines, and which of them (by index) are outside fenced code blocks. */
+export function unfencedLines(markdown: string) {
   const lines = markdown.split('\n')
-  const items: (ChecklistItem & { line: number })[] = []
+  const open: number[] = []
   let fence: string | null = null
   lines.forEach((text, line) => {
     const marker = FENCE_PATTERN.exec(text)?.[1]
-    if (marker) {
-      if (!fence) fence = marker
-      else if (fence === marker) fence = null
-      return
-    }
-    const match = fence ? null : TASK_PATTERN.exec(text)
-    if (match) items.push({ index: items.length, text: match[3].slice(2).trim(), checked: match[2] !== ' ', line })
+    if (!marker) {
+      if (!fence) open.push(line)
+    } else if (!fence) fence = marker
+    else if (fence === marker) fence = null
   })
+  return { lines, open }
+}
+
+/** Splits markdown into lines and finds the checklist items among them, skipping fenced code blocks. */
+function scan(markdown: string) {
+  const { lines, open } = unfencedLines(markdown)
+  const items: (ChecklistItem & { line: number })[] = []
+  for (const line of open) {
+    const match = TASK_PATTERN.exec(lines[line])
+    if (match) items.push({ index: items.length, text: match[3].slice(2).trim(), checked: match[2] !== ' ', line })
+  }
   return { lines, items }
 }
 

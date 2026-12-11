@@ -9,7 +9,7 @@ RUN npm run build
 # Runtime: Node runs the TypeScript server directly, so only the server's dependencies are installed
 FROM node:22-alpine
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=4317
+ENV NODE_ENV=production HOST=0.0.0.0
 # git, for boards with a local repository (server/local-git.ts). It trusts repositories whoever owns them: they are the
 # host's, mounted in, and their owner needn't be node's uid, which git would otherwise refuse as "dubious ownership".
 RUN apk add --no-cache git && git config --system --add safe.directory '*'
@@ -17,7 +17,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server ./server
 COPY shared ./shared
-COPY docs ./docs
+COPY docs/API.md ./docs/API.md
 COPY --from=build /app/dist ./dist
 RUN mkdir -p data && chown -R node:node /app
 # The commit it is built from (the updater passes it), so the app can tell when it runs an older build than the checkout
