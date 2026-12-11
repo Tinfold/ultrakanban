@@ -265,6 +265,13 @@ export async function diff(repo: string, base: string, head: string): Promise<Om
   return { baseSha, headSha: head, files: parseDiff(patch.stdout, parseNameStatus(names.stdout)) }
 }
 
+/** The files `head` changes since it branched off `base`, as a pull request's "Files changed" lists them. */
+export async function changedFiles(repo: string, base: string, head: string) {
+  const baseSha = await mergeBase(repo, heads(base), heads(head))
+  const { stdout } = await git(repo, ['diff', '--no-ext-diff', '-M', '--name-only', '-z', baseSha, heads(head)])
+  return stdout.split('\0').filter(Boolean)
+}
+
 /** The commits on `head` that aren't on `base`, oldest first. */
 export async function commits(repo: string, base: string, head: string): Promise<LocalCommit[]> {
   const format = ['%H', '%an', '%ae', '%aI', '%s', '%b'].join('%x1f') + '%x1e'

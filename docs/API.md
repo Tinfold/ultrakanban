@@ -268,8 +268,11 @@ state as it does a GitHub pull request's: merging it moves the ticket to the don
   them first; it marks the ticket's `pullRequest.conflicts` too), `409 merge_failed` when git refuses (e.g. uncommitted changes in the worktree that the merge would
   overwrite) or can't run, or when the worktree that has the base checked out isn't there (`git worktree prune` forgets
   one that was deleted), `409 branch_missing` and `409 pull_request_not_open`. Merge commits are by the repository's git identity,
-  or `ultrakanban <ultrakanban@localhost>` when it has none. `POST /tickets/:ticketId/merge` merges a ticket's local
-  pull request the same way; "merge all" skips them, and auto-merge and the `ready` notification leave them out.
+  or `ultrakanban <ultrakanban@localhost>` when it has none. Merging treats them as GitHub pull requests in
+  everything else: `POST /tickets/:ticketId/merge`, "merge all" and auto-merge merge them by the same rules (no
+  conflicts, the ticket's checklist done, not marked `noAutoMerge` for auto-merge, and after the pull requests they
+  build on, which they are retargeted from once merged), with a merge commit whatever the method, and the `ready`
+  notification counts them.
 - **Closing** leaves the branches as they are and the ticket where it is (its `pullRequest.state` is `closed`).
 - Once merged or closed, its diff and commits are read from the commits it had then (`headSha`, `baseSha`), so they
   stay readable when its branches move on or are deleted, until git prunes them (`409 commit_missing`).

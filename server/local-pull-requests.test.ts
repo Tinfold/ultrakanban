@@ -464,7 +464,8 @@ describe('local pull requests', () => {
     const baseSha = git(bare, 'rev-parse', 'main')
     await open({ head: 'feature' })
 
-    // Merged from the ticket, as the board's merge button does.
+    // Merged from the ticket in review, as a card's merge button does.
+    await call('POST', `/tickets/${ticket.id}/move`, { column: 'Review' })
     const { status, body } = await call<Ticket>('POST', `/tickets/${ticket.id}/merge`, {})
     assert.equal(status, 200)
     assert.equal(body.pullRequest?.state, 'merged')

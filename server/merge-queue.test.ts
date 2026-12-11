@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { beforeEach, describe, test } from 'node:test'
 import { type ApiErrorBody, type MergePlan, type MergeRun, type Ticket } from '../shared/domain.ts'
 import { type GitHubPullRequest } from './github.ts'
@@ -352,73 +356,79 @@ describe('merging all reviewed pull requests', () => {
     assert.equal(await waitOf(newCommit), 'Checks failing: job 1')
   })
 
-  test('auto-merge and ready notifications leave local pull requests out, asking GitHub nothing', async () => {
-    await call('PATCH', `/boards/${boardId}`, { localRepoPath: '/repos/app', notifyUrl: 'https://ntfy.sh/merging' })
-    const local = await addTicket({ title: 'Local', column: 'Review' })
-    const input = { head: 'feature', base: 'main', title: 'Local', body: '' }
-    transaction(() => openLocalPullRequest(local.id, input, 'claude/opus/high'))
-    // A GitHub repository named like the local one, with a ready pull request of the same number.
-    pulls.set('local/app#1', {
-      state: 'open',
-      merged: false,
-      draft: false,
-      title: 'Not this one',
-      mergeable: true,
-      mergeableState: 'clean',
-      base: 'main',
-      head: 'feature',
-      headSha: 'sha-elsewhere',
-      files: [],
-    })
-    const waitOf = async () => (await call<Ticket>('GET', `/tickets/${local.id}`)).body.autoMergeWait
-    pullRequestReads.length = 0
+  /** A local repository with `main` and a `feature` branch one commit ahead of it, for the board to merge in. */
+  function localRepository() {
+    const repo = mkdtempSync(join(tmpdir(), 'ultrakanban-merge-local-'))
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', ...args], { cwd: repo })
+    git('init', '-q', '-b', 'main')
+    writeFileSync(join(repo, 'README.md'), '# App\n')
+    git('add', 'README.md')
+    git('commit', '-q', '-m', 'Initial commit')
+    git('checkout', '-q', '-b', 'feature')
+    writeFileSync(join(repo, 'feature.txt'), 'feature\n')
+    git('add', 'feature.txt')
+    git('commit', '-q', '-m', 'Add a feature')
+    git('checkout', '-q', 'main')
+    return repo
+  }
 
-    assert.deepEqual(await mergeQueue.notifyReady(boardId), [])
-
-    await call('PATCH', `/boards/${boardId}`, { autoMerge: true })
-    github.auth = null
+  test('auto-merge merges local pull requests by the same rules, asking GitHub nothing', async () => {
+    const repo = localRepository()
     try {
-      await mergeQueue.autoMergeAll()
-      assert.equal(await waitOf(), null, "no GitHub token isn't a reason it waits")
-    } finally {
-      github.auth = 'env'
-    }
+      await call('PATCH', `/boards/${boardId}`, { localRepoPath: repo, autoMerge: true })
+      const local = await addTicket({ title: 'Local', column: 'Review', description: '- [ ] Step' })
+      const input = { head: 'feature', base: 'main', title: 'Local', body: '' }
+      transaction(() => openLocalPullRequest(local.id, input, 'claude/opus/high'))
+      const ticket = async () => (await call<Ticket>('GET', `/tickets/${local.id}`)).body
+      pullRequestReads.length = 0
+      github.auth = null
+      try {
+        await mergeQueue.autoMergeAll()
+        assert.equal((await ticket()).autoMergeWait?.reason, '1 checklist item unchecked')
 
-    await inReview(2)
-    await mergeQueue.autoMergeAll()
-    assert.deepEqual(merges, ['acme/app#2:merge'])
-    assert.equal(await waitOf(), null)
-    const { body: run } = await call<MergeRun>('GET', `/boards/${boardId}/merge-run`)
-    assert.deepEqual(
-      run.steps.map((step) => step.number),
-      [2],
-    )
-    assert.deepEqual(
-      pullRequestReads.filter((read) => read.startsWith('local/')),
-      [],
-    )
+        await call('PATCH', `/tickets/${local.id}`, { description: '- [x] Step' })
+        await mergeQueue.autoMergeAll()
+      } finally {
+        github.auth = 'env'
+      }
+      const merged = await ticket()
+      assert.equal(merged.pullRequest?.state, 'merged')
+      assert.equal(merged.autoMergeWait, null)
+      assert.deepEqual(await ticketsIn('Done').then((tickets) => tickets.map((t) => t.id)), [local.id])
+      assert.equal(execFileSync('git', ['-C', repo, 'show', 'main:feature.txt'], { encoding: 'utf8' }), 'feature\n')
+      assert.deepEqual(pullRequestReads, [], 'GitHub is asked nothing')
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
   })
 
   test('plans a board whose pull requests are all local without a GitHub token', async () => {
-    await call('PATCH', `/boards/${boardId}`, { localRepoPath: '/repos/app' })
-    const local = await addTicket({ title: 'Local', column: 'Review' })
-    const input = { head: 'feature', base: 'main', title: 'Local', body: '' }
-    transaction(() => openLocalPullRequest(local.id, input, 'claude/opus/high'))
-    github.auth = null
+    const repo = localRepository()
     try {
-      const { status, body: plan } = await call<MergePlan>('GET', `/boards/${boardId}/merge-plan`)
-      assert.equal(status, 200)
-      assert.deepEqual(
-        plan.items.map((item) => [item.ticketId, item.skip]),
-        [[local.id, 'A local pull request: merge it on its page']],
-      )
+      await call('PATCH', `/boards/${boardId}`, { localRepoPath: repo })
+      const local = await addTicket({ title: 'Local', column: 'Review' })
+      const input = { head: 'feature', base: 'main', title: 'Local', body: '' }
+      transaction(() => openLocalPullRequest(local.id, input, 'claude/opus/high'))
+      github.auth = null
+      try {
+        const { status, body: plan } = await call<MergePlan>('GET', `/boards/${boardId}/merge-plan`)
+        assert.equal(status, 200)
+        assert.deepEqual(
+          plan.items.map((item) => [item.ticketId, item.skip, item.head]),
+          [[local.id, null, 'feature']],
+        )
+        assert.deepEqual(plan.methods, ['merge'], 'local pull requests merge with a merge commit')
 
-      await inReview(1)
-      const withGitHub = await call<ApiErrorBody>('GET', `/boards/${boardId}/merge-plan`)
-      assert.equal(withGitHub.status, 400)
-      assert.match(withGitHub.body.error.message, /needs a GitHub token/)
+        await inReview(1)
+        const withGitHub = await call<ApiErrorBody>('GET', `/boards/${boardId}/merge-plan`)
+        assert.equal(withGitHub.status, 400)
+        assert.match(withGitHub.body.error.message, /needs a GitHub token/)
+      } finally {
+        github.auth = 'env'
+      }
     } finally {
-      github.auth = 'env'
+      rmSync(repo, { recursive: true, force: true })
     }
   })
 
