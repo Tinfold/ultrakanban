@@ -1,7 +1,8 @@
+import { RelativeTime } from '@/components/common/RelativeTime'
 import { BotIcon } from 'lucide-react'
 import { Link } from 'wouter'
 import type { BoardDiskUsage, OverviewBoard } from '@shared/domain'
-import { COST_NOTE, formatBytes, formatCost, formatDateTime, formatRelative, formatTokens } from '@/lib/format'
+import { COST_NOTE, formatBytes, formatCost, formatRelative, formatTokens } from '@/lib/format'
 import { diskBytes } from '@/lib/overview'
 
 const COUNTS = [
@@ -97,13 +98,7 @@ export function BoardTable({ boards }: { boards: OverviewBoard[] }) {
                 )}
               </td>
               <td className="px-3 py-2 text-right whitespace-nowrap text-muted-foreground">
-                {board.lastActivityAt ? (
-                  <time dateTime={board.lastActivityAt} title={formatDateTime(board.lastActivityAt)}>
-                    {formatRelative(board.lastActivityAt)}
-                  </time>
-                ) : (
-                  '—'
-                )}
+                {board.lastActivityAt ? <RelativeTime iso={board.lastActivityAt} /> : '—'}
               </td>
             </tr>
           ))}

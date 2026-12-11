@@ -1,10 +1,10 @@
+import { RelativeTime } from '@/components/common/RelativeTime'
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import type { DiffFile, DiffLine, DiffSide, LocalPullRequestComment, LocalPullRequestDetail } from '@shared/domain'
 import { Markdown } from '@/components/common/Markdown'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { useLocalPullRequestDiff } from '@/hooks/queries'
-import { formatDateTime, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { CommentForm } from './CommentForm'
 
@@ -39,13 +39,7 @@ function InlineComment({ comment }: { comment: LocalPullRequestComment }) {
       <div className="min-w-0 flex-1">
         <p className="text-xs">
           <span className="font-medium">{comment.author}</span>{' '}
-          <time
-            dateTime={comment.createdAt}
-            title={formatDateTime(comment.createdAt)}
-            className="text-muted-foreground"
-          >
-            {formatRelative(comment.createdAt)}
-          </time>
+          <RelativeTime iso={comment.createdAt} className="text-muted-foreground" />
         </p>
         <Markdown className="text-sm">{comment.body}</Markdown>
       </div>

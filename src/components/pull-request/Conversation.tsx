@@ -1,3 +1,4 @@
+import { RelativeTime } from '@/components/common/RelativeTime'
 import { useQueryClient } from '@tanstack/react-query'
 import { GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestIcon, TriangleAlertIcon } from 'lucide-react'
 import { Fragment, useState } from 'react'
@@ -33,10 +34,7 @@ function CommentCard({
         <div className="flex flex-wrap items-center gap-x-1.5 border-b bg-muted/50 px-3 py-2 text-sm">
           <span className="font-medium">{author}</span>
           <span className="text-muted-foreground">
-            commented{' '}
-            <time dateTime={createdAt} title={formatDateTime(createdAt)}>
-              {formatRelative(createdAt)}
-            </time>
+            commented <RelativeTime iso={createdAt} />
           </span>
           {children}
         </div>

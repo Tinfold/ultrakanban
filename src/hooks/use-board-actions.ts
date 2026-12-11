@@ -1,3 +1,4 @@
+import { plural } from '@/lib/format'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { toast } from 'sonner'
@@ -9,8 +10,6 @@ import * as updates from '@/lib/board-updates'
 import { ticketRef } from '@/lib/format'
 import { pendingDeletes, UNDO_DELAY } from '@/lib/pending-deletes'
 import { queryKeys } from './queries'
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
 // Deletes still waiting for their undo toast to close are sent before the page goes away.
 window.addEventListener('pagehide', () => pendingDeletes.flush())

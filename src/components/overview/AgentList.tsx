@@ -1,3 +1,4 @@
+import { RelativeTime } from '@/components/common/RelativeTime'
 import { BotIcon, ChevronRightIcon, XIcon } from 'lucide-react'
 import { Link } from 'wouter'
 import { type Color, type OverviewAgent, type OverviewBoard, type OverviewTicket, totalTokens } from '@shared/domain'
@@ -13,7 +14,6 @@ import {
   formatDateTime,
   formatDuration,
   formatModel,
-  formatRelative,
   formatTokens,
   ticketRef,
 } from '@/lib/format'
@@ -79,13 +79,7 @@ function TicketRow({ ticket, now }: { ticket: OverviewTicket; now: number }) {
 }
 
 function LastActive({ agent }: { agent: OverviewAgent }) {
-  return agent.lastActiveAt ? (
-    <time dateTime={agent.lastActiveAt} title={formatDateTime(agent.lastActiveAt)}>
-      {formatRelative(agent.lastActiveAt)}
-    </time>
-  ) : (
-    'Never'
-  )
+  return agent.lastActiveAt ? <RelativeTime iso={agent.lastActiveAt} /> : 'Never'
 }
 
 /** The boards an agent is the host agent of: the name of one, else how many, named in a tooltip. */
