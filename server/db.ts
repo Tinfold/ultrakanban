@@ -598,10 +598,9 @@ export const MIGRATIONS = [
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'
-const path = databasePath
-if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true })
 
-const db = new DatabaseSync(path)
+const db = new DatabaseSync(databasePath)
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
 
 function migrate() {
@@ -695,6 +694,8 @@ export const closeDatabase = () => db.close()
 export const newId = () => randomBytes(8).toString('base64url')
 
 export const now = () => new Date().toISOString()
+
+export const DAY_MS = 24 * 60 * 60 * 1000
 
 /** Rewrites `position` so rows follow the order of `ids`. */
 export function reorder(table: Extract<Table, 'columns' | 'tickets'>, ids: string[]) {

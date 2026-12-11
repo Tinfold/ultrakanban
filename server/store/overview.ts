@@ -27,7 +27,7 @@ import {
   type WorkState,
   workerModel,
 } from '../../shared/domain.ts'
-import { sql } from '../db.ts'
+import { DAY_MS, sql } from '../db.ts'
 import { type ActivityRow, toActivity } from './activity.ts'
 import { listBoards } from './boards.ts'
 import { agentDiskUsage, attachmentBytes } from './disk-usage.ts'
@@ -37,7 +37,6 @@ import { type TagRow, toTag } from './tags.ts'
 import { WAITING_SINCE } from './tickets.ts'
 import { queryUsage } from './usage.ts'
 
-const DAY_MS = 24 * 60 * 60 * 1000
 const RECENT_LIMIT = 30
 
 type FeedRow = ActivityRow & { number: number; title: string; board_id: string; board_name: string }

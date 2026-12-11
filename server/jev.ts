@@ -92,7 +92,7 @@ export function fromWireAnswers(wire: Record<string, WireAnswer>, questions: Jev
 
 /** The `fetch` Jev is called with; tests swap in a fake so they never reach the network. */
 let fetchImpl: typeof fetch = (input, init) => fetch(input, init)
-export const setJevFetch = (impl: typeof fetch | null) => void (fetchImpl = impl ?? ((i, n) => fetch(i, n)))
+export const setJevFetch = (impl: typeof fetch) => void (fetchImpl = impl)
 
 /**
  * Asks Jev the questions about `state` (one request, all answered against it). Any failure (no key, timeout, 4xx/5xx,

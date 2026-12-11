@@ -192,7 +192,7 @@ const REPO_MERGE_SETTINGS: Record<MergeMethod, string> = {
  * GitHub REST client authenticated with the token set on the Setup page (`storedToken`), GITHUB_TOKEN / GH_TOKEN, or
  * the GitHub CLI's login, in that order.
  */
-export function createGitHubClient(storedToken: () => string | null = () => null): GitHubClient {
+export function createGitHubClient(storedToken: () => string | null): GitHubClient {
   let credentials: ReturnType<typeof resolveToken> | undefined
   const getCredentials = () => (credentials ??= resolveToken(storedToken))
 

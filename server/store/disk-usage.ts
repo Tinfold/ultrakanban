@@ -7,7 +7,7 @@ import {
   type TicketAttachmentBytes,
 } from '../../shared/domain.ts'
 import type { AttachmentCleanupInput, ReportDiskUsageInput } from '../../shared/schemas.ts'
-import { now, sql, touchBoard } from '../db.ts'
+import { DAY_MS, now, sql, touchBoard } from '../db.ts'
 import { cancelledColumnsSql, doneColumnSql } from './columns.ts'
 import { getBoard } from './boards.ts'
 
@@ -97,7 +97,7 @@ export function cleanUpAttachments(boardId: string, { olderThanDays }: Attachmen
   let where = `t.board_id = ? AND ${TICKET_FINISHED}`
   if (olderThanDays) {
     where += ' AND a.created_at < ?'
-    params.push(new Date(Date.now() - olderThanDays * 86_400_000).toISOString())
+    params.push(new Date(Date.now() - olderThanDays * DAY_MS).toISOString())
   }
   const deleted = attachmentBytesWhere(where, ...params)
   if (deleted.count) {

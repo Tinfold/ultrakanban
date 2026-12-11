@@ -62,9 +62,9 @@ export function reserveReached(usage: UsageSettings, at = Date.now()): ClaudeUsa
     .reduce<ClaudeUsageLimit | null>((last, limit) => (last === null || liftsAfter(limit, last) ? limit : last), null)
 }
 
-/** The limits of one model that hold back new tickets on it at `at` (see `ClaudeUsage.modelLimitsReached`). */
-function modelLimitsReached(usage: UsageSettings, at = Date.now()): ClaudeUsageLimit[] {
-  return limitsReached(usage, at).filter((limit) => modelAlias(limit.label) !== null)
+/** The limits of one model that hold back new tickets on it now (see `ClaudeUsage.modelLimitsReached`). */
+function modelLimitsReached(usage: UsageSettings): ClaudeUsageLimit[] {
+  return limitsReached(usage, Date.now()).filter((limit) => modelAlias(limit.label) !== null)
 }
 
 /**

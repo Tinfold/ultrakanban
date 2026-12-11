@@ -47,7 +47,7 @@ import type {
   SubmitForReviewInput,
   UpdateTicketInput,
 } from '../../shared/schemas.ts'
-import { newId, now, reorder, sql, touchBoard, updateRow, wakeAgent } from '../db.ts'
+import { DAY_MS, newId, now, reorder, sql, touchBoard, updateRow, wakeAgent } from '../db.ts'
 import { badRequest, conflict, HttpError, notFound } from '../errors.ts'
 import { publish } from '../events.ts'
 import { logActivity } from './activity.ts'
@@ -271,8 +271,6 @@ const toTicket = (row: TicketRow): Ticket => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 })
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 const priorityRank = (priority: Priority) => PRIORITIES.indexOf(priority)
 
