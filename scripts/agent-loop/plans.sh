@@ -116,6 +116,25 @@ $description"
 From the ultrakanban skill:
 
 $guide"
+  # Each ticket of the plan gets the model and effort its agent works it at, from the skill's guide (in "Creating
+  # tickets", which the plan section refers to), unless the board routes tickets with Jev when they are claimed.
+  if [[ $(jq -r '.board.jevEnabled == true and .board.jevMode == "on"' <<<"$board" 2>/dev/null) == true ]]; then
+    printf '%s' "
+
+This board routes tickets with Jev when they are claimed: leave agentModel and agentEffort out of the proposal's
+tickets."
+  else
+    models=$(awk '/^### Choosing the model and effort$/ { on = 1; next } on && /^##/ { exit } on' "$PLAN_GUIDE" \
+      2>/dev/null)
+    printf '%s' "
+
+Give every ticket of the proposal an agentModel and an agentEffort, picked for what that ticket takes: you have read
+the code it changes, so you know better than the board's default (which would otherwise work every ticket at the same
+setting).${models:+
+
+Choosing the model and effort, from the ultrakanban skill:
+$models}"
+  fi
 }
 
 # Takes the plan that has waited longest for the agent, if any, and runs claude to write its next revision: its first

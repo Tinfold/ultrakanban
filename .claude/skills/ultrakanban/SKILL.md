@@ -269,16 +269,27 @@ curl -s -X POST $KANBAN/api/boards/$BOARD/tickets \
   -d '{"title":"...","description":"markdown, use - [ ] for steps","column":"Todo","priority":"high","tags":["bug"],"agentModel":"sonnet","agentEffort":"medium"}'
 ```
 
-Pick `agentModel` and `agentEffort` for each ticket you file: the board's agent works it with them, so the cheapest
-setting that can do the work well saves tokens. Omit both (the board's defaults) when unsure, or when asked to. On a
-board that routes with Jev (`jevEnabled`, `jevMode` `on`), leave them out: the claim picks the model and effort from
-the ticket, and a setting you name overrides that.
+### Choosing the model and effort
 
-- Model aliases: `fable`, `opus`, `sonnet`, `haiku`.
-- `haiku` at `low`: mechanical edits where the change is fully spelled out (a rename, bumping a version, a typo).
-- `sonnet` at `medium`: routine, well-scoped work: copy and docs, small UI changes, a clear bug with a known cause.
-- `opus` at `medium`: changes across several files or areas that need judgment.
-- `opus` at `high` (`xhigh` rarely): hard bugs with unknown causes, design or architecture, concurrency, security.
+Pick `agentModel` and `agentEffort` for each ticket you file: the board's agent works it with them, so the cheapest
+setting that can do the work well saves tokens, and one strong enough for it saves failed runs. Leave them out (the
+board's defaults) only when asked to. On a board that routes with Jev (`jevEnabled`, `jevMode` `on`), leave them out:
+the claim picks the model and effort from the ticket, and a setting you name overrides that.
+
+The model is how capable the agent has to be; the effort is how hard it thinks (`low`, `medium`, `high`, `xhigh`,
+`max`, each slower and costlier than the one before). Model aliases: `fable`, `opus`, `sonnet`, `haiku`.
+
+- `haiku` (lowest cost): mechanical edits where the change is fully spelled out (a rename, bumping a version, a typo,
+  a config value) at `low`; at `medium` when they touch several files.
+- `sonnet` (medium cost): routine, well-scoped work (copy and docs, small UI changes, a clear bug with a known cause,
+  tests for code that exists) at `medium`; at `high` when it takes care over several steps.
+- `opus` (high cost): changes across several files or areas that need judgment at `medium`; hard bugs with unknown
+  causes, design or architecture, concurrency and security at `high` (`xhigh` rarely).
+- `fable` (most capable, highest cost): the hardest work, where opus at `high` would likely fail (a novel algorithm, a
+  deep redesign, subtle correctness) at `high` or `xhigh`; `max` only when asked.
+
+Pick for the ticket itself, not for the feature it belongs to: a feature's setup and docs tickets rarely need the
+model its hardest ticket does.
 
 The board can suggest a setting from how similar tickets went: `GET $KANBAN/api/boards/$BOARD/agent-suggestion?title=...&tag=bug`
 returns the cheapest model and effort that finished tickets like it (`suggestion`, null when there is no history yet).
@@ -367,8 +378,8 @@ change no code while planning: read the repository as much as you need, nothing 
   sub-tickets, so a sub-ticket can't be blocked by its parent.
 - **`tags`** are names: the board's are reused, new ones are created, with the color `proposal.tags` gives them.
   Colors: gray, red, orange, amber, green, teal, blue, indigo, violet, pink. `priority`: none, low, medium, high,
-  urgent. `estimate`: S, M, L. `agentModel`/`agentEffort`: as for filing tickets (see "Creating tickets"); leave them
-  out when unsure.
+  urgent. `estimate`: S, M, L. `agentModel`/`agentEffort`: set them on every ticket, from what that ticket takes (see
+  "Choosing the model and effort"), unless the board routes with Jev.
 - **Granularity**: `coarse` is a handful of big tickets; `balanced` is tickets one agent run can finish in one pull
   request; `fine` is small, independent steps that can run in parallel.
 - Each ticket is worked later by an agent that never saw the plan: its description must stand on its own, with
