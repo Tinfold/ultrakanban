@@ -284,7 +284,7 @@ const EDITABLE_FIELDS = [
 ] as const
 
 /** Actor recorded for changes caused by GitHub pull request updates. */
-export const GITHUB_ACTOR = 'github'
+const GITHUB_ACTOR = 'github'
 
 export function getTicket(id: string): Ticket {
   const row = sql.get<TicketRow>(`${SELECT_TICKETS} WHERE t.id = ?`, id)

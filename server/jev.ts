@@ -2,7 +2,7 @@ import { typesafeBase, typesafeKey } from './typesafe.ts'
 
 /** The pinned Jev model: a versioned one, so routing doesn't change under us when `jev-latest` moves. */
 export const JEV_MODEL = 'jev-1.14.0'
-export const JEV_TIMEOUT_MS = 2000
+const JEV_TIMEOUT_MS = 2000
 
 export type JevQuestion =
   | { id: string; type: 'choice'; question: string; options: { name: string; description?: string }[] }

@@ -13,7 +13,7 @@ import { formatDateTime, formatRelative } from '@/lib/format'
 import { CommentForm } from './CommentForm'
 
 /** A comment as GitHub shows one: who, when, and its markdown in a box. */
-export function CommentCard({
+function CommentCard({
   author,
   createdAt,
   body,

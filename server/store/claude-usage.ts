@@ -63,7 +63,7 @@ export function reserveReached(usage: UsageSettings, at = Date.now()): ClaudeUsa
 }
 
 /** The limits of one model that hold back new tickets on it at `at` (see `ClaudeUsage.modelLimitsReached`). */
-export function modelLimitsReached(usage: UsageSettings, at = Date.now()): ClaudeUsageLimit[] {
+function modelLimitsReached(usage: UsageSettings, at = Date.now()): ClaudeUsageLimit[] {
   return limitsReached(usage, at).filter((limit) => modelAlias(limit.label) !== null)
 }
 
@@ -107,7 +107,7 @@ function toClaudeUsage(row: ClaudeUsageRow): ClaudeUsage {
 }
 
 /** The start of the calendar month (UTC) `at` is in, as stored timestamps are written. */
-export const monthStart = (at = new Date()) =>
+const monthStart = (at = new Date()) =>
   new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString()
 
 function toApiKey(row: ClaudeUsageRow): AgentApiKey {

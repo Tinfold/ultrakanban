@@ -104,7 +104,7 @@ export function costPerCompletedTicket(completions: OverviewCompletion[]) {
 }
 
 /** How long a ticket can be worked without moving before it's worth a look. */
-export const STALLED_MS = 24 * 60 * 60 * 1000
+const STALLED_MS = 24 * 60 * 60 * 1000
 
 /**
  * Held tickets someone should look at: those whose agent waits for an answer, those waiting in review, then those
@@ -286,7 +286,7 @@ export function activityVerb(entry: OverviewActivity) {
 }
 
 /** How close together a ticket's events have to be to show as one entry of the feed. */
-export const MERGE_ACTIVITY_MS = 2 * 60 * 1000
+const MERGE_ACTIVITY_MS = 2 * 60 * 1000
 
 /** Activity entries on one ticket shown as one line: "claude/opus/high picked up #83 · In progress". */
 export interface ActivityGroup {

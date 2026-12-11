@@ -10,7 +10,7 @@ export interface ChartSeries {
   color: string
 }
 
-export interface ChartColumn {
+interface ChartColumn {
   /** Axis label; only some are shown when columns are dense. */
   label: string
   /** Tooltip and table heading. */
