@@ -27,3 +27,10 @@ export const gitHubFailure = (error: unknown) =>
   error instanceof GitHubError && error.status < 500
     ? new HttpError(400, 'github_error', error.message)
     : new HttpError(502, 'github_error', `Could not reach GitHub: ${(error as Error).message}`)
+
+export const gitHubUnauthenticated = () =>
+  new HttpError(
+    400,
+    'github_unauthenticated',
+    'Not signed in to GitHub. Add a GitHub token on the Setup page (/setup), or set GITHUB_TOKEN',
+  )

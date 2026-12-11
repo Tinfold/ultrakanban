@@ -28,9 +28,9 @@ import {
 import type { AppServices } from '../app.ts'
 import { attachmentFilename, detectAttachmentType } from '../attachment-files.ts'
 import { newId, transaction } from '../db.ts'
-import { badRequest, gitHubFailure, HttpError } from '../errors.ts'
+import { badRequest, gitHubFailure, gitHubUnauthenticated, HttpError } from '../errors.ts'
 import type { GitHubClient } from '../github.ts'
-import { actorOf, errorBody, readJson } from '../http.ts'
+import { actorOf, errorBody, readJson, readOptionalJson } from '../http.ts'
 import { routeClaim, routeRun } from '../jev-routing.ts'
 import { heldModels } from '../store/claude-usage.ts'
 import { listActivity } from '../store/activity.ts'
@@ -69,13 +69,7 @@ async function commentOnPullRequest(github: GitHubClient, ticketId: string, body
   }
   const pullRequest = url && parsePullRequestUrl(url)
   if (!pullRequest) throw badRequest('The ticket has no GitHub pull request to comment on')
-  if (!(await github.auth())) {
-    throw new HttpError(
-      400,
-      'github_unauthenticated',
-      'Not signed in to GitHub. Add a GitHub token on the Setup page (/setup), or set GITHUB_TOKEN',
-    )
-  }
+  if (!(await github.auth())) throw gitHubUnauthenticated()
   try {
     return await github.commentOnPullRequest(pullRequest.repo, pullRequest.number, body)
   } catch (error) {
@@ -123,7 +117,7 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
     })
     .post('/:ticketId/approve', async (c) => {
       // The body is optional: it only carries ifVersion.
-      const input = (await c.req.text()) ? await readJson(c, approvePlanSchema) : {}
+      const input = await readOptionalJson(c, approvePlanSchema)
       return c.json(transaction(() => approvePlan(c.req.param('ticketId'), input, actorOf(c))))
     })
     .post('/:ticketId/review', async (c) => {
@@ -207,7 +201,7 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
     })
     .post('/:ticketId/heartbeat', async (c) => {
       // The body is optional: a heartbeat without one keeps the run's step.
-      const input = (await c.req.text()) ? await readJson(c, heartbeatSchema) : {}
+      const input = await readOptionalJson(c, heartbeatSchema)
       return c.json(recordHeartbeat(c.req.param('ticketId'), input))
     })
     .get('/:ticketId/run', (c) => c.json(getLiveRun(c.req.param('ticketId'))))

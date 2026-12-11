@@ -13,6 +13,18 @@ export async function readJson<S extends z.ZodType>(c: Context, schema: S): Prom
   return schema.parse(body)
 }
 
+/** A JSON body that may be left out altogether, as `{}`. */
+export async function readOptionalJson<S extends z.ZodType>(c: Context, schema: S): Promise<z.output<S>> {
+  const text = await c.req.text()
+  if (!text.trim()) return schema.parse({})
+  try {
+    return schema.parse(JSON.parse(text))
+  } catch (error) {
+    if (error instanceof SyntaxError) throw badRequest('Request body must be valid JSON')
+    throw error
+  }
+}
+
 export const errorBody = (code: string, message: string, details?: unknown): ApiErrorBody => ({
   error: { code, message, details },
 })

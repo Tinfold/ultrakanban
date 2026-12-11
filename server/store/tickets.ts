@@ -476,15 +476,28 @@ export function wakeForFeedback(ticket: Pick<Ticket, 'boardId' | 'assignee'>, ac
   if (ticket.assignee && !isAgentOf(ticket.assignee, actor)) wakeAgent(ticket.boardId)
 }
 
-/** Whether a ticket is tagged as a question (`QUESTION_TAG`), answered in a comment rather than a pull request. */
-function isQuestion(ticketId: string) {
-  return Boolean(
+/** Whether a ticket has the tag of this (lowercase) name. */
+const hasTag = (ticketId: string, name: string) =>
+  Boolean(
     sql.get(
       `SELECT 1 FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id WHERE tt.ticket_id = ? AND lower(g.name) = ?`,
       ticketId,
-      QUESTION_TAG,
+      name,
     ),
   )
+
+/** Whether a ticket is tagged as a question (`QUESTION_TAG`), answered in a comment rather than a pull request. */
+const isQuestion = (ticketId: string) => hasTag(ticketId, QUESTION_TAG)
+
+/** Refuses when another agent than this one holds the ticket. */
+function assertHeldBy(ticket: Ticket, agent: string) {
+  if (ticket.assignee && ticket.assignee !== agent) {
+    throw conflict(
+      'claimed_by_other',
+      `Ticket is claimed by "${ticket.assignee}", not "${agent}"`,
+      conflictState(ticket),
+    )
+  }
 }
 
 /**
@@ -777,11 +790,7 @@ export function claimTicket(id: string, input: ClaimTicketInput): Ticket {
 function assertClaimable(ticket: Ticket, agent: string) {
   assertBelowUsageReserve()
   assertModelNotHeld(ticket, agent)
-  const tagged = sql.get(
-    `SELECT 1 FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id WHERE tt.ticket_id = ? AND lower(g.name) = ?`,
-    ticket.id,
-    BLOCKED_TAG,
-  )
+  const tagged = hasTag(ticket.id, BLOCKED_TAG)
   const unfinishedSubtickets = sql.get(
     `SELECT 1 FROM tickets t WHERE t.id = ? AND EXISTS (SELECT 1 ${SUBTICKETS} AND NOT ${SUBTICKET_DONE})`,
     ticket.id,
@@ -798,13 +807,7 @@ function assertClaimable(ticket: Ticket, agent: string) {
 
 export function releaseTicket(id: string, input: ReleaseTicketInput): Ticket {
   const ticket = getTicket(id)
-  if (ticket.assignee && ticket.assignee !== input.agent && !input.force) {
-    throw conflict(
-      'claimed_by_other',
-      `Ticket is claimed by "${ticket.assignee}", not "${input.agent}"`,
-      conflictState(ticket),
-    )
-  }
+  if (!input.force) assertHeldBy(ticket, input.agent)
   touchBoard(ticket.boardId)
   assign(ticket, null, input.agent)
   if (input.moveTo) relocate(ticket, input.moveTo, undefined, input.agent)
@@ -1068,13 +1071,7 @@ function waitsForOpenTicket(boardId: string, ticket: { number: number; descripti
 export function submitForReview(id: string, input: SubmitForReviewInput): Ticket {
   const ticket = getTicket(id)
   assertVersion(ticket, input.ifVersion)
-  if (ticket.assignee && ticket.assignee !== input.agent) {
-    throw conflict(
-      'claimed_by_other',
-      `Ticket is claimed by "${ticket.assignee}", not "${input.agent}"`,
-      conflictState(ticket),
-    )
-  }
+  assertHeldBy(ticket, input.agent)
   assertNotHeld(ticket)
   const { review } = workflowColumns(ticket.boardId)
   if (!review) throw badRequest('This board has no review column; choose one in the board settings')
@@ -1114,13 +1111,7 @@ function assertNotHeld(ticket: Ticket) {
  */
 export function postPlan(id: string, input: PostPlanInput): Ticket {
   const ticket = getTicket(id)
-  if (ticket.assignee && ticket.assignee !== input.agent) {
-    throw conflict(
-      'claimed_by_other',
-      `Ticket is claimed by "${ticket.assignee}", not "${input.agent}"`,
-      conflictState(ticket),
-    )
-  }
+  assertHeldBy(ticket, input.agent)
   const { approval_size: approvalSize } = sql.get<{ approval_size: TicketSize | null }>(
     'SELECT approval_size FROM boards WHERE id = ?',
     ticket.boardId,
