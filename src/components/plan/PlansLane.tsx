@@ -73,7 +73,7 @@ export function PlansLane({ boardId, onNewPlan }: { boardId: string; onNewPlan: 
           </Button>
         </div>
       </header>
-      <div className="grid min-h-0 gap-2 overflow-y-auto px-2 pb-2">
+      <div className="grid min-h-0 grid-cols-1 gap-2 overflow-y-auto px-2 pb-2">
         {open.map((plan) => (
           <PlanCard key={plan.id} plan={plan} />
         ))}
@@ -87,7 +87,7 @@ export function PlansLane({ boardId, onNewPlan }: { boardId: string; onNewPlan: 
           </button>
         )}
         {closed.length > 0 && (
-          <div className="grid gap-2">
+          <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               onClick={() => setShowClosed(!showClosed)}
@@ -98,7 +98,7 @@ export function PlansLane({ boardId, onNewPlan }: { boardId: string; onNewPlan: 
               <span className="tabular-nums">({closed.length})</span>
             </button>
             {showClosed && (
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 {(showAllClosed ? closed : closed.slice(0, CLOSED_SHOWN)).map((plan) => (
                   <PlanCard key={plan.id} plan={plan} compact={plan.status === 'discarded'} />
                 ))}
