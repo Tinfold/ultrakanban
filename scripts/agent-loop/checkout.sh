@@ -105,3 +105,45 @@ clear_requested_build_output() {
   log "clearing the build output, as asked from the board"
   clear_ignored && printf '%s\n' "$requested" >"$marker"
 }
+
+# Makes a board's local repository (its localRepoPath, ~/ expanded) one agent-board.sh can clone and the runs can start
+# from, as git checks out nothing in a repository without commits: `prepare_local_repo <path>`. A repository without
+# commits gets an empty first commit on the branch its HEAD names, made with plumbing so the repository's files and
+# index (anything already staged) stay as they were; the board makes the same commit when its settings are saved (see
+# prepareLocalRepository in server/local-git.ts). A repository that has commits is left as it is. Anything else fails,
+# untouched: a missing path or a folder that isn't a repository (the board's settings offer to create one there), a
+# folder inside some other repository, and a HEAD on a new branch while other branches have commits. Prints what it
+# did, or why it failed.
+prepare_local_repo() {
+  local repo=$1 head tree commit identity=()
+  if [[ ! -e $repo ]]; then
+    echo "$repo (the board's local repository) isn't there. Create it from the board's settings (Create one), or" \
+      "make it a git repository yourself"
+    return 1
+  elif ! git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "$repo (the board's local repository) isn't a git repository. Make it one (git init) and commit what the" \
+      "agent should start from, or create one from the board's settings if the folder is empty"
+    return 1
+  elif [[ -n $(git -C "$repo" rev-parse --show-prefix) ]]; then
+    echo "$repo (the board's local repository) is a folder in the git repository" \
+      "$(git -C "$repo" rev-parse --show-toplevel), not a repository of its own"
+    return 1
+  fi
+  git -C "$repo" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null && return 0
+  head=$(git -C "$repo" symbolic-ref --quiet --short HEAD) ||
+    { echo "$repo (the board's local repository) has no commit checked out"; return 1; }
+  if [[ -n $(git -C "$repo" for-each-ref --count=1 refs/heads) ]]; then
+    echo "$repo (the board's local repository) is on $head, a branch with no commits yet; check out one that has some"
+    return 1
+  fi
+  # Who it is by: the identity git is configured with, never a guessed one (as for the board's merges, see local-git.ts).
+  git -C "$repo" -c user.useConfigOnly=true var GIT_COMMITTER_IDENT >/dev/null 2>&1 ||
+    identity=(GIT_AUTHOR_NAME=ultrakanban GIT_AUTHOR_EMAIL=ultrakanban@localhost
+      GIT_COMMITTER_NAME=ultrakanban GIT_COMMITTER_EMAIL=ultrakanban@localhost)
+  # An empty old value: if a commit appeared meanwhile, it is kept and this fails.
+  tree=$(git -C "$repo" mktree </dev/null) &&
+    commit=$(env ${identity[@]+"${identity[@]}"} git -C "$repo" commit-tree "$tree" -m "Initial commit") &&
+    git -C "$repo" update-ref -m "ultrakanban: initial commit" HEAD "$commit" "" ||
+    { echo "can't make a first commit in $repo"; return 1; }
+  echo "made an empty first commit on $head in $repo, the board's local repository, for the agent to start from"
+}

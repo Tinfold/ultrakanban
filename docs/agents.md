@@ -45,6 +45,26 @@ version with only plan, checklist, review and feedback (no filing tickets, epics
 Also: claim/release specific tickets, move to a column/position, comment, edit with optimistic concurrency
 (`ifVersion`), filter tickets, and subscribe to `GET /api/events`.
 
+### Plans
+
+A plan is a goal you give the board (**New ticket → Plan**, or `P` on the board) for its agent to break down into
+epics, tags, tickets, sub-tickets and blockers. Nothing goes on the board until you approve it, so you can let the
+agent draft it, comment on it and have it revise it as often as you like:
+
+1. The agent loop picks the plan up between its tickets' feedback and claiming a new ticket (`PLANS=1`, the default),
+   and runs claude on it at `PLAN_EFFORT` (`high` by default) with the plan's model or the board's. The run reads the
+   repository but changes nothing in it, and posts the plan's first revision: a markdown write-up and a proposal.
+2. On the plan's page, comment on any block of the write-up (the + beside it, or select text) or on any proposed
+   ticket. Comments are drafts until you **Send feedback**; then the agent answers each one, in its thread, in a new
+   revision. Runs on a plan carry on one claude session, so a revision doesn't explore the repository all over again.
+3. **Approve** creates everything at once, in the column you pick, with the blockers written into the tickets'
+   descriptions (`Blocked by #12`), so the agent works them in order like any other tickets.
+
+The board backs off a plan whose runs fail (2, 4, then 8 minutes) and after three failures waits for you to retry it.
+Stopping a run (the plan's Stop button) leaves the plan to you rather than starting it again. A board whose agent is
+off leaves its plans waiting: the plan's page can copy a prompt that has Claude Code draft it with the skill's
+"Plans" section.
+
 ### Agents other than Claude Code
 
 Codex, Gemini CLI, opencode or aider on a local model, or any other agent that can send HTTP requests works the board
@@ -337,7 +357,8 @@ model versions apart. A ticket can ask for its own model and effort (**Agent mod
 ticket's properties, shown while the board's agent is on), e.g. `sonnet` for copy changes or `high` for a hard bug;
 tickets that don't use the board's, or on a board that routes with Jev in `on` mode, the setting the claim routes them
 to (`routed`, see [docs/API.md](API.md#routing)), which their runs on feedback keep. Agents that file tickets pick a model and effort for each one from how hard it
-looks (the skill's "Creating tickets" section has the guide). Runs the loop starts only to fix merge conflicts, or only
+looks (the skill's "Choosing the model and effort" section has the guide), and so does plan mode for each ticket it
+proposes. Runs the loop starts only to fix merge conflicts, or only
 to fix failing CI (and any conflicts with it), use the board's **Conflict fix model**/**effort**
 (`agentConflictModel`/`agentConflictEffort`) or **CI fix model**/**effort** (`agentCiModel`/`agentCiEffort`) instead,
 `sonnet` at `medium` by default, whatever the ticket's: rebasing onto the base branch or fixing a check rarely needs the
@@ -539,8 +560,13 @@ menu): each of the board's loops then removes its checkout's ignored files betwe
 A board can work on a git repository on the machine instead of one on GitHub: in its settings, turn on **Local
 repository** and give the repository's path (absolute, or starting with `~/`; `localRepoPath` in the API), then switch
 on **Run the agent on this board**. The supervisor starts its loop as for a GitHub board, and the board's clone is made
-with `git clone <path>` (`~/` is the agents' home directory) rather than `gh repo clone`, worktrees and all. The local
-repository is the clone's `origin`: the loop fetches from it before every run, and the agents push their branches to it,
+with `git clone <path>` (`~/` is the agents' home directory) rather than `gh repo clone`, worktrees and all. The
+settings check the path as you type it: a green check when it is a git repository, and what is wrong in red when it
+isn't, with **Create one** for a missing path or an empty folder (a new repository with an empty first commit). A
+repository without commits yet gets an empty first commit on its current branch, as git can't check out a repository
+without one: when the settings are saved, and from the loop before it clones it. Anything else is left as it is: a
+folder that has files but isn't a repository fails until you make it one (`git init`, then commit what the agent should
+start from). The local repository is the clone's `origin`: the loop fetches from it before every run, and the agents push their branches to it,
 so they show up there, and you review and merge them on the board. Changing the path makes a new clone. The default
 branch the runs start from is the one the repository had checked out when the clone was made. With Docker runs on, the
 repository is mounted in each run's container too.
@@ -561,7 +587,8 @@ prompt tells the agent not to use `gh` and how to work local pull requests inste
    same line), ending each reply with the marker line; the loop also ignores comments by the agent's own name, so its
    replies never start runs.
 3. **Merging.** **Merge** on the pull request's page merges the branch into the base in the local repository and moves
-   the ticket to the done column. The board checks open local pull requests for conflicts with their base every sync
+   the ticket to the done column. Auto-merge, **Merge all** and a card's merge button merge local pull requests by
+   the same rules as GitHub ones (with a merge commit). The board checks open local pull requests for conflicts with their base every sync
    interval (and whenever one is read), as GitHub does for its own: the page then names the conflicting files, Merge
    is off, and the ticket's pull request shows them. The loop starts a run to fix them like it does for a GitHub pull
    request's: the agent rebases its branch onto the base, resolves the conflicts and force-pushes. Local pull requests

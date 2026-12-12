@@ -7,6 +7,7 @@ import { useLiveUpdates } from '@/hooks/use-live-updates'
 import { BoardPage } from '@/pages/BoardPage'
 import { HomePage } from '@/pages/HomePage'
 import { OverviewPage } from '@/pages/OverviewPage'
+import { PlanPage } from '@/pages/PlanPage'
 import { PullRequestPage } from '@/pages/PullRequestPage'
 import { SetupPage } from '@/pages/SetupPage'
 
@@ -26,6 +27,9 @@ function Routes() {
           {({ boardId, number, tab }) => (
             <PullRequestPage key={`${boardId}/${number}`} boardId={boardId} number={Number(number)} tab={tab} />
           )}
+        </Route>
+        <Route path="/b/:boardId/plans/:planId/:tab?">
+          {({ boardId, planId, tab }) => <PlanPage key={planId} boardId={boardId} planId={planId} tab={tab} />}
         </Route>
         <Route path="/b/:boardId">{({ boardId }) => <BoardPage key={boardId} boardId={boardId} />}</Route>
         <Route>

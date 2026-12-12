@@ -137,6 +137,14 @@
 # while such a run works: a conflict loop also hands the ticket it last ran the human feedback that came in meanwhile,
 # and keeps doing so for as long as more comes in during its runs, rather than leaving it for the other loops.
 #
+# Plans: someone gives the board a goal (a plan, made from the New ticket dialog), and its agent turns it into a
+# proposal of epics, tags and tickets with their blockers, revised with people's comments until someone approves it,
+# which creates them all (see agent-loop/plans.sh). After the feedback on its tickets and before claiming a new one,
+# each round the loop takes the plan that has waited longest for a revision (claimed on the board, so two loops never
+# take the same one) and runs claude on it at PLAN_EFFORT. Plan runs read the repository but change nothing in it;
+# their runs on a plan carry on one claude session, so a revision starts from what the earlier ones read. The board
+# counts a plan's failed runs and backs off; a plan whose run someone stopped waits for them.
+#
 # Run it from the repository the tickets are about, with the ultrakanban skill installed and gh authenticated (no gh
 # for a board with a local repository, localRepoPath: it then reads nothing from GitHub, and its runs push their
 # branches to origin and open local pull requests on the board):
@@ -213,6 +221,10 @@
 #                       node_modules/) a checkout keeps between runs; over it, they are all removed before the next
 #                       run, which then builds from scratch. 0 never removes them (default: 20)
 #   CONFLICTS_ONLY      1 makes this a conflict loop (see "Conflict loops" above), 0 doesn't (default: 0)
+#   PLANS               1 has the loop draft and revise the board's plans (see "Plans" above), 0 leaves them to
+#                       other loops or to people (default: 1)
+#   PLAN_EFFORT         effort level of the runs on a plan that doesn't set one: planning is worth thinking hard
+#                       about (default: high; the model is the plan's, or MODEL)
 #   LOOP_ID             label for this loop's log lines when several loops work the board (agent-board.sh numbers them)
 #   WATCH_FILES         files separated by ":"; when one of them changes, the loop exits with status 75 before its next
 #                       run, so it can be started again with the new version (agent-board.sh sets it to the installed
@@ -254,6 +266,8 @@ MAX_CONFLICT_RUNS=${MAX_CONFLICT_RUNS:-2}
 MAX_BUILD_GB=${MAX_BUILD_GB:-20}
 CLAIM_LIMIT=${CLAIM_LIMIT:-1}
 CONFLICTS_ONLY=${CONFLICTS_ONLY:-0}
+PLANS=${PLANS:-1}
+PLAN_EFFORT=${PLAN_EFFORT:-high}
 # Check output or annotations that mean CI itself didn't run, not that the code failed.
 INFRA_PATTERN='billing|spending limit|payments have failed|account is locked|account has been locked'
 INFRA_PATTERN+='|was not started|minutes quota|exceeded .*(minutes|quota)'
@@ -287,7 +301,7 @@ mkdir -p "$STATE_DIR/github" || exit 1
 
 # The rest of the loop is split into parts by what they do, so that changing one means reading only that part.
 parts=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/agent-loop
-for part in triage board ci checkout run tickets; do
+for part in triage board ci checkout run tickets plans; do
   [[ -r $parts/$part.sh ]] || { echo "agent-loop: $parts/$part.sh is missing" >&2; exit 1; }
   # shellcheck source=/dev/null
   . "$parts/$part.sh"
@@ -412,5 +426,5 @@ while true; do
   lift_model_pauses
   refresh_board
   clear_requested_build_output
-  handle_feedback || claim_next || idle "$IDLE_SECONDS"
+  handle_feedback || handle_plans || claim_next || idle "$IDLE_SECONDS"
 done

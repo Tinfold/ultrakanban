@@ -81,6 +81,13 @@ export const CANCELLED_COLUMN = 'cancelled'
 export const BACKLOG_COLUMN = 'backlog'
 
 /**
+ * Name of the column (case-insensitive) the board's agent claims tickets from: the default of the agent loop's
+ * TODO_COLUMN. A ticket that becomes there to claim wakes the agent up (as does one in the backlog, on a board whose
+ * agent works the backlog).
+ */
+export const TODO_COLUMN = 'todo'
+
+/**
  * Name of the column (case-insensitive) the board's agent works its tickets in: the default of the agent loop's
  * IN_PROGRESS_COLUMN, which scripts/agent-board.sh keeps. Someone other than its agent moving a ticket the agent holds
  * into it asks for more work on it, so the board wakes the agent up for it, as for a comment.
@@ -380,6 +387,36 @@ export interface LocalPullRequestDetail extends LocalPullRequest {
    * local repository.
    */
   mergeability: LocalMergeability | null
+}
+
+/**
+ * What is at a local repository path (`BoardSummary.localRepoPath`), for the board's settings
+ * (GET /local-repository):
+ * - `ready`: a git repository with a commit checked out, which the agent can clone and make worktrees of;
+ * - `empty`: a git repository without commits yet. The board gives it an empty first commit when its settings are saved
+ *   with this path, and the agent loop before it clones it (git can't check out a repository without one);
+ * - `missing`: nothing there;
+ * - `not_repository`: a folder that isn't a git repository of its own (it may be a folder inside one);
+ * - `unusable`: a git repository the agent can't start from as it is, such as one on a new branch without commits
+ *   while other branches have some, or one the board can't read.
+ */
+export type LocalRepositoryState = 'ready' | 'empty' | 'missing' | 'not_repository' | 'unusable'
+
+export interface LocalRepositoryCheck {
+  /** The path as given. */
+  path: string
+  /** Where the board looked: the path with `~/` expanded. */
+  resolvedPath: string
+  state: LocalRepositoryState
+  /** The branch its HEAD is on; null when it isn't a repository or HEAD is detached. */
+  branch: string | null
+  /**
+   * Whether POST /local-repository can create a repository there: the path is missing, or an empty folder. A folder
+   * with files is left for people to make a repository of, committing what the agent should start from.
+   */
+  creatable: boolean
+  /** Why the agent can't use it, when it is `missing`, `not_repository` or `unusable`. */
+  problem: string | null
 }
 
 /** Whether an open local pull request's head branch merges into its base branch cleanly, as they are now. */
@@ -964,6 +1001,211 @@ export interface BoardDetail {
   tickets: Ticket[]
   /** Archived tickets left out of `tickets`; 0 when they were asked for. */
   archivedCount: number
+}
+
+/**
+ * Where a plan is (see `Plan`): `drafting` until its agent posts the first revision, `review` while it waits for a
+ * person, `revising` once they sent feedback and until the agent posts the next revision, `applied` once approved
+ * (its tickets, epics and tags were created), `discarded` when dropped.
+ */
+export const PLAN_STATUSES = ['drafting', 'review', 'revising', 'applied', 'discarded'] as const
+export type PlanStatus = (typeof PLAN_STATUSES)[number]
+
+/** Statuses in which a plan waits for its agent: there is a revision to write. */
+export const PLAN_AGENT_STATUSES = ['drafting', 'revising'] as const satisfies readonly PlanStatus[]
+
+/**
+ * How finely a plan splits the work: `coarse` into a few large tickets, `balanced` into tickets a run can finish in one
+ * go, `fine` into many small, independent ones that several runs can work side by side.
+ */
+export const PLAN_GRANULARITIES = ['coarse', 'balanced', 'fine'] as const
+export type PlanGranularity = (typeof PLAN_GRANULARITIES)[number]
+
+export const PLAN_GRANULARITY_LABELS: Record<PlanGranularity, { label: string; hint: string }> = {
+  coarse: { label: 'Few large tickets', hint: 'A handful of big pieces of work' },
+  balanced: { label: 'Balanced', hint: 'Tickets one agent run can finish' },
+  fine: { label: 'Many small tickets', hint: 'Small, independent steps that can run in parallel' },
+}
+
+/** The effort a plan's runs work at when the plan doesn't set one: planning is worth thinking hard about. */
+export const PLAN_DEFAULT_EFFORT: AgentEffort = 'high'
+/** Failed runs in a row after which a plan waits for a person to retry it (`POST /plans/:id/retry`) or send feedback. */
+export const PLAN_MAX_ATTEMPTS = 3
+/** Most tickets one plan can propose. */
+export const PLAN_MAX_TICKETS = 100
+
+/** An epic a plan proposes. Approving it reuses the board's epic of the same title, if there is one. */
+export interface PlanEpic {
+  /** Its key in the plan, e.g. `E1`, that tickets name it by. */
+  key: string
+  title: string
+  /** Markdown. */
+  description: string
+  color: Color | null
+}
+
+/** A tag a plan proposes, for its color; tickets can also name tags that are neither here nor on the board. */
+export interface PlanTag {
+  name: string
+  color: Color | null
+}
+
+/** A ticket a plan proposes. */
+export interface PlanTicket {
+  /** Its key in the plan, e.g. `T1`, that other tickets name it by. */
+  key: string
+  title: string
+  /** Markdown, with a `- [ ]` checklist of its steps. */
+  description: string
+  priority: Priority
+  /** Tag names: the board's, or new ones (created on approval). */
+  tags: string[]
+  /** The key of one of the plan's epics, or the title of one of the board's; null for none. */
+  epic: string | null
+  /** The key of another of the plan's tickets it is a sub-ticket of; null for none. */
+  parent: string | null
+  /**
+   * What it waits for: keys of the plan's other tickets, or `#12` for tickets already on the board. Approval writes them
+   * into its description as `Blocked by #…`, which the agent honors (it doesn't claim a ticket before its blockers).
+   */
+  blockedBy: string[]
+  /** How big it is, as an agent would estimate it in its plan (see `TICKET_SIZES`); null when not said. */
+  estimate: TicketSize | null
+  /** The model and effort the board's agent should work it at; null follows the board (or Jev). */
+  agentModel: string | null
+  agentEffort: AgentEffort | null
+}
+
+/** What approving a plan creates: the structured part of a revision, which its markdown body explains. */
+export interface PlanProposal {
+  epics: PlanEpic[]
+  tags: PlanTag[]
+  tickets: PlanTicket[]
+  /** What the agent needs a person to decide, shown above the plan until it is approved. */
+  questions: string[]
+}
+
+/** One version of a plan, written by its agent (or by hand through the API). */
+export interface PlanRevision {
+  /** 1 for the first draft, then 2, 3… */
+  number: number
+  author: string
+  /** Markdown: the plan as people read it, which comments anchor to by line. */
+  body: string
+  proposal: PlanProposal
+  /** What changed since the revision before, and why; empty for the first. */
+  summary: string
+  createdAt: string
+}
+
+/** Where in a revision's markdown body a comment is: its lines (1-based, both included) and the text it quotes. */
+export interface PlanAnchor {
+  startLine: number
+  endLine: number
+  quote: string
+}
+
+/** A comment on a plan: on the whole of it, on lines of a revision's body, or on one of its proposed tickets or epics. */
+export interface PlanComment {
+  id: string
+  planId: string
+  /** The revision it was made on; null when made before the first one. */
+  revision: number | null
+  /** The comment it replies to; null for one that starts a thread. */
+  parentId: string | null
+  author: string
+  /** Markdown. */
+  body: string
+  /** Where in the revision's body it is; null for a comment on the whole plan or on an item. */
+  anchor: PlanAnchor | null
+  /** The key of the proposed ticket or epic it is about (`T3`, `E1`); null otherwise. */
+  itemKey: string | null
+  /**
+   * A draft that only its author sees, until they send their feedback (`POST /plans/:id/feedback`): like a pull
+   * request review, so the agent gets all of it at once rather than starting over at every comment.
+   */
+  pending: boolean
+  /** When it was sent: null while pending. */
+  submittedAt: string | null
+  resolved: boolean
+  resolvedBy: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** The agent run working on a plan, as its heartbeats tell (see `AgentRun` for tickets). */
+export interface PlanRun {
+  agent: string
+  startedAt: string
+  seenAt: string
+  /** What the run is doing, as its agent last said. */
+  step: string | null
+  tokens: number | null
+  stopRequested: { at: string; by: string } | null
+}
+
+/**
+ * A plan: a goal a person wants done, which the board's agent turns into a proposal of epics, tags and tickets (with
+ * their blockers and sub-tickets), revised with the person in rounds of comments until they approve it. Until then it
+ * changes nothing on the board; approving it creates everything it proposes at once (`POST /plans/:id/approve`).
+ */
+export interface Plan {
+  id: string
+  boardId: string
+  /** Board-scoped number, shown as P3. */
+  number: number
+  title: string
+  /** Markdown: what the person wants, as they wrote it. */
+  goal: string
+  status: PlanStatus
+  granularity: PlanGranularity
+  /** The column approved tickets go to; null for the board's first column. */
+  targetColumnId: string | null
+  /** The model and effort its runs work at; null for the board's model and `PLAN_DEFAULT_EFFORT`. */
+  agentModel: string | null
+  agentEffort: AgentEffort | null
+  createdBy: string
+  /** Its latest revision's number; 0 before the first. */
+  revision: number
+  /** What its latest revision proposes, counted; null before the first. */
+  counts: { epics: number; tags: number; tickets: number; questions: number } | null
+  /** Threads (comments that start one) that are sent and not resolved. */
+  openThreads: number
+  /** The run working on it now; null while none is. */
+  run: PlanRun | null
+  /** Failed runs in a row since its last revision or retry; at `PLAN_MAX_ATTEMPTS` it waits for a person. */
+  failures: number
+  /** Why its last run failed; null when it didn't. */
+  lastError: string | null
+  approvedBy: string | null
+  approvedAt: string | null
+  /** The tickets approving it created that are finished, out of those still on the board; null until approved. */
+  progress: { done: number; total: number } | null
+  usage: TicketUsage
+  createdAt: string
+  updatedAt: string
+}
+
+/** A ticket approving a plan created, by its key in the plan. */
+export interface PlanCreatedTicket {
+  key: string
+  /** Null once the ticket is deleted. */
+  ticketId: string | null
+  number: number | null
+}
+
+export interface PlanDetail extends Plan {
+  /** Oldest first. */
+  revisions: PlanRevision[]
+  /** Oldest first; others' pending comments are left out. */
+  comments: PlanComment[]
+  /**
+   * The feedback the next revision answers: comments sent since the latest revision (or since the plan was created),
+   * other than by its agent. What a drafting run reads first.
+   */
+  feedback: PlanComment[]
+  /** The tickets approval created; empty until approved. */
+  tickets: PlanCreatedTicket[]
 }
 
 export type Activity =
