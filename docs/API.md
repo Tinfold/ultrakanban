@@ -22,7 +22,7 @@ JSON over HTTP. Base URL: `http://127.0.0.1:4317/api` (in development the Vite d
   - `409 merge_in_progress` - the board's pull requests are already being merged.
   - `409 awaiting_approval` - the ticket's plan waits for a person's approval (see [Plans and approval](#plans-and-approval)).
   - `409 cannot_merge` - the ticket's pull request can't be merged now (draft, conflicts, builds on another in review).
-  - `409 merge_conflicts` / `merge_failed` - a local pull request can't be merged (see [Local pull requests](#local-pull-requests)).
+  - `409 merge_conflicts` / `merge_failed` / `head_moved` - git refused to merge a local pull request (see [Local pull requests](#local-pull-requests)).
   - `502 git_error` - git failed in the board's local repository; the message says how.
   - `413 payload_too_large` - attachments can be at most 25 MB from an agent, 1 GB from a person (see [Attachments](#attachments)).
 
@@ -137,9 +137,12 @@ app), or one ticket's (the merge button on its card). Agents should not: merging
 - Drafts are skipped. Pull requests blocked by branch protection are still tried (admins may bypass it) and fail
   with GitHub's message if refused, as does one that gets new commits after the run started.
 - **One ticket:** `POST /tickets/:ticketId/merge` merges a ticket in the review column on its own, as a one-step
-  `MergeRun` (so it never overlaps "merge all"). It is refused with `409 cannot_merge` if the pull request is a draft,
+  `MergeRun` (so it never overlaps "merge all"). A ticket in any other column is refused with `400`, a local pull
+  request's as well as a GitHub one's. It is refused with `409 cannot_merge` if the pull request is a draft,
   has conflicts, or builds on another pull request still in review (merge that one first), and fails with
-  `502 github_error` if GitHub refuses the merge. `method` falls back to one the repository allows.
+  `502 github_error` if GitHub refuses the merge. A local pull request that git refuses to merge gets the same `409`
+  as merging it directly (`merge_failed`, `head_moved`...; see [Local pull requests](#local-pull-requests)). `method`
+  falls back to one the repository allows.
 - **Auto-merge:** with the board's `autoMerge` on, the server merges the pull requests in the review column that are
   ready, each time it syncs pull requests with GitHub (`GITHUB_SYNC_INTERVAL`): open, not a draft, no conflicts,
   GitHub's `mergeable_state` `clean` (every check passed, nothing blocking), every checklist item of the ticket
@@ -267,7 +270,9 @@ state as it does a GitHub pull request's: merging it moves the ticket to the don
   `409 merge_conflicts` when they conflict (`details.files` lists the files; rebase the head onto the base and resolve
   them first; it marks the ticket's `pullRequest.conflicts` too), `409 merge_failed` when git refuses (e.g. uncommitted changes in the worktree that the merge would
   overwrite) or can't run, or when the worktree that has the base checked out isn't there (`git worktree prune` forgets
-  one that was deleted), `409 branch_missing` and `409 pull_request_not_open`. Merge commits are by the repository's git identity,
+  one that was deleted), `409 branch_missing` and `409 pull_request_not_open`. Merged from a ticket or a run, it
+  merges the head commit that was checked and is refused with `409 head_moved` if the head branch has moved on since,
+  as GitHub refuses a merge whose `sha` is no longer the head. Merge commits are by the repository's git identity,
   or `ultrakanban <ultrakanban@localhost>` when it has none. Merging treats them as GitHub pull requests in
   everything else: `POST /tickets/:ticketId/merge`, "merge all" and auto-merge merge them by the same rules (no
   conflicts, the ticket's checklist done, not marked `noAutoMerge` for auto-merge, and after the pull requests they

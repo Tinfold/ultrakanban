@@ -699,6 +699,26 @@ describe('waking the agent up', () => {
     )
   })
 
+  test('a ticket there for the agent to claim wakes it up: unassigned, in Todo or a backlog it works', async () => {
+    const { body } = await call<{ id: string }>('POST', '/boards', {
+      name: 'Claimable',
+      columns: ['Backlog', 'Todo', 'In progress', 'Review', 'Done'],
+    })
+    useBoard(body.id)
+    assert.deepEqual(await wakes(() => addTicket({ title: 'New', column: 'Todo' })), [boardId])
+    // Someone else's ticket isn't the agent's to claim.
+    assert.deepEqual(await wakes(() => addTicket({ title: 'Taken', column: 'Todo', assignee: 'person' })), [])
+    // The backlog only on a board whose agent works it.
+    const idea = await addTicket({ title: 'Idea', column: 'Backlog' })
+    assert.deepEqual(await wakes(() => addTicket({ title: 'Later', column: 'Backlog' })), [])
+    assert.deepEqual(await wakes(() => move(idea, 'Todo', 'person')), [boardId])
+    await call('PATCH', `/boards/${boardId}`, { agentBacklog: true })
+    assert.deepEqual(await wakes(() => addTicket({ title: 'Later', column: 'backlog' })), [boardId])
+    assert.deepEqual(await wakes(() => move(idea, 'Backlog', 'person')), [boardId])
+    // Nor any other column.
+    assert.deepEqual(await wakes(() => move(idea, 'Review', 'person')), [])
+  })
+
   test('a change that fails wakes nobody up', async () => {
     const ticket = await claimed()
     await move(ticket, 'Review', 'person')

@@ -78,9 +78,9 @@ const finishing = git.oneAtATime()
 
 /**
  * Merges a local pull request in the board's local repository (see `git.merge`), then marks it merged, which moves its
- * ticket to the done column.
+ * ticket to the done column. Given `headSha`, refuses with `head_moved` if its head branch has moved on from it.
  */
-export function mergeLocalPullRequest(boardId: string, number: number, actor: string) {
+export function mergeLocalPullRequest(boardId: string, number: number, actor: string, headSha?: string) {
   return finishing(`${boardId}#${number}`, async () => {
     const pullRequest = getLocalPullRequest(boardId, number)
     if (pullRequest.state !== 'open') {
@@ -91,6 +91,7 @@ export function mergeLocalPullRequest(boardId: string, number: number, actor: st
       .merge(repo, {
         base: pullRequest.base,
         head: pullRequest.head,
+        headSha,
         message: `Merge pull request #${number} from ${pullRequest.head}\n\n${pullRequest.title}`,
       })
       .catch((error: unknown) => {

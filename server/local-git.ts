@@ -449,14 +449,21 @@ const exclusive = oneAtATime()
  * Merges `head` into `base` with a merge commit, as `git merge --no-ff` does. In the worktree that has `base` checked
  * out, if there is one, that is what runs, so its files follow; otherwise (a bare repository, or `base` not checked
  * out) the same merge is made without a worktree. Refuses with `merge_conflicts`, changing nothing, when they
- * conflict, and with `merge_failed` when git refuses or can't run. When `head`'s commits are in `base` already there
- * is nothing to merge: `mergeSha` is null.
+ * conflict, and with `merge_failed` when git refuses or can't run. Given `headSha`, the commit that was reviewed, it
+ * refuses with `head_moved` when `head` points anywhere else, as GitHub does given a merge's `sha`. When `head`'s
+ * commits are in `base` already there is nothing to merge: `mergeSha` is null.
  */
-export function merge(repo: string, { base, head, message }: { base: string; head: string; message: string }) {
+export function merge(
+  repo: string,
+  { base, head, message, ...expected }: { base: string; head: string; message: string; headSha?: string },
+) {
   const merging = exclusive(repo, async () => {
     const [baseSha, headSha] = [await branchSha(repo, base), await branchSha(repo, head)]
     if (!baseSha) throw conflict('branch_missing', `The local repository has no branch "${base}"`)
     if (!headSha) throw conflict('branch_missing', `The local repository has no branch "${head}"`)
+    if (expected.headSha && headSha !== expected.headSha) {
+      throw conflict('head_moved', `"${head}" got new commits; look at them, then merge it again`)
+    }
     if (await isAncestor(repo, headSha, baseSha)) return { baseSha, headSha, mergeSha: null }
 
     const { treeSha, conflicts: files } = await mergeTree(repo, baseSha, headSha)

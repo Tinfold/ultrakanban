@@ -464,16 +464,6 @@ export function isAgentOf(assignee: string, actor: string) {
 }
 
 /**
- * Wakes the board's agent up (see `wakeAgent`) when `actor` gives feedback on a ticket the agent holds, so its loop
- * starts a run for it now rather than after its idle wait (up to minutes). Called for exactly what the loop counts as
- * feedback in a ticket's activity (`TRIAGE` in scripts/agent-loop/triage.sh): a comment, an approved plan, and a move
- * into the in-progress column, by anyone but the agent itself.
- */
-export function wakeForFeedback(ticket: Pick<Ticket, 'boardId' | 'assignee'>, actor: string) {
-  if (ticket.assignee && !isAgentOf(ticket.assignee, actor)) wakeAgent(ticket.boardId)
-}
-
-/**
  * Wakes the board's agent up (see `wakeAgent`) for a ticket that is now there for it to claim: unassigned, in the
  * column the agent loop claims from (`TODO_COLUMN`), or in the backlog on a board whose agent works it. An idle loop
  * then claims it within seconds rather than after its idle wait.
@@ -485,6 +475,16 @@ function wakeForClaimable(boardId: string, column: string, assignee: string | nu
     name === BACKLOG_COLUMN &&
     sql.get<{ on: number }>('SELECT agent_backlog AS "on" FROM boards WHERE id = ?', boardId)?.on === 1
   if (name === TODO_COLUMN || backlog) wakeAgent(boardId)
+}
+
+/**
+ * Wakes the board's agent up (see `wakeAgent`) when `actor` gives feedback on a ticket the agent holds, so its loop
+ * starts a run for it now rather than after its idle wait (up to minutes). Called for exactly what the loop counts as
+ * feedback in a ticket's activity (`TRIAGE` in scripts/agent-loop/triage.sh): a comment, an approved plan, and a move
+ * into the in-progress column, by anyone but the agent itself.
+ */
+export function wakeForFeedback(ticket: Pick<Ticket, 'boardId' | 'assignee'>, actor: string) {
+  if (ticket.assignee && !isAgentOf(ticket.assignee, actor)) wakeAgent(ticket.boardId)
 }
 
 /** Whether a ticket is tagged as a question (`QUESTION_TAG`), answered in a comment rather than a pull request. */

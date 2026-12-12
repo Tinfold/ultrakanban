@@ -420,6 +420,17 @@ describe('plan mode', () => {
     assert.equal(errorCode(await claimNext()), 'no_plan_available')
     assert.equal((await call<Plan>('POST', `/plans/${plan.id}/retry`, undefined, PERSON)).body.failures, 0)
     assert.equal(((await claimNext()).body as PlanDetail).id, plan.id)
+    // Discarded at the limit and reopened, it is handed out again too.
+    await call('DELETE', `/plans/${plan.id}/claim`, { error: 'fail 0' }, WORKER)
+    for (let i = 1; i < 3; i++) {
+      await call('POST', `/plans/${plan.id}/claim`, { agent: AGENT }, AGENT)
+      await call('DELETE', `/plans/${plan.id}/claim`, { error: `fail ${i}` }, WORKER)
+    }
+    assert.equal((await getPlan(plan)).failures, 3)
+    await call('POST', `/plans/${plan.id}/discard`, undefined, PERSON)
+    const reopened = await call<Plan>('POST', `/plans/${plan.id}/reopen`, undefined, PERSON)
+    assert.deepEqual([reopened.body.status, reopened.body.failures], ['drafting', 0])
+    assert.equal(((await claimNext()).body as PlanDetail).id, plan.id)
   })
 
   test('a run can be asked to stop, and a discarded plan stops its run', async () => {
@@ -553,6 +564,17 @@ describe('plan helpers', () => {
     })
     assert.equal(problems.length, 1)
     assert.match(problems[0], /wait for each other/)
+  })
+
+  test('epic titles differ by more than case, as the board needs them to', () => {
+    const epic = (key: string, title: string) => ({ key, title, description: '', color: null })
+    const problems = proposalProblems({
+      epics: [epic('E1', 'Auth'), epic('E2', 'auth')],
+      tags: [],
+      questions: [],
+      tickets: [],
+    })
+    assert.deepEqual(problems, ['Epic title "auth" is used twice'])
   })
 
   test('creation order puts parents first', () => {

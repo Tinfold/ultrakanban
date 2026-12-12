@@ -70,6 +70,19 @@ function warning(pullRequest: GitHubPullRequest) {
   }
 }
 
+/** Actor of the runs that merge boards' pull requests by themselves (the board's `autoMerge` setting). */
+export const AUTO_MERGE_ACTOR = 'auto-merge'
+
+/** Whether every step of the ticket's checklist is checked (true when it has none). */
+const checklistDone = (ticket: Ticket) => parseChecklist(ticket.description).every((item) => item.checked)
+
+/** `1 checklist item`, `2 checklist items`. */
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
+
+/** Names for people: the first few, and how many more. */
+const someNames = (names: string[]) =>
+  names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')
+
 /** How local pull requests merge: with a merge commit (see `git.merge`). */
 const LOCAL_MERGE_METHODS: MergeMethod[] = ['merge']
 
@@ -111,19 +124,6 @@ async function readLocalPullRequest(boardId: string, number: number): Promise<Gi
     headSha,
   }
 }
-
-/** Actor of the runs that merge boards' pull requests by themselves (the board's `autoMerge` setting). */
-export const AUTO_MERGE_ACTOR = 'auto-merge'
-
-/** Whether every step of the ticket's checklist is checked (true when it has none). */
-const checklistDone = (ticket: Ticket) => parseChecklist(ticket.description).every((item) => item.checked)
-
-/** `1 checklist item`, `2 checklist items`. */
-const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-
-/** Names for people: the first few, and how many more. */
-const someNames = (names: string[]) =>
-  names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')
 
 /**
  * Why auto-merge can't merge a ticket's pull request, going by what the board knows without asking GitHub (see
@@ -215,6 +215,8 @@ export function createMergeQueue(
   /** The latest run per board. */
   const runs = new Map<string, MergeRun>()
   const starting = new Set<string>()
+  /** The error a step's merge was refused with, for `mergeTicket` to answer with. */
+  const stepErrors = new WeakMap<MergeRunStep, HttpError>()
 
   /** Reads a pull request once: a local one from the board's repository, any other from GitHub. */
   function read({ url, repo, number }: { url: string; repo: string; number: number }) {
@@ -388,7 +390,8 @@ export function createMergeQueue(
       return { status: 'skipped' as const, message: conflicts ? `${reason}; its agent can resolve them` : reason }
     }
     // A local one merges with a merge commit whatever the method, and moves its ticket to the done column itself.
-    if (local) await mergeLocalPullRequest(local.boardId, local.number, run.actor)
+    // Both merge the commit that was checked, and refuse if the branch has moved on since.
+    if (local) await mergeLocalPullRequest(local.boardId, local.number, run.actor, pullRequest.headSha)
     else await github.mergePullRequest(repo, number, { method: run.method, sha: pullRequest.headSha })
     return { status: 'merged' as const, message: null, pullRequest }
   }
@@ -414,7 +417,10 @@ export function createMergeQueue(
             if (!localOf(step.url)) await pullRequests.syncTicket(step.ticketId).catch(() => null)
           }
         } catch (error) {
-          Object.assign(step, { status: 'failed', message: errorMessage(error) })
+          const skipped =
+            error instanceof HttpError && (error.code === 'merge_conflicts' || error.code === 'head_moved')
+          Object.assign(step, { status: skipped ? 'skipped' : 'failed', message: errorMessage(error) })
+          if (error instanceof HttpError) stepErrors.set(step, error)
         }
       }
     } finally {
@@ -669,11 +675,11 @@ export function createMergeQueue(
         const run = newRun(boardId, chosen, actor, [item])
         await execute(run)
         const [step] = run.steps
+        // What git refused a local one's merge with (`merge_failed`, `head_moved`...), as merging it directly answers.
+        const error = stepErrors.get(step)
+        if (error && localOf(item.url)) throw error
         if (step.status === 'skipped') throw conflict('cannot_merge', step.message ?? "Couldn't merge it")
-        if (step.status !== 'merged') {
-          const code = localOf(item.url) ? 'merge_failed' : 'github_error'
-          throw new HttpError(502, code, step.message ?? "Couldn't merge it")
-        }
+        if (step.status !== 'merged') throw new HttpError(502, 'github_error', step.message ?? "Couldn't merge it")
         return getTicket(ticketId)
       })
     },

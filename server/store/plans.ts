@@ -391,13 +391,21 @@ export function discardPlan(id: string): Plan {
   return getPlan(id)
 }
 
-/** Takes a discarded plan up again: back to review, or to its agent if it has no revision yet. */
+/**
+ * Takes a discarded plan up again: back to review, or to its agent if it has no revision yet. Its failed runs are
+ * forgotten, so its agent tries again now. Feedback no revision answers yet waits in review to be sent again.
+ */
 export function reopenPlan(id: string): Plan {
   const row = getRow(id)
   if (row.status !== 'discarded') throw conflict('plan_not_discarded', `Plan ${ref(row)} isn't discarded`)
   touchBoard(row.board_id)
   const status: PlanStatus = row.revision ? 'review' : 'drafting'
-  sql.run('UPDATE plans SET status = ?, updated_at = ? WHERE id = ?', status, now(), id)
+  sql.run(
+    'UPDATE plans SET status = ?, failures = 0, failed_at = NULL, last_error = NULL, updated_at = ? WHERE id = ?',
+    status,
+    now(),
+    id,
+  )
   if (status === 'drafting') wakeAgent(row.board_id)
   return getPlan(id)
 }

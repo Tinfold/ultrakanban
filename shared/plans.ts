@@ -53,16 +53,21 @@ function findCycle(edges: Map<string, Set<string>>): string[] | null {
 }
 
 /**
- * What is wrong with a proposal, for its agent to fix before it is accepted: keys used twice, references to epics,
- * parents and blockers that don't exist, and tickets that would wait for each other forever. Empty when it is fine.
- * Given the board's epics and tickets, references to those are checked too.
+ * What is wrong with a proposal, for its agent to fix before it is accepted: keys and epic titles used twice,
+ * references to epics, parents and blockers that don't exist, and tickets that would wait for each other forever. Empty
+ * when it is fine. Given the board's epics and tickets, references to those are checked too.
  */
 export function proposalProblems(proposal: PlanProposal, board?: BoardRefs): string[] {
   const problems: string[] = []
   const epicKeys = new Set<string>()
+  const titles = new Set<string>()
   for (const epic of proposal.epics) {
     if (epicKeys.has(epic.key)) problems.push(`Epic key ${epic.key} is used twice`)
     epicKeys.add(epic.key)
+    // The board's epic titles are unique, whatever their case.
+    const title = epic.title.toLowerCase()
+    if (titles.has(title)) problems.push(`Epic title "${epic.title}" is used twice`)
+    titles.add(title)
   }
   const ticketKeys = new Set<string>()
   for (const ticket of proposal.tickets) {
