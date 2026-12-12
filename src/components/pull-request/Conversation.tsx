@@ -65,10 +65,6 @@ function InlineCommentPlace({ comment, filesUrl }: { comment: LocalPullRequestCo
   )
 }
 
-/**
- * Merge and Close for an open pull request, or the files that conflict with its base when it has conflicts; who merged
- * or closed it otherwise.
- */
 /** The round icon a merge box starts with. */
 function Circle({ icon: Icon, className }: { icon: LucideIcon; className: string }) {
   return (
@@ -78,6 +74,10 @@ function Circle({ icon: Icon, className }: { icon: LucideIcon; className: string
   )
 }
 
+/**
+ * Merge and Close for an open pull request, or the files that conflict with its base when it has conflicts; who merged
+ * or closed it otherwise.
+ */
 function MergeBox({ pullRequest, filesUrl }: { pullRequest: LocalPullRequestDetail; filesUrl: string }) {
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState<'merge' | 'close' | null>(null)

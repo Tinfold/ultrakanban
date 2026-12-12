@@ -43,4 +43,4 @@ function AvatarFallback({
 export {
   Avatar,
   AvatarFallback,
-  }
+}
