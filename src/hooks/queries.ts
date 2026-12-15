@@ -16,6 +16,7 @@ export const queryKeys = {
   attachments: (ticketId: string) => ['attachments', ticketId] as const,
   allAttachments: ['attachments'] as const,
   github: ['github'] as const,
+  localRepository: (path: string) => ['local-repository', path] as const,
   idleTickets: (columnId: string) => ['idle-tickets', columnId] as const,
   diskUsage: (boardId: string) => ['disk-usage', boardId] as const,
   mergePlan: (boardId: string) => ['merge-plan', boardId] as const,
@@ -28,6 +29,10 @@ export const queryKeys = {
   claudeUsage: ['claude-usage'] as const,
   setup: ['setup'] as const,
   agentServices: ['agent-services'] as const,
+  plans: (boardId: string) => ['plans', boardId] as const,
+  /** Not under `plans`: a plan's id is enough to find it. Live updates refetch all of them. */
+  plan: (planId: string) => ['plan', planId] as const,
+  allPlans: ['plan'] as const,
   localPullRequests: (boardId: string) => ['local-pull-request', boardId] as const,
   localPullRequest: (boardId: string, number: number) => ['local-pull-request', boardId, number] as const,
   localPullRequestCommits: (boardId: string, number: number) =>
@@ -47,6 +52,14 @@ export const useBoard = (boardId: string) =>
     select: withoutPendingDeletes,
     retry: false,
   })
+
+/** The board's plans, newest first. */
+export const usePlans = (boardId: string) =>
+  useQuery({ queryKey: queryKeys.plans(boardId), queryFn: () => api.listPlans(boardId) })
+
+/** A plan with its revisions and comments. */
+export const usePlan = (planId: string) =>
+  useQuery({ queryKey: queryKeys.plan(planId), queryFn: () => api.getPlan(planId) })
 
 export const useTicketActivity = (ticketId: string) =>
   useQuery({ queryKey: queryKeys.activity(ticketId), queryFn: () => api.listActivity(ticketId) })
@@ -91,6 +104,17 @@ export const useLocalPullRequestDiff = (boardId: string, number: number) => {
 
 export const useGitHubStatus = () =>
   useQuery({ queryKey: queryKeys.github, queryFn: api.githubStatus, staleTime: 5 * 60_000 })
+
+/** What is at a local repository path (see `LocalRepositoryCheck`); checked again whenever it is shown. */
+export const useLocalRepositoryCheck = (path: string, enabled: boolean) =>
+  useQuery({
+    queryKey: queryKeys.localRepository(path),
+    queryFn: () => api.checkLocalRepository(path),
+    enabled,
+    staleTime: 0,
+    // While a new path is checked, the last one's answer stays rather than the line going blank at each keystroke.
+    placeholderData: keepPreviousData,
+  })
 
 export const useTicketAttachments = (ticketId: string) =>
   useQuery({ queryKey: queryKeys.attachments(ticketId), queryFn: () => api.listAttachments(ticketId) })

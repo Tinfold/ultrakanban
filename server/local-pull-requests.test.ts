@@ -15,7 +15,9 @@ import type {
   LocalPullRequestDiff,
   Ticket,
 } from '../shared/domain.ts'
+import type { HttpError } from './errors.ts'
 import { subscribeWake } from './events.ts'
+import { merge } from './local-git.ts'
 import { checkLocalConflicts } from './routes/local-pull-requests.ts'
 import { addTicket, boardId, call, ticketsIn, useBoard } from './test-app.ts'
 
@@ -464,7 +466,8 @@ describe('local pull requests', () => {
     const baseSha = git(bare, 'rev-parse', 'main')
     await open({ head: 'feature' })
 
-    // Merged from the ticket, as the board's merge button does.
+    // Merged from the ticket in review, as a card's merge button does.
+    await call('POST', `/tickets/${ticket.id}/move`, { column: 'Review' })
     const { status, body } = await call<Ticket>('POST', `/tickets/${ticket.id}/merge`, {})
     assert.equal(status, 200)
     assert.equal(body.pullRequest?.state, 'merged')
@@ -498,6 +501,13 @@ describe('local pull requests', () => {
     const { status, body } = await call<ApiErrorBody>('POST', pr('/1/merge'))
     assert.deepEqual([status, body.error.code], [409, 'merge_failed'])
     assert.match(body.error.message, /gone, where "release" is checked out, isn't there.*git worktree prune/)
+    // From its ticket: only in the review column, and refused there with the same error.
+    const early = await call<ApiErrorBody>('POST', `/tickets/${ticket.id}/merge`, {})
+    assert.match(early.body.error.message, /review column/)
+    assert.equal(early.status, 400)
+    await call('POST', `/tickets/${ticket.id}/move`, { column: 'Review' })
+    const fromTicket = await call<ApiErrorBody>('POST', `/tickets/${ticket.id}/merge`, {})
+    assert.deepEqual([fromTicket.status, fromTicket.body.error.code], [409, 'merge_failed'])
     // Git that can't run there at all, as when it is a file now, fails the same way.
     writeFileSync(gone, '')
     const file = await call<ApiErrorBody>('POST', pr('/1/merge'))
@@ -510,6 +520,25 @@ describe('local pull requests', () => {
     git(repo, 'worktree', 'prune')
     assert.equal((await call('POST', pr('/1/merge'))).status, 200)
     assert.equal(git(repo, 'rev-parse', 'release^1'), before)
+  })
+
+  test('merging the commit that was checked is refused once its branch has moved on', async () => {
+    const checked = pushBranch('feature', { 'a.txt': 'a\n' })
+    commit(work, 'Later', { 'a.txt': 'b\n' })
+    git(work, 'push', '-q', 'origin', 'feature')
+    const before = git(repo, 'rev-parse', 'main')
+    await assert.rejects(
+      merge(repo, { base: 'main', head: 'feature', message: 'Merge', headSha: checked }),
+      (error: HttpError) => error.code === 'head_moved',
+    )
+    assert.equal(git(repo, 'rev-parse', 'main'), before)
+    const moved = await merge(repo, {
+      base: 'main',
+      head: 'feature',
+      message: 'Merge',
+      headSha: git(repo, 'rev-parse', 'feature'),
+    })
+    assert.equal(moved.headSha, git(repo, 'rev-parse', 'feature'))
   })
 
   test('closing keeps it unmerged, and the ticket where it is', async () => {
