@@ -3,7 +3,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react'
 import { sideTabIds } from '@/lib/side-tabs'
 import { cn } from '@/lib/utils'
 
-export interface SideTab<T extends string> {
+interface SideTab<T extends string> {
   id: T
   label: string
   icon: LucideIcon

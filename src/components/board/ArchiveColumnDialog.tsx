@@ -1,3 +1,4 @@
+import { plural } from '@/lib/format'
 import type { Column } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { useBoardContext } from './board-context'
@@ -13,7 +14,7 @@ interface ArchiveColumnDialogProps {
 /** Archives every ticket of a column: the board leaves them out until they move to another column. */
 export function ArchiveColumnDialog({ column, count, open, onOpenChange }: ArchiveColumnDialogProps) {
   const { actions } = useBoardContext()
-  const tickets = `${count} ticket${count === 1 ? '' : 's'}`
+  const tickets = plural(count, 'ticket')
 
   return (
     <ConfirmDialog

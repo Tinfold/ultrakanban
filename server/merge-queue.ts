@@ -26,8 +26,6 @@ import { getTicket, listTickets, pullRequestChecks } from './store/tickets.ts'
 export interface MergeQueueOptions {
   /** Wait between checks while GitHub works out whether a pull request can be merged, and after each merge. */
   pollMs?: number
-  /** Checks before going ahead without GitHub's answer. */
-  maxPolls?: number
   /** Tells boards without auto-merge when a pull request is ready to merge. */
   notifier?: Notifier
 }
@@ -70,8 +68,11 @@ function warning(pullRequest: GitHubPullRequest) {
   }
 }
 
+/** Checks before going ahead without GitHub's answer on whether a pull request can be merged. */
+const MAX_POLLS = 15
+
 /** Actor of the runs that merge boards' pull requests by themselves (the board's `autoMerge` setting). */
-export const AUTO_MERGE_ACTOR = 'auto-merge'
+const AUTO_MERGE_ACTOR = 'auto-merge'
 
 /** Whether every step of the ticket's checklist is checked (true when it has none). */
 const checklistDone = (ticket: Ticket) => parseChecklist(ticket.description).every((item) => item.checked)
@@ -207,10 +208,7 @@ function mergeOrder(entries: PlanEntry[]) {
  * order. After each merge GitHub checks the rest again; any that conflict by then are skipped, so their agents
  * can resolve the conflicts, and the others still merge.
  */
-export function createMergeQueue(
-  pullRequests: PullRequestSync,
-  { pollMs = 2000, maxPolls = 15, notifier }: MergeQueueOptions = {},
-) {
+export function createMergeQueue(pullRequests: PullRequestSync, { pollMs = 2000, notifier }: MergeQueueOptions = {}) {
   const { github } = pullRequests
   /** The latest run per board. */
   const runs = new Map<string, MergeRun>()
@@ -228,7 +226,7 @@ export function createMergeQueue(
   async function fetchSettled({ url, repo, number }: { url: string; repo: string; number: number }) {
     if (localOf(url)) return read({ url, repo, number })
     let pullRequest = await github.getPullRequest(repo, number)
-    for (let poll = 1; poll < maxPolls && pullRequest.state === 'open' && pullRequest.mergeable === null; poll++) {
+    for (let poll = 1; poll < MAX_POLLS && pullRequest.state === 'open' && pullRequest.mergeable === null; poll++) {
       await sleep(pollMs)
       pullRequest = await github.getPullRequest(repo, number)
     }

@@ -227,7 +227,7 @@ watch_run() {
   local id=$1 pid=$2 file=$3 output=$4 idle= reason step due checked=$SECONDS interval=$TICKET_CHECK_SECONDS
   local run_tokens= run_steps= steps sent_steps= heartbeat_failed=
   trap - INT TERM
-  if [[ -n $lock_fd ]]; then exec {lock_fd}>&-; fi
+  unlock_ticket
   ((RUN_STEP_SECONDS > 0 && RUN_STEP_SECONDS < interval)) && interval=$RUN_STEP_SECONDS
   heartbeat "$id"
   while sleep "$interval" && kill -0 "$pid" 2>/dev/null; do
@@ -270,7 +270,7 @@ watch_run() {
 inhibit_sleep() {
   [[ $INHIBIT_SLEEP == 1 ]] && command -v systemd-inhibit >/dev/null || return 0
   (
-    if [[ -n $lock_fd ]]; then exec {lock_fd}>&-; fi
+    unlock_ticket
     exec systemd-inhibit --what=sleep:idle --mode=block --who="ultrakanban agent $AGENT" \
       --why="working on ticket $1" tail --pid="$2" -f /dev/null
   ) </dev/null >/dev/null 2>&1 &
@@ -292,6 +292,12 @@ make_scratch() {
 }
 
 remove_scratch() { rm -rf "$(scratch_dir "$1")"; }
+
+# Forgets a ticket or plan: its saved state and its scratch folder.
+forget() {
+  rm -f "$(state_file "$1")"
+  remove_scratch "$1"
+}
 
 # Each run goes in a systemd scope of its own, ultrakanban-run-<run>.scope in app-ultrakanban.slice, so that when it
 # ends everything it started can be stopped, whatever environment that was started with (env -i, or a script's
@@ -550,7 +556,7 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
   started=$(date +%s%3N)
   (
     # Without the ticket lock's descriptor: anything claude leaves running mustn't keep the ticket locked.
-    if [[ -n $lock_fd ]]; then exec {lock_fd}>&-; fi
+    unlock_ticket
     # The marker stop_leftovers looks for, inherited by everything the run starts.
     export ULTRAKANBAN_RUN=$run
     if [[ -n $scratch ]]; then export TMPDIR=$scratch; fi
@@ -790,8 +796,8 @@ to the key's API credits."
   if [[ -n $api_key_budget && $code != 124 ]] &&
     limit=$(grep -iE -m1 "$API_CREDIT_PATTERN" <<<"$claude_result"$'\n'"$claude_errors"); then
     # The API key is out of credits: wait for the plan's limit to reset, as without the key.
-    until=$(cat "$API_KEY_FILE" 2>/dev/null)
-    [[ $until =~ ^[0-9]+$ ]] && ((until > $(date +%s))) || until=$(limit_reset "")
+    until=$(read_until "$API_KEY_FILE")
+    ((until > $(date +%s))) || until=$(limit_reset "")
     rm -f "$API_KEY_FILE"
     printf '%s\n' "$until" >"$PAUSE_FILE"
     paused_until=$until

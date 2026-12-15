@@ -1,10 +1,11 @@
+import { plural } from '@/lib/format'
+import { RelativeTime } from '@/components/common/RelativeTime'
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import type { DiffFile, DiffLine, DiffSide, LocalPullRequestComment, LocalPullRequestDetail } from '@shared/domain'
 import { Markdown } from '@/components/common/Markdown'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { useLocalPullRequestDiff } from '@/hooks/queries'
-import { formatDateTime, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { CommentForm } from './CommentForm'
 
@@ -14,6 +15,8 @@ function placeOf(line: DiffLine): { side: DiffSide; line: number } {
 }
 
 const placeKey = (path: string, side: DiffSide, line: number) => `${side}:${line}:${path}`
+
+const GUTTER = 'w-12 min-w-12 border-r px-2 text-right text-muted-foreground select-none'
 
 const LINE_STYLES = {
   add: { row: 'bg-emerald-500/15', gutter: 'bg-emerald-500/25', sign: '+' },
@@ -39,13 +42,7 @@ function InlineComment({ comment }: { comment: LocalPullRequestComment }) {
       <div className="min-w-0 flex-1">
         <p className="text-xs">
           <span className="font-medium">{comment.author}</span>{' '}
-          <time
-            dateTime={comment.createdAt}
-            title={formatDateTime(comment.createdAt)}
-            className="text-muted-foreground"
-          >
-            {formatRelative(comment.createdAt)}
-          </time>
+          <RelativeTime iso={comment.createdAt} className="text-muted-foreground" />
         </p>
         <Markdown className="text-sm">{comment.body}</Markdown>
       </div>
@@ -128,26 +125,14 @@ function FileDiff({ file, pullRequest, comments, conflicted }: FileDiffProps) {
                             // Not when the click ends selecting text to copy.
                             onClick={() => !window.getSelection()?.toString() && setCommenting(key)}
                           >
-                            <td
-                              className={cn(
-                                'relative w-12 min-w-12 border-r px-2 text-right text-muted-foreground select-none',
-                                style.gutter,
-                              )}
-                            >
+                            <td className={cn('relative', GUTTER, style.gutter)}>
                               <PlusIcon
                                 aria-hidden
                                 className="absolute top-0.5 -right-2 z-1 hidden size-4 rounded bg-blue-600 p-0.5 text-white group-hover/line:block"
                               />
                               {line.oldLine ?? ''}
                             </td>
-                            <td
-                              className={cn(
-                                'w-12 min-w-12 border-r px-2 text-right text-muted-foreground select-none',
-                                style.gutter,
-                              )}
-                            >
-                              {line.newLine ?? ''}
-                            </td>
+                            <td className={cn(GUTTER, style.gutter)}>{line.newLine ?? ''}</td>
                             <td className="px-3 whitespace-pre">
                               <span className="select-none">{style.sign}</span>
                               {line.text}
@@ -212,7 +197,7 @@ export function FilesChanged({ pullRequest }: { pullRequest: LocalPullRequestDet
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">
-        {data.files.length} {data.files.length === 1 ? 'file' : 'files'} changed,{' '}
+        {plural(data.files.length, 'file')} changed,{' '}
         <span className="text-emerald-600 dark:text-emerald-400">+{additions}</span>{' '}
         <span className="text-red-600 dark:text-red-400">−{deletions}</span>
       </p>

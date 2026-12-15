@@ -19,15 +19,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { queryKeys, useMergePlan, useMergeRun } from '@/hooks/queries'
 import { useStoredState } from '@/hooks/use-stored-state'
 import { api, errorMessage } from '@/lib/api'
-import { ticketRef } from '@/lib/format'
-import { MERGE_METHOD_LABELS } from '@/lib/pull-request'
+import { plural, ticketRef } from '@/lib/format'
 import { storageKeys } from '@/lib/storage'
 import { cn } from '@/lib/utils'
 import { useBoardContext } from './board-context'
+import { MergeMethodSelect } from './MergeMethodSelect'
 
 const STATUS_ICONS: Record<MergeStepStatus, { icon: LucideIcon; className: string; label: string }> = {
   pending: { icon: CircleIcon, className: 'text-muted-foreground', label: 'Waiting' },
@@ -99,11 +98,11 @@ function StepRow({
 
 function StepList({ items }: { items: (MergePlanItem | MergeRunStep)[] }) {
   const numbers = new Map(items.map((item) => [item.ticketId, item.ticketNumber]))
-  let position = 0
+  const merging = items.filter((item) => !item.skip).map((item) => item.ticketId)
   return (
     <ol className="divide-y">
       {items.map((item) => (
-        <StepRow key={item.ticketId} item={item} position={item.skip ? 0 : ++position} numbers={numbers} />
+        <StepRow key={item.ticketId} item={item} position={merging.indexOf(item.ticketId) + 1} numbers={numbers} />
       ))}
     </ol>
   )
@@ -207,25 +206,14 @@ function MergeAll({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             {methods.length > 0 && (
-              <Select value={method} onValueChange={(value) => setMethod(value as MergeMethod)}>
-                <SelectTrigger aria-label="Merge method" className="sm:mr-auto">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {methods.map((option) => (
-                    <SelectItem key={option} value={option}>
-                      {MERGE_METHOD_LABELS[option]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <MergeMethodSelect value={method} onChange={setMethod} methods={methods} className="sm:mr-auto" />
             )}
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
             <Button disabled={!mergeable || !method || starting} onClick={start}>
               {starting ? <Loader2Icon className="animate-spin" /> : <GitMergeIcon />}
-              Merge {mergeable === 1 ? '1 pull request' : `${mergeable} pull requests`}
+              Merge {plural(mergeable, 'pull request')}
             </Button>
           </>
         )}

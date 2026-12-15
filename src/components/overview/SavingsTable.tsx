@@ -1,3 +1,4 @@
+import { DataTable, TD_NUM, TH_LEFT, TH_RIGHT } from '@/components/overview/DataTable'
 import { formatCost } from '@/lib/format'
 import { saved, savedShare, type Savings, type SavingsSource, type SavingsTotals } from '@/lib/overview'
 
@@ -19,20 +20,19 @@ function Row({
   totals: SavingsTotals
   total?: boolean
 }) {
-  const cell = 'px-3 py-2 text-right tabular-nums'
   return (
     <tr className={total ? 'bg-muted/30 font-medium' : 'border-b hover:bg-muted/50'}>
-      <th scope="row" className="px-3 py-2 text-left font-medium">
+      <th scope="row" className={TH_LEFT}>
         {label}
         {detail && <span className="block text-xs font-normal text-muted-foreground">{detail}</span>}
       </th>
-      <td className={cell}>{totals.runs}</td>
-      <td className={cell} title={totals.jevUsd > 0 ? `${formatCost(totals.jevUsd)} of it on Jev` : undefined}>
+      <td className={TD_NUM}>{totals.runs}</td>
+      <td className={TD_NUM} title={totals.jevUsd > 0 ? `${formatCost(totals.jevUsd)} of it on Jev` : undefined}>
         {formatCost(totals.actualUsd)}
       </td>
-      <td className={cell}>{formatCost(totals.opusUsd)}</td>
-      <td className={cell}>{formatCost(saved(totals))}</td>
-      <td className={cell}>{savedShare(totals)}</td>
+      <td className={TD_NUM}>{formatCost(totals.opusUsd)}</td>
+      <td className={TD_NUM}>{formatCost(saved(totals))}</td>
+      <td className={TD_NUM}>{savedShare(totals)}</td>
     </tr>
   )
 }
@@ -40,27 +40,24 @@ function Row({
 /** What runs cost against the same tokens on Opus, by who picked their model and effort. */
 export function SavingsTable({ savings }: { savings: Savings }) {
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full text-[13px]">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b">
-            <th scope="col" className="px-3 py-2 text-left font-medium">
-              Routed by
+    <DataTable
+      head={
+        <>
+          <th scope="col" className={TH_LEFT}>
+            Routed by
+          </th>
+          {['Runs', 'Spent', 'On Opus', 'Saved', 'Share'].map((label) => (
+            <th key={label} scope="col" className={TH_RIGHT}>
+              {label}
             </th>
-            {['Runs', 'Spent', 'On Opus', 'Saved', 'Share'].map((label) => (
-              <th key={label} scope="col" className="px-3 py-2 text-right font-medium whitespace-nowrap">
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {SOURCES.map(({ source, label, detail }) => (
-            <Row key={source} label={label} detail={detail} totals={savings.bySource[source]} />
           ))}
-          <Row label="All" totals={savings.total} total />
-        </tbody>
-      </table>
-    </div>
+        </>
+      }
+    >
+      {SOURCES.map(({ source, label, detail }) => (
+        <Row key={source} label={label} detail={detail} totals={savings.bySource[source]} />
+      ))}
+      <Row label="All" totals={savings.total} total />
+    </DataTable>
   )
 }

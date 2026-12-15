@@ -27,17 +27,16 @@ import {
   type WorkState,
   workerModel,
 } from '../../shared/domain.ts'
-import { sql } from '../db.ts'
+import { DAY_MS, sql } from '../db.ts'
 import { type ActivityRow, toActivity } from './activity.ts'
 import { listBoards } from './boards.ts'
 import { agentDiskUsage, attachmentBytes } from './disk-usage.ts'
-import { compareAllRouting } from './routing.ts'
+import { compareRouting } from './routing.ts'
 import { settingReport } from './suggestions.ts'
 import { type TagRow, toTag } from './tags.ts'
 import { WAITING_SINCE } from './tickets.ts'
 import { queryUsage } from './usage.ts'
 
-const DAY_MS = 24 * 60 * 60 * 1000
 const RECENT_LIMIT = 30
 
 type FeedRow = ActivityRow & { number: number; title: string; board_id: string; board_name: string }
@@ -68,18 +67,13 @@ function shortenBody(entry: OverviewActivity): OverviewActivity {
  */
 export function getOverviewActivity(days: OverviewRange, boardId: string | null, at = new Date()): OverviewActivity[] {
   const since = new Date(at.getTime() - days * DAY_MS).toISOString()
-  const rows = boardId
-    ? sql.all<FeedRow>(
-        `${FEED_QUERY} WHERE a.created_at >= ? AND t.board_id = ? ORDER BY a.id DESC LIMIT ?`,
-        since,
-        boardId,
-        OVERVIEW_ACTIVITY_LIMIT,
-      )
-    : sql.all<FeedRow>(
-        `${FEED_QUERY} WHERE a.created_at >= ? ORDER BY a.id DESC LIMIT ?`,
-        since,
-        OVERVIEW_ACTIVITY_LIMIT,
-      )
+  const rows = sql.all<FeedRow>(
+    `${FEED_QUERY} WHERE a.created_at >= ? AND (? IS NULL OR t.board_id = ?) ORDER BY a.id DESC LIMIT ?`,
+    since,
+    boardId,
+    boardId,
+    OVERVIEW_ACTIVITY_LIMIT,
+  )
   return rows.map((row) => shortenBody(toOverviewActivity(row)))
 }
 
@@ -106,7 +100,6 @@ interface ColumnRow {
 /** A board's review and done columns. Activity records column names, so they're matched by (lowercased) name too. */
 interface Workflow {
   reviewId: string | null
-  doneId: string | null
   reviewName: string | null
   doneName: string | null
 }
@@ -148,7 +141,6 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
     const reviewId = board.reviewColumnId
     workflows.set(board.id, {
       reviewId,
-      doneId,
       reviewName: reviewId ? key(columnNames.get(reviewId)!) : null,
       doneName: doneId ? key(columnNames.get(doneId)!) : null,
     })
@@ -507,7 +499,7 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
     completions: completions.sort((a, b) => a.at.localeCompare(b.at)),
     usage,
     tickets: ticketUsage,
-    routing: compareAllRouting(),
+    routing: compareRouting(boards.map((board) => board.id)),
     settings: settingReport(boards.map((board) => board.id)),
     recent,
   }

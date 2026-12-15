@@ -79,7 +79,7 @@ describe('The agent supervisor running a login', () => {
       'login_pid=',
       // Its polls don't need the seconds they wait in earnest.
       'sleep() { command sleep 0.05; }',
-      ...['start_login', 'login_died', 'login_report', 'run_login', 'after_github_login'].map(functionOf),
+      ...['send', 'start_login', 'login_died', 'login_report', 'run_login', 'after_github_login'].map(functionOf),
       extra,
       'start_login',
       'wait "$login_pid"',

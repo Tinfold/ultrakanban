@@ -17,7 +17,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server ./server
 COPY shared ./shared
-COPY docs ./docs
+COPY docs/API.md ./docs/API.md
 COPY --from=build /app/dist ./dist
 RUN mkdir -p data && chown -R node:node /app
 # The commit it is built from (the updater passes it), so the app can tell when it runs an older build than the checkout

@@ -59,7 +59,6 @@ describe('jev client', () => {
       score: 'high',
       probabilities: { low: 0.2, high: 0.8 },
       confidence: 0.9,
-      legend: null,
     })
     assert.deepEqual(answers[2], { id: 'spec', type: 'noul', probability: 0.3 })
   })

@@ -1,15 +1,13 @@
 import { GitMergeIcon, Loader2Icon } from 'lucide-react'
-import { type SyntheticEvent, useState } from 'react'
+import { useState } from 'react'
 import { MERGE_METHODS, type MergeMethod, type Ticket } from '@shared/domain'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useStoredState } from '@/hooks/use-stored-state'
-import { MERGE_METHOD_LABELS } from '@/lib/pull-request'
 import { storageKeys } from '@/lib/storage'
 import { useBoardContext } from './board-context'
-
-const stop = (event: SyntheticEvent) => event.stopPropagation()
+import { stopCardEvents } from './card-events'
+import { MergeMethodSelect } from './MergeMethodSelect'
 
 /** Merges a reviewed ticket's pull request right from its card, after a quick confirmation. */
 export function QuickMergeButton({ ticket }: { ticket: Ticket }) {
@@ -32,7 +30,7 @@ export function QuickMergeButton({ ticket }: { ticket: Ticket }) {
   return (
     // The popover's events bubble through React to the card even though it is portaled: keep them from opening
     // the ticket or starting a drag.
-    <div className="-my-1 ml-auto" onClick={stop} onPointerDown={stop} onKeyDown={stop}>
+    <div className="-my-1 ml-auto" {...stopCardEvents}>
       <Popover open={open} onOpenChange={(next) => !merging && setOpen(next)}>
         <PopoverTrigger asChild>
           <Button
@@ -51,18 +49,7 @@ export function QuickMergeButton({ ticket }: { ticket: Ticket }) {
             <p className="font-medium">Merge {name}?</p>
             {pullRequest.title && <p className="truncate text-xs text-muted-foreground">{pullRequest.title}</p>}
           </div>
-          <Select value={method} onValueChange={(value) => setMethod(value as MergeMethod)}>
-            <SelectTrigger aria-label="Merge method" size="sm" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MERGE_METHODS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {MERGE_METHOD_LABELS[option]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <MergeMethodSelect value={method} onChange={setMethod} methods={MERGE_METHODS} size="sm" className="w-full" />
           <div className="flex justify-end gap-1.5">
             <Button size="sm" variant="ghost" disabled={merging} onClick={() => setOpen(false)}>
               Cancel

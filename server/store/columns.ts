@@ -1,4 +1,4 @@
-import type { Color, Column } from '../../shared/domain.ts'
+import { CANCELLED_COLUMN, type Color, type Column } from '../../shared/domain.ts'
 import type { CreateColumnInput, UpdateColumnInput } from '../../shared/schemas.ts'
 import { newId, reorder, sql, touchBoard, updateRow } from '../db.ts'
 import { notFound } from '../errors.ts'
@@ -20,6 +20,18 @@ const toColumn = (row: ColumnRow): Column => ({
   wipLimit: row.wip_limit,
   position: row.position,
 })
+
+/** SQL for the ids of a board's cancelled columns, the board's id being the expression `board`. */
+export const cancelledColumnsSql = (board: string) =>
+  `(SELECT id FROM columns WHERE board_id = ${board} AND lower(name) = '${CANCELLED_COLUMN}')`
+
+/** SQL for the id of a board's done column (its last column if it has none), the board's id being `board`. */
+export const doneColumnSql = (board: string) => `coalesce(
+    (SELECT done_column_id FROM boards WHERE id = ${board}),
+    (SELECT id FROM columns WHERE board_id = ${board} ORDER BY position DESC LIMIT 1))`
+
+/** The board's done column: the one its settings name, or else its last. */
+export const doneColumn = (boardId: string) => workflowColumns(boardId).done ?? listColumns(boardId).at(-1)
 
 export function listColumns(boardId: string): Column[] {
   return sql.all<ColumnRow>('SELECT * FROM columns WHERE board_id = ? ORDER BY position', boardId).map(toColumn)

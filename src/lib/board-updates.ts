@@ -79,15 +79,24 @@ export const patchBoard = (detail: BoardDetail, patch: BoardPatch): BoardDetail 
   board: { ...detail.board, ...defined(patch) },
 })
 
-export const addTicket = (detail: BoardDetail, ticket: Ticket): BoardDetail => ({
+type ListKey = 'tickets' | 'columns' | 'tags' | 'epics'
+
+/** The board with `item` at the end of one of its lists, in place of the one of its id if there is one. */
+const appendTo = <K extends ListKey>(detail: BoardDetail, key: K, item: BoardDetail[K][number]): BoardDetail => ({
   ...detail,
-  tickets: [...detail.tickets.filter((existing) => existing.id !== ticket.id), ticket],
+  [key]: [...(detail[key] as { id: string }[]).filter((existing) => existing.id !== item.id), item],
 })
 
-export const patchTicket = (detail: BoardDetail, ticketId: string, patch: TicketPatch): BoardDetail => ({
+/** The board with the defined fields of `patch` set on the item of this id in one of its lists. */
+const patchIn = (detail: BoardDetail, key: ListKey, id: string, patch: object): BoardDetail => ({
   ...detail,
-  tickets: detail.tickets.map((ticket) => (ticket.id === ticketId ? { ...ticket, ...defined(patch) } : ticket)),
+  [key]: (detail[key] as { id: string }[]).map((item) => (item.id === id ? { ...item, ...defined(patch) } : item)),
 })
+
+export const addTicket = (detail: BoardDetail, ticket: Ticket) => appendTo(detail, 'tickets', ticket)
+
+export const patchTicket = (detail: BoardDetail, ticketId: string, patch: TicketPatch) =>
+  patchIn(detail, 'tickets', ticketId, patch)
 
 /** Marks the run working the ticket as asked to stop by `by`, unless someone already asked; nothing without a run. */
 export const requestStop = (detail: BoardDetail, ticketId: string, by: string): BoardDetail => ({
@@ -206,15 +215,10 @@ export function bulkChangeTickets(detail: BoardDetail, ticketIds: string[], chan
   return next
 }
 
-export const addColumn = (detail: BoardDetail, column: Column): BoardDetail => ({
-  ...detail,
-  columns: [...detail.columns.filter((existing) => existing.id !== column.id), column],
-})
+export const addColumn = (detail: BoardDetail, column: Column) => appendTo(detail, 'columns', column)
 
-export const patchColumn = (detail: BoardDetail, columnId: string, patch: ColumnPatch): BoardDetail => ({
-  ...detail,
-  columns: detail.columns.map((column) => (column.id === columnId ? { ...column, ...defined(patch) } : column)),
-})
+export const patchColumn = (detail: BoardDetail, columnId: string, patch: ColumnPatch) =>
+  patchIn(detail, 'columns', columnId, patch)
 
 export function moveColumn(detail: BoardDetail, columnId: string, position: number): BoardDetail {
   const columns = detail.columns.filter((column) => column.id !== columnId)
@@ -247,15 +251,9 @@ export function removeColumn(detail: BoardDetail, columnId: string, moveTicketsT
   }
 }
 
-export const addTag = (detail: BoardDetail, tag: Tag): BoardDetail => ({
-  ...detail,
-  tags: [...detail.tags.filter((existing) => existing.id !== tag.id), tag],
-})
+export const addTag = (detail: BoardDetail, tag: Tag) => appendTo(detail, 'tags', tag)
 
-export const patchTag = (detail: BoardDetail, tagId: string, patch: TagPatch): BoardDetail => ({
-  ...detail,
-  tags: detail.tags.map((tag) => (tag.id === tagId ? { ...tag, ...defined(patch) } : tag)),
-})
+export const patchTag = (detail: BoardDetail, tagId: string, patch: TagPatch) => patchIn(detail, 'tags', tagId, patch)
 
 export const removeTag = (detail: BoardDetail, tagId: string): BoardDetail => ({
   ...detail,
@@ -272,10 +270,8 @@ export const addEpic = (detail: BoardDetail, epic: Epic): BoardDetail => ({
     : [...detail.epics, epic],
 })
 
-export const patchEpic = (detail: BoardDetail, epicId: string, patch: EpicPatch): BoardDetail => ({
-  ...detail,
-  epics: detail.epics.map((epic) => (epic.id === epicId ? { ...epic, ...defined(patch) } : epic)),
-})
+export const patchEpic = (detail: BoardDetail, epicId: string, patch: EpicPatch) =>
+  patchIn(detail, 'epics', epicId, patch)
 
 export const removeEpic = (detail: BoardDetail, epicId: string): BoardDetail => ({
   ...detail,
