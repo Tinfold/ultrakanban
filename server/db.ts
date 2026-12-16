@@ -718,6 +718,12 @@ export const sql = {
   run: (query: string, ...params: SQLInputValue[]) => statement(query).run(...params),
 }
 
+/**
+ * Leaves out of `token_usage` what isn't an agent's run: databases from before Jev routing was removed keep its
+ * requests as rows of their own.
+ */
+export const AGENT_RUNS = "agent <> 'jev'"
+
 let changedBoards: Set<string> | null = null
 let wokenBoards: Set<string> | null = null
 

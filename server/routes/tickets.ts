@@ -31,8 +31,6 @@ import { newId, transaction } from '../db.ts'
 import { badRequest, gitHubFailure, HttpError } from '../errors.ts'
 import type { GitHubClient } from '../github.ts'
 import { actorOf, errorBody, readJson } from '../http.ts'
-import { routeClaim, routeRun } from '../jev-routing.ts'
-import { heldModels } from '../store/claude-usage.ts'
 import { listActivity } from '../store/activity.ts'
 import { createAttachment, listAttachments } from '../store/attachments.ts'
 import { addLocalPullRequestComment } from '../store/local-pull-requests.ts'
@@ -55,6 +53,7 @@ import {
   submitForReview,
   updateTicket,
 } from '../store/tickets.ts'
+import { routeClaim } from '../store/routing.ts'
 import { listRuns, recordRun } from '../store/runs.ts'
 import { listUsage, recordUsage } from '../store/usage.ts'
 
@@ -87,8 +86,6 @@ const tooLargeMessage = (maxBytes: number) => `Attachments can be at most ${form
 export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifier }: AppServices) =>
   new Hono()
     .get('/:ticketId', (c) => c.json(getTicket(c.req.param('ticketId'))))
-    // A POST, though it reads: it may ask Jev, a paid request, and keep its pick.
-    .post('/:ticketId/route', async (c) => c.json({ routed: await routeRun(getTicket(c.req.param('ticketId'))) }))
     .patch('/:ticketId', async (c) => {
       const input = await readJson(c, updateTicketSchema)
       const ticket = transaction(() => updateTicket(c.req.param('ticketId'), input, actorOf(c)))
@@ -192,8 +189,8 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
     .post('/:ticketId/claim', async (c) => {
       const input = await readJson(c, claimTicketSchema)
       const ticket = transaction(() => claimTicket(c.req.param('ticketId'), input))
-      const routed = await routeClaim(ticket, heldModels())
-      return c.json(routed ? { ...ticket, routed } : ticket)
+      routeClaim(ticket.id)
+      return c.json(ticket)
     })
     .post('/:ticketId/release', async (c) => {
       const input = await readJson(c, releaseTicketSchema)

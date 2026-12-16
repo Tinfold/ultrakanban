@@ -2,7 +2,6 @@ import { ROUTING_MIN_FINISHED, type RoutedSource, type RoutingComparison } from 
 import { formatCost, formatTokens } from './format.ts'
 
 export const ROUTING_LABELS: Record<RoutedSource, string> = {
-  jev: 'Jev',
   history: 'Similar-tickets suggestion',
   default: 'Board default',
 }
@@ -32,7 +31,7 @@ export function routingVerdict(comparison: RoutingComparison) {
   )}, against ${others.join(' and ')}.`
 }
 
-/** Each source's cost per finished ticket in a line, e.g. `Jev $0.15 · Board default $1.00`; null with none yet. */
+/** Each source's cost per finished ticket in a line, e.g. `Board default $1.00`; null with none yet. */
 export function routingCosts(comparison: RoutingComparison) {
   const costs = comparison.sources.flatMap((source) =>
     source.costPerFinished === null
