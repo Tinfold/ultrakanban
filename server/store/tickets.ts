@@ -49,7 +49,7 @@ import type {
   SubmitForReviewInput,
   UpdateTicketInput,
 } from '../../shared/schemas.ts'
-import { newId, now, reorder, sql, touchBoard, updateRow, wakeAgent } from '../db.ts'
+import { AGENT_RUNS, newId, now, reorder, sql, touchBoard, updateRow, wakeAgent } from '../db.ts'
 import { badRequest, conflict, HttpError, notFound } from '../errors.ts'
 import { publish } from '../events.ts'
 import { logActivity } from './activity.ts'
@@ -149,10 +149,10 @@ const SELECT_TICKETS = `
     (SELECT group_concat(tag_id) FROM ticket_tags WHERE ticket_id = t.id) AS tag_ids,
     (SELECT count(*) FROM activity WHERE ticket_id = t.id AND type = 'comment') AS comment_count,
     (SELECT count(*) FROM attachments WHERE ticket_id = t.id) AS attachment_count,
-    (SELECT count(*) FROM token_usage WHERE ticket_id = t.id) AS usage_runs,
+    (SELECT count(*) FROM token_usage WHERE ticket_id = t.id AND ${AGENT_RUNS}) AS usage_runs,
     (SELECT sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) FROM token_usage
-      WHERE ticket_id = t.id) AS usage_tokens,
-    (SELECT sum(cost_usd) FROM token_usage WHERE ticket_id = t.id) AS usage_cost,
+      WHERE ticket_id = t.id AND ${AGENT_RUNS}) AS usage_tokens,
+    (SELECT sum(cost_usd) FROM token_usage WHERE ticket_id = t.id AND ${AGENT_RUNS}) AS usage_cost,
     ${WAITING_SINCE} AS waiting_since,
     (SELECT count(*) ${SUBTICKETS}) AS subtickets_total,
     (SELECT count(*) ${SUBTICKETS} AND ${SUBTICKET_DONE}) AS subtickets_done,

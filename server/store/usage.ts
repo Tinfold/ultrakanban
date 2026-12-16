@@ -1,15 +1,9 @@
 import type { SQLInputValue } from 'node:sqlite'
-import {
-  type ModelUsage,
-  type RoutingSource,
-  type RunRouting,
-  type TokenUsage,
-  totalTokens,
-} from '../../shared/domain.ts'
+import { type ModelUsage, type RunRouting, type TokenUsage, totalTokens } from '../../shared/domain.ts'
 import type { RecordUsage } from '../../shared/schemas.ts'
-import { now, sql, touchBoard } from '../db.ts'
+import { AGENT_RUNS, now, sql, touchBoard } from '../db.ts'
 import { getBoard } from './boards.ts'
-import { runRouting } from './routing.ts'
+import { isRoutingSource, runRouting } from './routing.ts'
 import { getTicket } from './tickets.ts'
 
 interface UsageRow {
@@ -24,7 +18,7 @@ interface UsageRow {
   cost_usd: number | null
   api_key: number
   duration_ms: number | null
-  routing_source: RoutingSource | null
+  routing_source: string | null
   created_at: string
 }
 
@@ -60,7 +54,7 @@ const toUsage = (row: UsageRow, models: ModelUsage[]): TokenUsage => ({
   apiKey: row.api_key === 1,
   durationMs: row.duration_ms,
   models: models.sort((a, b) => totalTokens(b) - totalTokens(a) || a.model.localeCompare(b.model)),
-  routing: row.routing_source && { source: row.routing_source },
+  routing: isRoutingSource(row.routing_source) ? { source: row.routing_source } : null,
   createdAt: row.created_at,
 })
 
@@ -68,7 +62,7 @@ const toUsage = (row: UsageRow, models: ModelUsage[]): TokenUsage => ({
 export function queryUsage(where: string, ...params: SQLInputValue[]): TokenUsage[] {
   const models = new Map<number, ModelUsage[]>()
   const modelRows = sql.all<ModelRow>(
-    `SELECT * FROM token_usage_models WHERE usage_id IN (SELECT id FROM token_usage WHERE ${where})`,
+    `SELECT * FROM token_usage_models WHERE usage_id IN (SELECT id FROM token_usage WHERE (${where}) AND ${AGENT_RUNS})`,
     ...params,
   )
   for (const row of modelRows) {
@@ -77,7 +71,7 @@ export function queryUsage(where: string, ...params: SQLInputValue[]): TokenUsag
     models.set(row.usage_id, list)
   }
   return sql
-    .all<UsageRow>(`SELECT * FROM token_usage WHERE ${where} ORDER BY created_at, id`, ...params)
+    .all<UsageRow>(`SELECT * FROM token_usage WHERE (${where}) AND ${AGENT_RUNS} ORDER BY created_at, id`, ...params)
     .map((row) => toUsage(row, models.get(row.id) ?? []))
 }
 

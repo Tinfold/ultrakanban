@@ -682,29 +682,6 @@ export const MIGRATIONS = [
   ALTER TABLE token_usage ADD COLUMN plan_id TEXT REFERENCES plans(id) ON DELETE SET NULL;
   CREATE INDEX token_usage_plan ON token_usage(plan_id) WHERE plan_id IS NOT NULL;
   `,
-  `
-  -- Routing tickets with Jev is gone, and with it its settings, the TypeSafe API key, and what it left in tickets'
-  -- routes and usage: its own requests, and where a run's setting came from when that was Jev.
-  ALTER TABLE setup DROP COLUMN typesafe_api_key;
-  ALTER TABLE boards DROP COLUMN jev_enabled;
-  ALTER TABLE boards DROP COLUMN jev_models;
-  ALTER TABLE boards DROP COLUMN jev_threshold;
-  ALTER TABLE boards DROP COLUMN jev_only_lower;
-  ALTER TABLE boards DROP COLUMN jev_combine;
-  ALTER TABLE boards DROP COLUMN jev_mode;
-  DELETE FROM ticket_routes WHERE source = 'jev';
-  ALTER TABLE ticket_routes DROP COLUMN confidence;
-  ALTER TABLE ticket_routes DROP COLUMN jev_model;
-  ALTER TABLE ticket_routes DROP COLUMN jev_effort;
-  ALTER TABLE ticket_routes DROP COLUMN jev_confidence;
-  ALTER TABLE ticket_routes DROP COLUMN content_key;
-  DELETE FROM token_usage WHERE agent = 'jev';
-  UPDATE token_usage SET routing_source = NULL WHERE routing_source = 'jev';
-  ALTER TABLE token_usage DROP COLUMN routing_confidence;
-  ALTER TABLE token_usage DROP COLUMN jev_model;
-  ALTER TABLE token_usage DROP COLUMN jev_effort;
-  ALTER TABLE token_usage DROP COLUMN jev_confidence;
-  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'
@@ -740,6 +717,12 @@ export const sql = {
   all: <T>(query: string, ...params: SQLInputValue[]) => statement(query).all(...params) as T[],
   run: (query: string, ...params: SQLInputValue[]) => statement(query).run(...params),
 }
+
+/**
+ * Leaves out of `token_usage` what isn't an agent's run: databases from before Jev routing was removed keep its
+ * requests as rows of their own.
+ */
+export const AGENT_RUNS = "agent <> 'jev'"
 
 let changedBoards: Set<string> | null = null
 let wokenBoards: Set<string> | null = null

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, mock, test } from 'node:test'
-import { type AgentSuggestion, type RoutingComparison, type Ticket, type TokenUsage } from '../shared/domain.ts'
+import {
+  type AgentSuggestion,
+  type Overview,
+  type RoutingComparison,
+  type Ticket,
+  type TokenUsage,
+} from '../shared/domain.ts'
 import { sql } from './db.ts'
 import { addTicket, boardId, call, useBoard } from './test-app.ts'
 
@@ -78,6 +84,28 @@ describe('routing', () => {
     await call('PATCH', `/tickets/${ticket.id}`, { assignee: 'claude/opus/high' })
     assert.equal((await run(ticket, 'claude/opus/high')).routing?.source, 'ticket')
     assert.equal((await run(ticket, 'claude/opus/medium')).routing?.source, 'default')
+  })
+
+  test('leaves out what an old database kept of a removed routing source', async () => {
+    const ticket = await addTicket({ title: 'Old' })
+    await claim(ticket)
+    sql.run("UPDATE ticket_routes SET source = 'jev' WHERE ticket_id = ?", ticket.id)
+    // The route's source is gone, so the run counts as the default it worked at.
+    const { id, routing } = await run(ticket, 'claude/opus/medium')
+    assert.deepEqual(routing, { source: 'default' })
+    sql.run("UPDATE token_usage SET routing_source = 'jev' WHERE id = ?", id)
+    await run(ticket, 'jev')
+
+    const { body: usage } = await call<TokenUsage[]>('GET', `/tickets/${ticket.id}/usage`)
+    assert.deepEqual(
+      usage.map((entry) => [entry.agent, entry.routing]),
+      [['claude/opus/medium', null]],
+    )
+    assert.equal((await call<Ticket>('GET', `/tickets/${ticket.id}`)).body.usage.runs, 1)
+    const { body: overview } = await call<Overview>('GET', '/overview?days=7')
+    assert.ok(!overview.agents.some((agent) => agent.name === 'jev'))
+    assert.equal(overview.tickets.find((entry) => entry.id === ticket.id)?.usage.runs, 1)
+    assert.equal((await comparison()).sources[0].source, 'default')
   })
 
   /** Claims a ticket that names sonnet/low, then clears that: only the recorded route still says where it came from. */

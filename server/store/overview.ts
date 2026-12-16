@@ -26,7 +26,7 @@ import {
   type WorkState,
   workerModel,
 } from '../../shared/domain.ts'
-import { sql } from '../db.ts'
+import { AGENT_RUNS, sql } from '../db.ts'
 import { type ActivityRow, toActivity } from './activity.ts'
 import { listBoards } from './boards.ts'
 import { agentDiskUsage, attachmentBytes } from './disk-usage.ts'
@@ -162,7 +162,7 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
   const ticketCosts = new Map(
     sql
       .all<{ ticket_id: string; cost: number | null }>(
-        'SELECT ticket_id, sum(cost_usd) AS cost FROM token_usage WHERE ticket_id IS NOT NULL GROUP BY ticket_id',
+        `SELECT ticket_id, sum(cost_usd) AS cost FROM token_usage WHERE ticket_id IS NOT NULL AND ${AGENT_RUNS} GROUP BY ticket_id`,
       )
       .map((row) => [row.ticket_id, row.cost]),
   )
@@ -282,7 +282,7 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
   }
 
   // Tickets worked within the range, with everything their runs used.
-  const workedTickets = 'SELECT ticket_id FROM token_usage WHERE created_at >= ? AND ticket_id IS NOT NULL'
+  const workedTickets = `SELECT ticket_id FROM token_usage WHERE created_at >= ? AND ticket_id IS NOT NULL AND ${AGENT_RUNS}`
   const ticketTags = new Map<string, TagRow[]>()
   for (const row of sql.all<TagRow & { ticket_id: string }>(
     `SELECT tt.ticket_id, g.* FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id
@@ -295,7 +295,7 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
     .all<{ ticket_id: string; runs: number; tokens: number; cost: number | null }>(
       `SELECT ticket_id, count(*) AS runs,
          sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens, sum(cost_usd) AS cost
-       FROM token_usage WHERE ticket_id IN (${workedTickets}) GROUP BY ticket_id`,
+       FROM token_usage WHERE ticket_id IN (${workedTickets}) AND ${AGENT_RUNS} GROUP BY ticket_id`,
       since,
     )
     .map((row): OverviewTicketUsage => {

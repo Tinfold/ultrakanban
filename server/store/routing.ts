@@ -6,6 +6,7 @@ import {
   parseWorkerName,
   ROUTING_MIN_FINISHED,
   ROUTING_MIN_SETTING_TICKETS,
+  ROUTING_SOURCES,
   type RoutedSource,
   type RoutingComparison,
   type RoutingSource,
@@ -23,7 +24,7 @@ import { getTicket } from './tickets.ts'
 
 interface RouteRow {
   ticket_id: string
-  source: RoutingSource
+  source: string
   model: string
   effort: AgentEffort
   default_model: string
@@ -32,6 +33,10 @@ interface RouteRow {
   history_effort: AgentEffort | null
   created_at: string
 }
+
+/** Whether a stored source is one there is today: old databases can name one that was removed. */
+export const isRoutingSource = (source: string | null): source is RoutingSource =>
+  (ROUTING_SOURCES as readonly (string | null)[]).includes(source)
 
 type Setting = { model: string; effort: string }
 
@@ -101,7 +106,7 @@ export function runRouting(ticketId: string, agent: string): RunRouting | null {
   const ticket = getTicket(ticketId)
   if (parseWorkerName(agent)?.agent !== (getBoard(ticket.boardId).agentName ?? AGENT_DEFAULTS.name)) return null
   const route = sql.get<RouteRow>('SELECT * FROM ticket_routes WHERE ticket_id = ?', ticketId)
-  if (route && sameSetting(route, setting)) return { source: route.source }
+  if (route && isRoutingSource(route.source) && sameSetting(route, setting)) return { source: route.source }
   const fallback = boardDefault(ticket.boardId)
   const own = { model: ticket.agentModel ?? fallback.model, effort: ticket.agentEffort ?? fallback.effort }
   if ((ticket.agentModel !== null || ticket.agentEffort !== null) && sameSetting(own, setting)) {
