@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'wouter'
 import type { OverviewActivity } from '@shared/domain'
 import { UserAvatar } from '@/components/common/UserAvatar'
+import { Button } from '@/components/ui/button'
 import { formatDateTime, formatRelative, ticketRef } from '@/lib/format'
 import { activityVerb, type ActivityGroup, mergeActivity, ticketHref } from '@/lib/overview'
 import { cn } from '@/lib/utils'
@@ -20,12 +21,16 @@ interface RecentActivityProps {
   activity: OverviewActivity[]
   /** The most entries to show, after merging. */
   limit?: number
+  /** Offers to show the entries beyond `limit` too. */
+  expandable?: boolean
   className?: string
 }
 
-export function RecentActivity({ activity, limit, className }: RecentActivityProps) {
-  const groups = useMemo(() => mergeActivity(activity).slice(0, limit), [activity, limit])
-  if (!groups.length) return <p className="px-1 text-sm text-muted-foreground">No activity yet.</p>
+export function RecentActivity({ activity, limit, expandable, className }: RecentActivityProps) {
+  const [showAll, setShowAll] = useState(false)
+  const all = useMemo(() => mergeActivity(activity), [activity])
+  if (!all.length) return <p className="px-1 text-sm text-muted-foreground">No activity yet.</p>
+  const groups = showAll ? all : all.slice(0, limit)
 
   return (
     <ol className={cn('grid grid-cols-1 content-start gap-2.5 rounded-xl border bg-card p-3', className)}>
@@ -53,6 +58,13 @@ export function RecentActivity({ activity, limit, className }: RecentActivityPro
           </p>
         </li>
       ))}
+      {expandable && limit !== undefined && all.length > limit && (
+        <li>
+          <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Show fewer' : `Show all ${all.length}`}
+          </Button>
+        </li>
+      )}
     </ol>
   )
 }

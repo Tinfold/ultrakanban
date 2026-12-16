@@ -208,7 +208,7 @@ the last 30 minutes: when the supervisor stops reporting, agents claim as usual 
 
 **One model's usage.** A weekly limit of one model, such as Fable's or Opus's, holds back only that model: once it
 reaches the week's reserve, or is used up, `claim-next` skips tickets on that model (their own model, else the
-board's) and goes on handing out the others, and on a board that routes with Jev, Jev isn't offered it. When a run
+board's) and goes on handing out the others. When a run
 runs out of its model's own usage before the report shows it, the loop pauses only runs on that model, until the time
 claude's message gives (or the report shows it back sooner): it skips new tickets on it (`skipModels`), its tickets'
 feedback waits, and the rest of the board goes on being worked. The overview says which models agents paused. To have
@@ -355,8 +355,7 @@ tickets come from `<agent>-loop`. The runs it starts claim tickets as `<agent>/<
 always shows which model and effort did the work, e.g. `claude/claude-opus-5-5/high`; a full model name keeps
 model versions apart. A ticket can ask for its own model and effort (**Agent model** and **Agent effort** in the
 ticket's properties, shown while the board's agent is on), e.g. `sonnet` for copy changes or `high` for a hard bug;
-tickets that don't use the board's, or on a board that routes with Jev in `on` mode, the setting the claim routes them
-to (`routed`, see [docs/API.md](API.md#routing)), which their runs on feedback keep. Agents that file tickets pick a model and effort for each one from how hard it
+tickets that don't use the board's. Agents that file tickets pick a model and effort for each one from how hard it
 looks (the skill's "Choosing the model and effort" section has the guide), and so does plan mode for each ticket it
 proposes. Runs the loop starts only to fix merge conflicts, or only
 to fix failing CI (and any conflicts with it), use the board's **Conflict fix model**/**effort**

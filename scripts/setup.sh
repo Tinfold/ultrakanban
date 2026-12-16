@@ -9,10 +9,10 @@
 #
 # With docker it creates .env from .env.example and fills in what it can find itself: your GitHub token from gh if gh is
 # logged in, and your home directory. It asks nothing; the rest is on the board's Setup page (/setup), which it opens:
-# the board's GitHub token, the agents' GitHub and Claude logins, wherever they run, and the optional TypeSafe key for
-# Jev. It is safe to run again: it keeps your .env, adding new settings to it, and rebuilds the board. Where there are no
-# systemd user services (Windows, macOS) it also starts the updater container (with docker compose, not podman), which
-# updates the board from the app's update button; on Linux the agent services do that.
+# the board's GitHub token, and the agents' GitHub and Claude logins, wherever they run. It is safe to run again: it
+# keeps your .env, adding new settings to it, and rebuilds the board. Where there are no systemd user services (Windows,
+# macOS) it also starts the updater container (with docker compose, not podman), which updates the board from the app's
+# update button; on Linux the agent services do that.
 
 set -euo pipefail
 

@@ -12,7 +12,8 @@ References are `file:line` at the time of writing.
 
 The roadmap is filed on the board as five epics. Each has an integration branch: its tickets open their pull
 requests into that branch, and a parent ticket then merges the whole epic into `main` in one pull request, to be
-tested before it merges. Item 3.1 isn't filed, because routing at claim time with Jev (`docs/JEV.md`) already does it.
+tested before it merges. Item 3.1 isn't filed: agents pick a model and effort for each ticket they file, so the
+suggestion stays a hint in the new-ticket form.
 
 | Epic                          | Branch                  | Parent | Items                                            |
 | ----------------------------- | ----------------------- | ------ | ------------------------------------------------ |

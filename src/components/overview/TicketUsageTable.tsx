@@ -9,7 +9,7 @@ import { sortTicketUsage, ticketHref, type UsageSort, usageByTag } from '@/lib/o
 import { cn } from '@/lib/utils'
 
 /** Tickets listed before "Show all". */
-const TOP = 10
+const TOP = 5
 
 export type UsageGrouping = 'tickets' | 'tags'
 

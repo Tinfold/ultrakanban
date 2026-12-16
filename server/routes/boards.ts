@@ -12,7 +12,6 @@ import {
   createGitHubRepoSchema,
   createTagSchema,
   createTicketSchema,
-  jevSuggestionSchema,
   listTicketsQuerySchema,
   mergeRunSchema,
   recordUsageSchema,
@@ -22,10 +21,7 @@ import { transaction } from '../db.ts'
 import { gitHubFailure, HttpError } from '../errors.ts'
 import { wake } from '../events.ts'
 import { actorOf, readJson } from '../http.ts'
-import { routeClaim, suggestWithJev } from '../jev-routing.ts'
 import { prepareLocalRepository } from '../local-git.ts'
-import { heldModels } from '../store/claude-usage.ts'
-import { typesafeKey } from '../typesafe.ts'
 import type { AppServices } from '../app.ts'
 import { createBoard, deleteBoard, getBoard, getBoardDetail, listBoards, updateBoard } from '../store/boards.ts'
 import { recordClaim } from '../store/agent-services.ts'
@@ -43,7 +39,7 @@ import {
   listTickets,
   requestConflictFixes,
 } from '../store/tickets.ts'
-import { compareRouting } from '../store/routing.ts'
+import { compareRouting, routeClaim } from '../store/routing.ts'
 import { suggestAgent } from '../store/suggestions.ts'
 import { exportBoard, importBoard } from '../store/transfer.ts'
 import { listBoardUsage, recordBoardUsage } from '../store/usage.ts'
@@ -167,8 +163,8 @@ export const boardRoutes = ({ pullRequests, mergeQueue, attachmentFiles }: AppSe
       try {
         const ticket = transaction(() => claimNextTicket(boardId, input))
         transaction(() => recordClaim(boardId, null))
-        const routed = await routeClaim(ticket, heldModels(input.skipModels))
-        return c.json(routed ? { ...ticket, routed } : ticket)
+        routeClaim(ticket.id)
+        return c.json(ticket)
       } catch (error) {
         // Nothing to do, or the usage reserve holding agents back on purpose (the overview says so), isn't a failure.
         const waiting =
@@ -203,17 +199,6 @@ export const boardRoutes = ({ pullRequests, mergeQueue, attachmentFiles }: AppSe
       })
       const boardId = c.req.param('boardId')
       return c.json({ ...suggestAgent(boardId, query), routing: compareRouting([boardId]) })
-    })
-    .post('/:boardId/jev-suggestion', async (c) => {
-      const boardId = c.req.param('boardId')
-      getBoard(boardId)
-      const draft = await readJson(c, jevSuggestionSchema)
-      if (!typesafeKey()) {
-        throw new HttpError(409, 'jev_unavailable', 'Jev needs a TypeSafe key; set one up in the setup page')
-      }
-      const suggestion = await suggestWithJev(boardId, draft)
-      if (!suggestion) throw new HttpError(502, 'jev_failed', 'Jev could not be asked, or its answer did not fit')
-      return c.json(suggestion)
     })
     .get('/:boardId/usage', (c) => c.json(listBoardUsage(c.req.param('boardId'))))
     .post('/:boardId/usage', async (c) => {

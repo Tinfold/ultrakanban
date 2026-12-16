@@ -23,7 +23,6 @@ const comparison = (
   unit: 'usd',
   sources,
   verdict,
-  jev: { calls: 0, costUsd: 0 },
 })
 
 describe('routing comparison', () => {
@@ -31,18 +30,18 @@ describe('routing comparison', () => {
     assert.match(routingVerdict(comparison([stats('default', 0, null)])), /^No ticket claimed/)
     assert.match(routingVerdict(comparison([stats('default', 3, 1)])), /^Only the board default/)
     assert.equal(
-      routingVerdict(comparison([stats('jev', 4, 0.5), stats('default', 4, 1)])),
+      routingVerdict(comparison([stats('history', 4, 0.5), stats('default', 4, 1)])),
       'No verdict until each source has 10 finished tickets.',
     )
   })
 
   test('names the cheapest source against the others', () => {
-    const result = comparison([stats('jev', 12, 0.15), stats('history', 12, 0.2), stats('default', 20, 1)], 'jev')
+    const result = comparison([stats('history', 12, 0.2), stats('default', 20, 1)], 'history')
     assert.equal(
       routingVerdict(result),
-      'Jev costs the least per finished ticket: $0.15, against $0.20 for Similar-tickets suggestion and $1.00 for Board default.',
+      'Similar-tickets suggestion costs the least per finished ticket: $0.20, against $1.00 for Board default.',
     )
-    assert.equal(routingCosts(result), 'Jev $0.15 · Similar-tickets suggestion $0.20 · Board default $1.00')
+    assert.equal(routingCosts(result), 'Similar-tickets suggestion $0.20 · Board default $1.00')
     assert.equal(
       routingCosts({ ...result, unit: 'tokens', sources: [stats('default', 1, 12_500)] }),
       'Board default 12.5K tokens',

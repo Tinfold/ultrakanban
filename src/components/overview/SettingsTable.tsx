@@ -9,7 +9,7 @@ export function SettingsTable({ settings }: { settings: SettingReport[] }) {
     return <p className="text-sm text-muted-foreground">No ticket has been finished or given up on yet.</p>
   }
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <div className="-mx-3 overflow-x-auto">
       <table className="w-full text-[13px]">
         <thead className="text-xs text-muted-foreground">
           <tr className="border-b">

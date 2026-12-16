@@ -3,16 +3,11 @@ import {
   AGENT_DEFAULTS,
   type AgentEffort,
   HISTORY_MIN_TICKETS,
-  JEV_AGENT,
-  JEV_DEFAULTS,
-  JEV_INPUT_USD_PER_MILLION,
   parseWorkerName,
   ROUTING_MIN_FINISHED,
   ROUTING_MIN_SETTING_TICKETS,
-  type RoutedSetting,
   type RoutedSource,
   type RoutingComparison,
-  type RoutingPick,
   type RoutingSource,
   type RoutingSourceStats,
   type RunRouting,
@@ -21,28 +16,20 @@ import {
   weightedTokens,
   workerSetting,
 } from '../../shared/domain.ts'
-import type { RecordUsage } from '../../shared/schemas.ts'
-import { JEV_MODEL, type JevUsage } from '../jev.ts'
-import { now, sql } from '../db.ts'
+import { now, sql, transaction } from '../db.ts'
 import { getBoard } from './boards.ts'
 import { decidedTickets, suggestAgent } from './suggestions.ts'
 import { getTicket } from './tickets.ts'
-import { recordUsage } from './usage.ts'
 
 interface RouteRow {
   ticket_id: string
   source: RoutingSource
   model: string
   effort: AgentEffort
-  confidence: number | null
   default_model: string
   default_effort: AgentEffort
   history_model: string | null
   history_effort: AgentEffort | null
-  jev_model: string | null
-  jev_effort: AgentEffort | null
-  jev_confidence: number | null
-  content_key: string | null
   created_at: string
 }
 
@@ -52,33 +39,13 @@ const sameSetting = (a: Setting, b: Setting) => a.model === b.model && a.effort 
 const settingKey = (setting: Setting) => `${setting.model}/${setting.effort}`
 
 /** The model and effort the board's agent works tickets at when they don't name their own. */
-export function boardDefault(boardId: string): { model: string; effort: AgentEffort } {
+function boardDefault(boardId: string): { model: string; effort: AgentEffort } {
   const board = getBoard(boardId)
   return { model: board.agentModel ?? AGENT_DEFAULTS.model, effort: board.agentEffort ?? AGENT_DEFAULTS.effort }
 }
 
-/** Jev's usage of one request, as a run on the ticket it routed, priced at what TypeSafe charges. */
-const jevRun = (usage: JevUsage): RecordUsage => {
-  const tokens = { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }
-  const counts = { ...tokens, cacheReadTokens: 0, cacheWriteTokens: 0 }
-  const costUsd = (usage.inputTokens * JEV_INPUT_USD_PER_MILLION) / 1_000_000
-  return {
-    agent: JEV_AGENT,
-    ...counts,
-    costUsd,
-    apiKey: false,
-    durationMs: null,
-    models: [{ model: JEV_MODEL, ...counts, costUsd }],
-  }
-}
-
-const jevPick = (row: Pick<RouteRow, 'jev_model' | 'jev_effort' | 'jev_confidence'>): RoutingPick | null =>
-  row.jev_model && row.jev_effort
-    ? { model: row.jev_model, effort: row.jev_effort, confidence: row.jev_confidence }
-    : null
-
 /** The history suggestion's pick for the ticket, when it is built on enough similar tickets to route with. */
-export function historyPick(ticket: Ticket): { model: string; effort: AgentEffort } | null {
+function historyPick(ticket: Ticket): { model: string; effort: AgentEffort } | null {
   const { suggestion } = suggestAgent(ticket.boardId, {
     title: ticket.title,
     tag: ticket.tagIds,
@@ -90,87 +57,37 @@ export function historyPick(ticket: Ticket): { model: string; effort: AgentEffor
     : null
 }
 
-/**
- * The model and effort the newest run of the board's agent on the ticket worked at; null when it has none. Routing
- * never goes below it, so a ticket whose run failed or that came back with changes requested keeps or raises it.
- */
-export function lastRunSetting(ticket: Ticket): { model: string; effort: AgentEffort } | null {
-  const agent = getBoard(ticket.boardId).agentName ?? AGENT_DEFAULTS.name
-  const runs = sql.all<{ agent: string }>(
-    'SELECT agent FROM token_usage WHERE ticket_id = ? ORDER BY created_at DESC, id DESC',
-    ticket.id,
-  )
-  for (const run of runs) {
-    const setting = workerSetting(run.agent)
-    if (setting && parseWorkerName(run.agent)?.agent === agent) return setting
+/** Records how a ticket that was just claimed is routed, in its own transaction: a claim doesn't fail over it. */
+export function routeClaim(ticketId: string) {
+  try {
+    transaction(() => saveRoute(ticketId))
+  } catch (error) {
+    console.warn(`Routing ticket ${ticketId}: ${(error as Error).message}`)
   }
-  return null
-}
-
-/** Jev's pick recorded for the ticket when its content had `contentKey` (see `saveRoute`); null when there is none. */
-export function cachedJevPick(ticketId: string, contentKey: string): RoutingPick | null {
-  const route = sql.get<RouteRow>(
-    'SELECT * FROM ticket_routes WHERE ticket_id = ? AND content_key = ? AND jev_model IS NOT NULL',
-    ticketId,
-    contentKey,
-  )
-  return route ? jevPick(route) : null
 }
 
 /**
- * Records how a ticket that was just claimed is routed (docs/JEV.md, item 8): the setting it is worked at and where it
- * came from (`routed` on a board that routes with Jev, else its own setting or the board's default), and what the
- * history suggestion and Jev (`jev`, asked beforehand on a board that routes with it) picked, so the sources can be
- * compared later. Jev's tokens (`jevUsage`, when it was asked this time) are recorded as a run on the ticket, and its
- * pick is kept with the `contentKey` of what it was told, so it isn't asked again until the ticket changes.
+ * Records the setting a claimed ticket is worked at and where it came from (its own setting, with the board's default
+ * for what it leaves out), and what the board's default and the history suggestion picked, so they can be compared.
  */
-export function saveRoute(
-  ticketId: string,
-  jev: RoutingPick | null,
-  jevUsage: JevUsage | null,
-  { routed = null, contentKey = null }: { routed?: RoutedSetting | null; contentKey?: string | null } = {},
-) {
+function saveRoute(ticketId: string) {
   const ticket = getTicket(ticketId)
   const fallback = boardDefault(ticket.boardId)
-  const own = ticket.agentModel !== null || ticket.agentEffort !== null
-  const used =
-    routed ??
-    (own ? { model: ticket.agentModel ?? fallback.model, effort: ticket.agentEffort ?? fallback.effort } : fallback)
   const history = historyPick(ticket)
-  if (jevUsage) recordUsage(ticket.id, jevRun(jevUsage))
   sql.run(
     `INSERT OR REPLACE INTO ticket_routes
-       (ticket_id, source, model, effort, confidence, default_model, default_effort, history_model, history_effort,
-        jev_model, jev_effort, jev_confidence, content_key, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (ticket_id, source, model, effort, default_model, default_effort, history_model, history_effort, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ticket.id,
-    routed?.source ?? (own ? 'ticket' : 'default'),
-    used.model,
-    used.effort,
-    routed?.confidence ?? null,
+    ticket.agentModel !== null || ticket.agentEffort !== null ? 'ticket' : 'default',
+    ticket.agentModel ?? fallback.model,
+    ticket.agentEffort ?? fallback.effort,
     fallback.model,
     fallback.effort,
     history?.model ?? null,
     history?.effort ?? null,
-    jev?.model ?? null,
-    jev?.effort ?? null,
-    jev?.confidence ?? null,
-    jev ? contentKey : null,
     now(),
   )
-}
-
-/** A run's routing as recorded with its usage (see `RunRouting`). */
-export function toRunRouting(row: {
-  routing_source: RoutingSource | null
-  routing_confidence: number | null
-  jev_model: string | null
-  jev_effort: AgentEffort | null
-  jev_confidence: number | null
-}): RunRouting | null {
-  return row.routing_source
-    ? { source: row.routing_source, confidence: row.routing_confidence, jev: jevPick(row) }
-    : null
 }
 
 /**
@@ -184,15 +101,13 @@ export function runRouting(ticketId: string, agent: string): RunRouting | null {
   const ticket = getTicket(ticketId)
   if (parseWorkerName(agent)?.agent !== (getBoard(ticket.boardId).agentName ?? AGENT_DEFAULTS.name)) return null
   const route = sql.get<RouteRow>('SELECT * FROM ticket_routes WHERE ticket_id = ?', ticketId)
-  const jev = route ? jevPick(route) : null
-  if (route && sameSetting(route, setting)) return { source: route.source, confidence: route.confidence, jev }
+  if (route && sameSetting(route, setting)) return { source: route.source }
   const fallback = boardDefault(ticket.boardId)
   const own = { model: ticket.agentModel ?? fallback.model, effort: ticket.agentEffort ?? fallback.effort }
   if ((ticket.agentModel !== null || ticket.agentEffort !== null) && sameSetting(own, setting)) {
-    return { source: 'ticket', confidence: null, jev }
+    return { source: 'ticket' }
   }
-  if (sameSetting(fallback, setting)) return { source: 'default', confidence: null, jev }
-  return null
+  return sameSetting(fallback, setting) ? { source: 'default' } : null
 }
 
 interface UsageRow {
@@ -231,7 +146,7 @@ interface SettingTotals extends Cost {
 
 type SourceTotals = Omit<RoutingSourceStats, 'source' | 'successRate' | 'costPerFinished'>
 
-const ROUTED_SOURCES: readonly RoutedSource[] = ['jev', 'history', 'default']
+const ROUTED_SOURCES: readonly RoutedSource[] = ['history', 'default']
 
 const noTotals = (): SourceTotals => ({
   tickets: 0,
@@ -246,11 +161,9 @@ const noTotals = (): SourceTotals => ({
 const addCost = (total: number | null, cost: number | null) => (total === null || cost === null ? null : total + cost)
 
 /** Adds how the board's routed tickets would have gone at each source's picks to `totals`. */
-function addBoard(boardId: string, totals: Record<RoutedSource, SourceTotals>, jev: RoutingComparison['jev']) {
+function addBoard(boardId: string, totals: Record<RoutedSource, SourceTotals>) {
   const board = getBoard(boardId)
   const agent = board.agentName ?? AGENT_DEFAULTS.name
-  const threshold = board.jevThreshold ?? JEV_DEFAULTS.threshold
-  const jevOnly = board.jevCombine === 'jev-only'
   const finished = new Map(decidedTickets(boardId).map((row) => [row.id, !!row.finished]))
 
   // Each decided ticket's cost over all its runs, and the tokens of each agent name that worked it.
@@ -261,11 +174,6 @@ function addBoard(boardId: string, totals: Record<RoutedSource, SourceTotals>, j
      FROM token_usage WHERE board_id = ? AND ticket_id IS NOT NULL`,
     boardId,
   )) {
-    if (row.agent === JEV_AGENT) {
-      jev.calls++
-      jev.costUsd += row.cost_usd ?? 0
-      continue
-    }
     if (!finished.has(row.ticket_id)) continue
     const weighted = weightedTokens(counts(row))
     const cost = costs.get(row.ticket_id) ?? { costUsd: 0, weightedTokens: 0 }
@@ -320,12 +228,8 @@ function addBoard(boardId: string, totals: Record<RoutedSource, SourceTotals>, j
     if (!actual) continue
     const fallback = { model: route.default_model, effort: route.default_effort }
     const history = route.history_model ? { model: route.history_model, effort: route.history_effort! } : null
-    const fromJev = jevPick(route)
-    const jevAbove = fromJev && (fromJev.confidence ?? 0) >= threshold ? fromJev : null
-    // Each source's own pick, and the one it would have routed with: below Jev's threshold, routing falls back to the
-    // history suggestion (unless the board uses Jev only), and without one to the board's default.
+    // Each source's own pick, and the one it would have routed with: the board's default when it has none.
     const picks: Record<RoutedSource, [Setting | null, Setting]> = {
-      jev: [jevAbove, jevAbove ?? (jevOnly ? null : history) ?? fallback],
       history: [history, history ?? fallback],
       default: [fallback, fallback],
     }
@@ -351,14 +255,13 @@ const round = (value: number, places: number) => Math.round(value * 10 ** places
 
 /**
  * Compares routing sources on the boards' tickets that were decided since routing was recorded: the cost per finished
- * ticket had Jev (above the board's threshold), the history suggestion or the default picked every setting. A ticket
+ * ticket had the history suggestion or the default picked every setting. A ticket
  * worked at the setting a source picked counts as it went, one worked at another setting at the board's average for
  * the pick. Costs are in US dollars when every counted run reported one, else in tokens weighted by kind.
  */
 export function compareRouting(boardIds: string[]): RoutingComparison {
-  const totals = { jev: noTotals(), history: noTotals(), default: noTotals() }
-  const jev = { calls: 0, costUsd: 0 }
-  for (const boardId of boardIds) addBoard(boardId, totals, jev)
+  const totals = { history: noTotals(), default: noTotals() }
+  for (const boardId of boardIds) addBoard(boardId, totals)
 
   const compared = ROUTED_SOURCES.filter((source) => source === 'default' || totals[source].picked > 0)
   const unit = compared.every((source) => totals[source].costUsd !== null) ? 'usd' : 'tokens'
@@ -384,10 +287,5 @@ export function compareRouting(boardIds: string[]): RoutingComparison {
     unit,
     sources,
     verdict: settled ? sources[0].source : null,
-    jev: { calls: jev.calls, costUsd: round(jev.costUsd, 6) },
   }
 }
-
-/** `compareRouting` over every board. */
-export const compareAllRouting = () =>
-  compareRouting(sql.all<{ id: string }>('SELECT id FROM boards').map((row) => row.id))
