@@ -249,7 +249,11 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
       {ticket.autoMergeWait && (
         <AutoMergeHint wait={ticket.autoMergeWait} className="mt-2 text-[11px] [&_svg]:size-3" />
       )}
-      {ticket.run && <RunStatus ticket={ticket}>{canMerge && <QuickMergeButton ticket={ticket} />}</RunStatus>}
+      {ticket.run && (
+        <RunStatus ticket={ticket} stepBelow>
+          {canMerge && <QuickMergeButton ticket={ticket} />}
+        </RunStatus>
+      )}
     </div>
   )
 }

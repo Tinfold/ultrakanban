@@ -18,10 +18,13 @@ export function RunStatus({
   ticket,
   className,
   children,
+  stepBelow = false,
 }: {
   ticket: Ticket
   className?: string
   children?: ReactNode
+  /** Puts the step on a line of its own, for a card, which is too narrow to show it beside the rest. */
+  stepBelow?: boolean
 }) {
   const now = useNow(15_000)
   const { run } = ticket
@@ -42,14 +45,16 @@ export function RunStatus({
       ? `Agent run started ${elapsed} ago; no heartbeat for ${formatDuration(silentMs)}, it may have stalled`
       : `Agent run going on for ${elapsed}${tokens ? `, ${tokens} so far` : ''}${run.step ? `: ${run.step}` : ''}`
 
-  return (
+  const step = !stalled && !stopping && run.step
+  const line = (
     <div
       className={cn(
-        'mt-2 flex min-w-0 items-center gap-1.5 text-[11px]',
+        'flex min-w-0 items-center gap-1.5 text-[11px]',
+        !stepBelow && 'mt-2',
         stalled || stopping ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400',
-        className,
+        !stepBelow && className,
       )}
-      title={title}
+      title={stepBelow ? undefined : title}
     >
       <span className="relative flex size-2 shrink-0">
         {!stalled && !stopping && <span className="absolute inset-0 animate-ping rounded-full bg-current opacity-60" />}
@@ -59,13 +64,21 @@ export function RunStatus({
         {stopping ? 'Stopping…' : stalled ? `No heartbeat for ${formatDuration(silentMs)}` : `Running ${elapsed}`}
         {tokens && <> · {tokens}</>}
       </span>
-      {!stalled && !stopping && run.step && <span className="truncate text-muted-foreground">· {run.step}</span>}
+      {step && !stepBelow && <span className="truncate text-muted-foreground">· {step}</span>}
       {(!stopping || children) && (
         <div className="-my-1 ml-auto flex shrink-0 items-center gap-1 pl-1">
           {!stopping && <StopRunButton ticket={ticket} />}
           {children}
         </div>
       )}
+    </div>
+  )
+  if (!stepBelow) return line
+  return (
+    <div className={cn('mt-2 min-w-0', className)} title={title}>
+      {line}
+      {/* Under the run's time, past the dot. */}
+      {step && <p className="mt-0.5 truncate pl-3.5 text-[11px] text-muted-foreground">{step}</p>}
     </div>
   )
 }
