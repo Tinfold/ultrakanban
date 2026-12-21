@@ -1,8 +1,14 @@
 import type { KeyboardEvent } from 'react'
+import { ARCHIVED_LANE } from '@/lib/board-view'
 
 const cardSelector = (ticketId: string) => `[data-ticket-id="${CSS.escape(ticketId)}"]`
 
-const focusCard = (ticketId: string) => document.querySelector<HTMLElement>(cardSelector(ticketId))?.focus()
+/** Focuses a ticket's card; false when it isn't rendered. */
+function focusCard(ticketId: string) {
+  const card = document.querySelector<HTMLElement>(cardSelector(ticketId))
+  card?.focus()
+  return !!card
+}
 
 /**
  * Moving a card to another column re-parents its DOM node (once optimistically, again once the request
@@ -22,12 +28,13 @@ const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
 /**
  * Arrow keys move focus between ticket cards, staying in the column on up/down and crossing columns
  * (landing near the same row) on left/right. Shift+left/right moves the focused card itself, the way
- * `/` and `c` already move focus and create a ticket without a modifier being free for them.
+ * `/` and `c` already move focus and create a ticket without a modifier being free for them. The archived lane is one of
+ * the columns here: moving a card into or out of it archives or unarchives it.
  */
 export function useCardKeyboardNav(
-  columnIds: string[],
+  laneIds: string[],
   grouping: Record<string, string[]>,
-  moveTicket: (ticketId: string, columnId: string) => void,
+  dropTicket: (ticketId: string, target: string) => void,
 ) {
   return (event: KeyboardEvent<HTMLElement>) => {
     if (!ARROW_KEYS.includes(event.key)) return
@@ -35,7 +42,7 @@ export function useCardKeyboardNav(
     if (!card) return
     const { ticketId, columnId } = card.dataset
     if (!ticketId || !columnId) return
-    const columnIndex = columnIds.indexOf(columnId)
+    const columnIndex = laneIds.indexOf(columnId)
     const ids = grouping[columnId] ?? []
     const index = ids.indexOf(ticketId)
     event.preventDefault()
@@ -46,15 +53,23 @@ export function useCardKeyboardNav(
       return
     }
 
-    const targetColumnId = columnIds[event.key === 'ArrowLeft' ? columnIndex - 1 : columnIndex + 1]
-    if (!targetColumnId) return
+    const step = event.key === 'ArrowLeft' ? -1 : 1
+    const target = laneIds[columnIndex + step]
+    if (!target) return
     if (event.shiftKey) {
-      moveTicket(ticketId, targetColumnId)
+      dropTicket(ticketId, target)
       focusCardAfterMove(ticketId)
       return
     }
-    const targetIds = grouping[targetColumnId] ?? []
-    const nextId = targetIds[Math.min(index === -1 ? 0 : index, targetIds.length - 1)]
-    if (nextId) focusCard(nextId)
+    // The nearest row that is rendered: the archived lane lists only its first tickets, and none when folded.
+    const focusIn = (laneId: string) => {
+      const targetIds = grouping[laneId] ?? []
+      for (let row = Math.min(Math.max(index, 0), targetIds.length - 1); row >= 0; row--)
+        if (focusCard(targetIds[row])) return true
+      return false
+    }
+    // An empty or folded archived lane isn't in the way of the column behind it.
+    if (!focusIn(target) && target === ARCHIVED_LANE && laneIds[columnIndex + 2 * step])
+      focusIn(laneIds[columnIndex + 2 * step])
   }
 }

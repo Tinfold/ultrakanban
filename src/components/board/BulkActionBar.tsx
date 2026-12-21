@@ -1,4 +1,6 @@
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   ArrowRightIcon,
   CheckIcon,
   CircleOffIcon,
@@ -48,19 +50,20 @@ function BarButton({
 interface BulkActionBarProps {
   /** The selected tickets, in board order. */
   ticketIds: string[]
-  /** Every visible ticket, for "Select all". */
-  visibleCount: number
+  /** Whether "Select all", which leaves archived tickets out, would select any more. */
+  canSelectAll: boolean
   onSelectAll: () => void
   onClear: () => void
 }
 
-/** Moves, tags, sets the priority or epic of, or deletes the selected tickets together. */
-export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }: BulkActionBarProps) {
+/** Moves, tags, sets the priority or epic of, archives, unarchives or deletes the selected tickets together. */
+export function BulkActionBar({ ticketIds, canSelectAll, onSelectAll, onClear }: BulkActionBarProps) {
   const { detail, actions, ticketsById } = useBoardContext()
   const [pendingMove, setPendingMove] = useState<{ columnId: string; count: number } | null>(null)
   const tickets = ticketIds.flatMap((ticketId) => ticketsById.get(ticketId) ?? [])
   const count = tickets.length
   const none = count === 0
+  const archivedCount = tickets.filter((ticket) => ticket.archived).length
 
   const change = (patch: BulkChange, force?: boolean) => void actions.bulkUpdateTickets(ticketIds, patch, force)
   const move = (columnId: string) => {
@@ -88,7 +91,7 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
       <span className="px-2 text-sm font-medium whitespace-nowrap tabular-nums">
         {none ? 'Select tickets' : `${count} selected`}
       </span>
-      {count < visibleCount && (
+      {canSelectAll && (
         <Button variant="ghost" size="sm" onClick={onSelectAll}>
           Select all
         </Button>
@@ -183,6 +186,22 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
             <BarButton icon={GaugeIcon} label="Effort" disabled={none} />
           </EffortPicker>
         </>
+      )}
+      {/* Both when some of the selected tickets are archived and others aren't. */}
+      {(none || archivedCount < count) && (
+        <BarButton
+          icon={ArchiveIcon}
+          label="Archive"
+          disabled={none}
+          onClick={() => void actions.setArchived(ticketIds, true)}
+        />
+      )}
+      {archivedCount > 0 && (
+        <BarButton
+          icon={ArchiveRestoreIcon}
+          label="Unarchive"
+          onClick={() => void actions.setArchived(ticketIds, false)}
+        />
       )}
       <BarButton
         icon={Trash2Icon}

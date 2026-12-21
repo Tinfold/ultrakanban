@@ -694,6 +694,15 @@ export const MIGRATIONS = [
   ALTER TABLE tickets ADD COLUMN repeat_runs INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tickets ADD COLUMN repeat_since TEXT;
   `,
+  `
+  -- When the ticket was last unarchived (POST /tickets/:id/unarchive): the days towards archiving by age count from
+  -- then instead of moved_at, which stays as it is. Cleared when it moves.
+  ALTER TABLE tickets ADD COLUMN unarchived_at TEXT;
+  `,
+  `
+  -- Archiving done tickets is on by default (31 days, DEFAULT_ARCHIVE_DONE_DAYS): boards that never set it get it.
+  UPDATE boards SET archive_done_days = 31 WHERE archive_done_days IS NULL;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'

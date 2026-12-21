@@ -478,8 +478,9 @@ function BoardSettingsForm({ onClose }: { onClose: () => void }) {
                   days
                 </div>
                 <Hint>
-                  Hides tickets that have been in the done column that long, and leaves them out of the board agents
-                  read. Search still finds them, and Filter can show them. Leave empty to keep them all.
+                  Moves tickets that have been in the done column that long to the Archived lane next to it, and leaves
+                  them out of the board agents read. The default is 31 days; leave empty to never archive them
+                  automatically.
                 </Hint>
               </div>
             </Group>

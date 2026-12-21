@@ -1,4 +1,6 @@
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   CheckIcon,
   ChevronRightIcon,
   LinkIcon,
@@ -57,6 +59,10 @@ export function TicketDialog({ ticketId, onClose }: TicketDialogProps) {
     <Dialog open={!!ticket} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
+        // A toast's Undo works with the ticket open, and doesn't close it.
+        onInteractOutside={(event) => {
+          if ((event.target as Element).closest('[data-sonner-toaster]')) event.preventDefault()
+        }}
         className="flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[min(92dvh,56rem)] sm:max-w-[min(64rem,calc(100%-3rem))] sm:rounded-xl"
       >
         {ticket && <TicketDetail key={ticket.id} ticket={ticket} onClose={onClose} />}
@@ -104,6 +110,12 @@ function TicketDetail({ ticket, onClose }: { ticket: Ticket; onClose: () => void
             <span className="truncate">{column.name}</span>
           </span>
         )}
+        {ticket.archived && (
+          <span className="ml-2 flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+            <ArchiveIcon className="size-3.5" />
+            Archived
+          </span>
+        )}
         <WaitingBadge ticket={ticket} className="ml-2 text-xs [&_svg]:size-3.5" />
         {ticket.run && <RunStatus ticket={ticket} className="mt-0 ml-2 text-xs" />}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -124,6 +136,10 @@ function TicketDetail({ ticket, onClose }: { ticket: Ticket; onClose: () => void
                 Copy as markdown
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void actions.setArchived([ticket.id], !ticket.archived)}>
+                {ticket.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                {ticket.archived ? 'Unarchive' : 'Archive'}
+              </DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onSelect={() => setConfirmingDelete(true)}>
                 <Trash2Icon />
                 Delete ticket

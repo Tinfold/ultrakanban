@@ -205,6 +205,15 @@ export function moveTicket(detail: BoardDetail, ticketId: string, columnId: stri
   }
 }
 
+/** Archives or unarchives tickets, which stay in their column (see `Ticket.archived`). */
+export function setArchived(detail: BoardDetail, ticketIds: string[], archived: boolean): BoardDetail {
+  const ids = new Set(ticketIds)
+  return {
+    ...detail,
+    tickets: detail.tickets.map((ticket) => (ids.has(ticket.id) ? { ...ticket, archived } : ticket)),
+  }
+}
+
 export interface BulkChange {
   moveTo?: string
   priority?: Ticket['priority']

@@ -26,5 +26,15 @@ export function clickTicket(selection: Selection, order: string[], id: string, r
   return { ids, anchor: id }
 }
 
+/**
+ * The visible tickets a selection works on. `active` is what "Select all" takes: the columns, without archived tickets,
+ * so a bulk delete can't catch those by accident. `all` ends with the archived ones, wherever their lane is, so a
+ * shift-click from one column to another doesn't reach them either.
+ */
+export function selectionOrder(columnIds: string[], grouping: Record<string, string[]>, archivedLane: string) {
+  const active = columnIds.flatMap((columnId) => grouping[columnId] ?? [])
+  return { active, all: [...active, ...(grouping[archivedLane] ?? [])] }
+}
+
 /** The selected tickets that are still visible, in `order`: what a bulk action changes. */
 export const selectedInOrder = (selection: Selection, order: string[]) => order.filter((id) => selection.ids.has(id))

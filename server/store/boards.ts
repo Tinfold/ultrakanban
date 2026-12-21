@@ -3,6 +3,7 @@ import {
   BACKLOG_COLUMN,
   type BoardDetail,
   type BoardSummary,
+  DEFAULT_ARCHIVE_DONE_DAYS,
   type TicketSize,
 } from '../../shared/domain.ts'
 import type { CreateBoardInput, UpdateBoardInput } from '../../shared/schemas.ts'
@@ -140,8 +141,14 @@ export function createBoard(input: CreateBoardInput): BoardSummary {
     timestamp,
   )
   for (const name of input.columns ?? []) createColumn(id, { name })
-  const { name: _name, description: _description, columns: _columns, ...settings } = input
-  return updateBoard(id, settings)
+  const {
+    name: _name,
+    description: _description,
+    columns: _columns,
+    archiveDoneDays = DEFAULT_ARCHIVE_DONE_DAYS,
+    ...settings
+  } = input
+  return updateBoard(id, { ...settings, archiveDoneDays })
 }
 
 export function updateBoard(id: string, input: UpdateBoardInput): BoardSummary {

@@ -9,6 +9,7 @@ import {
 import { parseChecklist } from '../../shared/checklist.ts'
 import {
   approvePlanSchema,
+  archiveTicketSchema,
   checkItemSchema,
   claimTicketSchema,
   commentSchema,
@@ -51,6 +52,7 @@ import {
   releaseTicket,
   repeatTicket,
   requestStop,
+  setTicketArchived,
   submitForReview,
   updateTicket,
 } from '../store/tickets.ts'
@@ -183,6 +185,15 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
     })
     // Takes no body (any is ignored): sends a repeating ticket back now rather than when its time comes.
     .post('/:ticketId/repeat', (c) => c.json(transaction(() => repeatTicket(c.req.param('ticketId'), actorOf(c)))))
+    // Their bodies are optional: they only carry ifVersion.
+    .post('/:ticketId/archive', async (c) => {
+      const { ifVersion } = (await c.req.text()) ? await readJson(c, archiveTicketSchema) : {}
+      return c.json(transaction(() => setTicketArchived(c.req.param('ticketId'), true, actorOf(c), ifVersion)))
+    })
+    .post('/:ticketId/unarchive', async (c) => {
+      const { ifVersion } = (await c.req.text()) ? await readJson(c, archiveTicketSchema) : {}
+      return c.json(transaction(() => setTicketArchived(c.req.param('ticketId'), false, actorOf(c), ifVersion)))
+    })
     .post('/:ticketId/claim', async (c) => {
       const input = await readJson(c, claimTicketSchema)
       const ticket = transaction(() => claimTicket(c.req.param('ticketId'), input))

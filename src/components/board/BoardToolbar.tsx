@@ -18,7 +18,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['X'], label: 'Select tickets' },
   { keys: ['↑', '↓', '←', '→'], label: 'Move focus between cards' },
   { keys: ['↵'], label: 'Open the focused card' },
-  { keys: ['⇧', '←', '/', '→'], label: 'Move the focused card a column' },
+  { keys: ['⇧', '←', '/', '→'], label: 'Move the focused card a column (into Archived archives it)' },
 ]
 
 function ShortcutsHelp() {
@@ -50,9 +50,9 @@ interface BoardToolbarProps {
   onQueryChange: (query: string) => void
   prefs: ViewPrefs
   onPrefsChange: (prefs: ViewPrefs) => void
+  /** Tickets in the columns: archived ones count in their own lane. */
   visibleCount: number
   totalCount: number
-  archivedCount: number
   onNewTicket: () => void
   onNewPlan: () => void
   /** Whether clicks select tickets, for bulk actions. */
@@ -67,7 +67,6 @@ export function BoardToolbar({
   onPrefsChange,
   visibleCount,
   totalCount,
-  archivedCount,
   onNewTicket,
   onNewPlan,
   selecting,
@@ -108,13 +107,7 @@ export function BoardToolbar({
           )}
         </InputGroupAddon>
       </InputGroup>
-      <FilterMenu
-        filter={prefs.filter}
-        onChange={(filter) => onPrefsChange({ ...prefs, filter })}
-        archivedCount={archivedCount}
-        showArchived={!!prefs.showArchived}
-        onShowArchivedChange={(showArchived) => onPrefsChange({ ...prefs, showArchived })}
-      />
+      <FilterMenu filter={prefs.filter} onChange={(filter) => onPrefsChange({ ...prefs, filter })} />
       <SortMenu value={prefs.sort} onChange={(sort) => onPrefsChange({ ...prefs, sort })} />
       <ShortcutsHelp />
       <Button

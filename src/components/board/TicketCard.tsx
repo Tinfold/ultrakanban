@@ -37,7 +37,7 @@ import { useBoardContext } from './board-context'
 import { stopCardEvents } from './card-events'
 import { QuickMergeButton } from './QuickMergeButton'
 import { RunStatus } from './RunStatus'
-import { useSelection } from './selection-context'
+import { useTicketPress } from './use-ticket-press'
 
 const DUE_STYLES = {
   overdue: 'text-red-600 dark:text-red-400',
@@ -280,8 +280,7 @@ interface SortableTicketCardProps {
 }
 
 export function SortableTicketCard({ ticket, columnId, onOpen }: SortableTicketCardProps) {
-  const selection = useSelection()
-  const selected = selection.isSelected(ticket.id)
+  const { selecting, selected, onClick, onKeyDown } = useTicketPress(ticket.id, onOpen)
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: ticket.id,
     data: { type: 'ticket' },
@@ -300,22 +299,14 @@ export function SortableTicketCard({ ticket, columnId, onOpen }: SortableTicketC
       data-ticket-id={ticket.id}
       data-column-id={columnId}
       {...attributes}
-      aria-pressed={selection.selecting ? selected : undefined}
+      aria-pressed={selecting ? selected : undefined}
       {...listeners}
-      onClick={(event) => {
-        // Ctrl/cmd-click and shift-click select tickets; once any is, a plain click (or tap) does too.
-        if (event.shiftKey || event.metaKey || event.ctrlKey || selection.selecting) {
-          event.preventDefault()
-          selection.click(ticket.id, event.shiftKey)
-        } else onOpen(ticket.id)
-      }}
+      onClick={onClick}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && selection.selecting) selection.click(ticket.id, event.shiftKey)
-        else if (event.key === 'Enter') onOpen(ticket.id)
-        else listeners?.onKeyDown?.(event)
+        if (!onKeyDown(event)) listeners?.onKeyDown?.(event)
       }}
     >
-      <TicketCard ticket={ticket} selecting={selection.selecting} selected={selected} />
+      <TicketCard ticket={ticket} selecting={selecting} selected={selected} />
     </div>
   )
 }
