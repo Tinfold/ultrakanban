@@ -44,8 +44,11 @@ sequenced at an exact tempo, its onsets at bars 1, 32 and 100 of the prepared tr
   films”, and no rock, dance or novelty in the description. It needs no stretching at all (no artefacts), and is long
   enough to cover the long cut without a loop.
 - **Form**: level from the start (−13 LUFS momentary in each bar, ±1 dB), so there is no quieter opening to put under
-  the smash cut, and no drop of more than 6 dB until the end: the long cut starts at 0 s, the short cut at 60 s (its
-  loudest minute, bars 31–60).
+  the smash cut, and no drop of more than 6 dB until the end: the long cut starts at 0 s, the short cut at 160 s (bars
+  81–110). Its loudness hardly changes, so the short cut's minute is chosen by how bright it is (the 2.5–6 kHz band,
+  measured per bar): 160–220 s is the brightest minute, the main theme after the quiet breakdown at 112–142 s, and
+  160 s starts one of its 4-bar phrases. The minute from 60 s, picked first by loudness, holds the darker middle
+  section and the start of the breakdown.
 
 ### 2. Motivator
 

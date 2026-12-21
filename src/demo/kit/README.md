@@ -47,6 +47,8 @@ The background every scene stands on, and its entrance: the content settles from
 - `theme`: `dark` (default) or `light`. The kit inside follows (`useTheme()`).
 - `caption`: the slot for captions, which take no part in the entrance. `children`: the content.
 - `from`: the frame of the entrance.
+- `scrim`: `bottom` or `top` fades the content into the background behind the captions, for captions over the app;
+  `scrimUntil` is the frame it has faded out by, for a part of the scene without captions.
 
 ```tsx
 <SceneShell caption={<Caption until={beats(8)} />}>…</SceneShell>
@@ -61,6 +63,7 @@ Words that rise in one after another. Sound: `slide-stone` at a gain of 0.5, onc
 - `position`: `bottom` (default) or `top`.
 - `size`: a step of the type scale. By default 72 for the first caption and 48 for later ones.
 - `stagger`: the frames between two words (default `motion.stagger`); 1 for a hook that has to be readable at once.
+- A no-break space (`\u00a0`) in the text keeps the words on both sides of it on one line, as a name in a credit.
 
 ```tsx
 <Caption index={1} from={beats(8)} position="top" />

@@ -1,8 +1,14 @@
 import type { DemoWorld } from '../mock/world'
 import type { Rect } from './camera'
 
-/** An element of the app: by CSS selector, by its text, by role and accessible name, or a ticket's card by its number. */
-export type Target = string | { text: string } | { role: string; name?: string } | { ticket: number }
+/**
+ * An element of the app: by CSS selector, by its text, by role and accessible name, or a ticket's card by its number;
+ * with `text` as well, the element with that text inside the card.
+ */
+export type Target = string | { text: string } | { role: string; name?: string } | { ticket: number; text?: string }
+
+/** A column of the board, by its name: `column('Review')`. */
+export const column = (name: string): Target => `section[aria-label="${name}"]`
 
 export const describeTarget = (target: Target) => (typeof target === 'string' ? `"${target}"` : JSON.stringify(target))
 
@@ -17,9 +23,12 @@ function candidates(doc: Document, target: Target, world: DemoWorld): Element[] 
   if (typeof target === 'string') return [...doc.querySelectorAll(target)]
   if ('ticket' in target) {
     const tickets = Object.values(world.boardDetails ?? {}).flatMap((detail) => detail.tickets)
-    return tickets
+    const cards = tickets
       .filter(({ number }) => number === target.ticket)
       .flatMap(({ id }) => [...doc.querySelectorAll(`[data-ticket-id="${CSS.escape(id)}"]`)])
+    if (target.text === undefined) return cards
+    const text = normalize(target.text)
+    return cards.flatMap((card) => bestMatches(innermostWith(card, text), textOf, text))
   }
   if ('text' in target) {
     const text = normalize(target.text)

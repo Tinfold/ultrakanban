@@ -80,6 +80,32 @@ export function useAt(frame: number, fn: () => void) {
   }, [scene])
 }
 
+/** One action of `useTimeline`. */
+export type Step = { at: number; run: () => void }
+
+/**
+ * `useAt` for a list: runs each step's `run` once, when the scene's clock reaches its `at`. For actions made from an
+ * array (a heartbeat a beat, a checklist step a second), which can't each be a hook of their own. The list may change
+ * from one render to the next; a step keeps its place by its index.
+ */
+export function useTimeline(steps: readonly Step[]) {
+  const scene = useScene()
+  const actions = useRef<Action[]>([])
+  useLayoutEffect(() => {
+    steps.forEach(({ at, run }, i) => {
+      const action = (actions.current[i] ??= { frame: at, run, done: false })
+      action.frame = at
+      action.run = run
+      scene.actions.add(action)
+    })
+    for (const gone of actions.current.splice(steps.length)) scene.actions.delete(gone)
+  })
+  useLayoutEffect(() => {
+    const added = actions.current
+    return () => added.forEach((action) => scene.actions.delete(action))
+  }, [scene])
+}
+
 /**
  * Registers loading work of the scene: in the preview its clock holds at frame 0 until the promise settles. Pass the
  * same promise on every render (from `useState` or `useMemo`, or made outside the component).

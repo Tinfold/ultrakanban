@@ -3,6 +3,7 @@ import { describe, test } from 'node:test'
 import { CUTS } from '../config'
 import { motion } from '../stage/tokens'
 import {
+  around,
   blurAt,
   type Camera,
   cameraAt,
@@ -30,6 +31,22 @@ const nearCamera = (actual: Camera, expected: Camera) => {
 type TestShot = Omit<StopOptions, 'area'> & { rect: Rect }
 const track = (...shots: TestShot[]) =>
   shots.reduce<Stop[]>((stops, { rect, ...shot }) => [...stops, nextStop(stops, rect, { area, ...shot })], [])
+
+describe('around', () => {
+  test('is the smallest rectangle around all of them', () => {
+    assert.deepEqual(around([card, { x: 300, y: 40, width: 50, height: 20 }]), {
+      x: 20,
+      y: 40,
+      width: 380,
+      height: 150,
+    })
+  })
+
+  test('is null while one of them is missing, or with none', () => {
+    assert.equal(around([card, null]), null)
+    assert.equal(around([]), null)
+  })
+})
 
 describe('cameraOn', () => {
   test('fits the rectangle into the area, in its middle', () => {

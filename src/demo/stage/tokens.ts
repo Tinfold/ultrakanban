@@ -145,7 +145,7 @@ export const motion = {
   /** A slow zoom over a whole hold, so it has no length of its own. Linear is for this and progress bars only. */
   push: { zoom: 0.03, easing: linear },
   /** The most blur, in stage px, on the app frame at the fastest frame of a camera move; 0 switches it off. */
-  blur: 14,
+  blur: 8,
   // Cursor
   /** A short way. */
   hop: { frames: 14, easing: easeInOutCubic },

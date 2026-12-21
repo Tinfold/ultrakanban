@@ -98,6 +98,10 @@ const handlers: Handlers = {
 returns. A write without a handler answers 204 with a warning in the console: scenes mostly change the world from their
 timeline and don't need the answer.
 
+The router answers one write itself, when no handler does: `POST /boards/:id/jev-suggestion`, which the ticket dialog and
+the new-ticket form send without being asked to. It answers with the board's `jevSuggestions` from the world, or as the
+server does without a TypeSafe key (409). The story's world has Jev's answer for Lumen.
+
 ## The contract test
 
 `contract.test.ts` guards that the mock answers like the real server. The types catch a missing required field, but not a

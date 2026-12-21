@@ -79,7 +79,8 @@ The mix:
    fade in and a 1.5 s fade out. A part of a cut has it only with `--music`.
 3. **Master.** The two together, then `loudnorm` to −14 LUFS integrated in two passes: the first measures, the second
    applies the measured values (`linear=true`), so every run gives the same sound. Its true peak is aimed at −2 dBTP,
-   so that it is at most −1.5 dBTP after the AAC encoder. AAC at 192 kb/s, 48 kHz stereo, muxed in with the video
+   so that it is at most −1.5 dBTP after the AAC encoder. When reaching −14 LUFS would take the peak over that (a short
+   part with a few loud effects and no music), the gain stops at the peak instead, and the part comes out quieter. AAC at 192 kb/s, 48 kHz stereo, muxed in with the video
    stream copied as it is.
 
 **Testing it** without the real sounds: `test-sounds.mjs` writes stand-ins, a short sine beep of its own pitch for each

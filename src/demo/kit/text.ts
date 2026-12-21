@@ -4,14 +4,17 @@ export type TypeSize = keyof typeof type
 /** A piece of a word. `accent` is where it starts and ends within the accent words it is part of, from 0 to 1. */
 type Piece = { text: string; accent?: [number, number] }
 
-/** Splits a caption into words, each of one or more pieces: in `*goal*.` the word is in the accent and its stop isn't. */
+/**
+ * Splits a caption into words, each of one or more pieces: in `*goal*.` the word is in the accent and its stop isn't.
+ * A no-break space (`\u00a0`) doesn't split: the words on both sides of it stay on one line.
+ */
 export function parseWords(text: string): Piece[][] {
   const words: Piece[][] = []
   let inWord = false
   text.split('*').forEach((part, i) => {
     const isAccent = i % 2 === 1
     let at = 0
-    for (const token of part.split(/(\s+)/)) {
+    for (const token of part.split(/([^\S\u00a0]+)/)) {
       const end = at + token.length
       if (token.trim()) {
         const piece: Piece = isAccent ? { text: token, accent: [at / part.length, end / part.length] } : { text: token }

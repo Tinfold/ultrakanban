@@ -39,6 +39,17 @@ function centred(rect: Rect, area: Rect, scale: number): Camera {
 
 const centreOf = ({ x, y, width, height }: Rect) => ({ x: x + width / 2, y: y + height / 2 })
 
+/** The smallest rectangle around all of them, or null while one is missing. */
+export function around(rects: readonly (Rect | null)[]): Rect | null {
+  if (rects.length === 0 || rects.some((rect) => !rect)) return null
+  const all = rects as Rect[]
+  const x = Math.min(...all.map((rect) => rect.x))
+  const y = Math.min(...all.map((rect) => rect.y))
+  const right = Math.max(...all.map((rect) => rect.x + rect.width))
+  const bottom = Math.max(...all.map((rect) => rect.y + rect.height))
+  return { x, y, width: right - x, height: bottom - y }
+}
+
 /** Where a rectangle of the frame is on the stage. */
 export const project = ({ x, y, scale }: Camera, rect: Rect): Rect => ({
   x: x + rect.x * scale,

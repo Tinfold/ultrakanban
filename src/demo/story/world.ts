@@ -312,6 +312,7 @@ export function storyWorldAt(now: number): DemoWorld {
     plans: plan ? { [BOARD]: [listed(plan)] } : {},
     planDetails: plan ? { [PLAN]: plan } : {},
     mergePlans: { [BOARD]: mergePlan(lumen) },
+    jevSuggestions: { [BOARD]: jevSuggestion },
     agentSuggestions: Object.fromEntries(
       details.map((detail) => [detail.board.id, storySuggestion(detail.board.id, states, details)]),
     ),

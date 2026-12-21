@@ -449,6 +449,8 @@ function readingRule(probe, place) {
       if ((kind !== 'caption' && kind !== 'callout') || opacity <= 0.5 || !text) continue
       const key = `${kind}:${text}`
       const runOf = runs.get(key)
+      // The same text twice on a frame, as in a scene of two layers that each have the caption, is up once.
+      if (runOf?.at(-1).to === frame) continue
       if (runOf?.at(-1).to === frame - 1) runOf.at(-1).to = frame
       else runs.set(key, [...(runOf ?? []), { kind, text, from: frame, to: frame }])
     }

@@ -194,10 +194,15 @@ export async function mixAudio(ffmpeg, { video, audioDir, music: withMusic, requ
       return dropSound(ffmpeg, video)
     }
 
-    // Pass 2: apply the measured values, the same on every run.
+    // Pass 2: apply the measured values, the same on every run. Where the gain to the target loudness would take the
+    // peak over its own target (a few loud effects in a short part, without music), loudnorm leaves its linear mode
+    // for a dynamic one that lets that peak through: the gain then stops at the peak's target, and the part is quieter.
+    const headroom = TARGET.tp - Number(measured.input_tp)
     const apply =
-      `${loudnorm}:measured_I=${measured.input_i}:measured_TP=${measured.input_tp}:measured_LRA=${measured.input_lra}` +
-      `:measured_thresh=${measured.input_thresh}:offset=${measured.target_offset}:linear=true,aresample=${RATE}`
+      TARGET.i - Number(measured.input_i) > headroom
+        ? `volume=${headroom.toFixed(2)}dB,aresample=${RATE}`
+        : `${loudnorm}:measured_I=${measured.input_i}:measured_TP=${measured.input_tp}:measured_LRA=${measured.input_lra}` +
+          `:measured_thresh=${measured.input_thresh}:offset=${measured.target_offset}:linear=true,aresample=${RATE}`
     const part = `${video}.part`
     await run(
       ffmpeg,

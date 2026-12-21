@@ -39,8 +39,15 @@ return <AppFrame id="app" {...PHONE} world={world} route="/b/board-1" camera={ca
 | `theme`             | `dark` (default) or `light`: the app's theme and the pane's edge and shadow                |
 | `actor`             | the name of the person using the app (default `me`)                                        |
 | `storage`           | more of the app's stored settings, by the keys of `src/lib/storage.ts`, as values not JSON |
+| `scrollTo`          | a target brought to the middle of what it scrolls in before the app counts as started      |
 
 - What the app starts with is read once. Change the world with `update` afterwards.
+- `scrollTo` is for a board wider than the frame: `scrollTo={column('Review')}` (from `targets.ts`) has the board
+  scrolled sideways to Review on frame 0 and for the camera's first shot. A scroll from a `useAt` at frame 0 would only
+  be drawn on frame 1, after the first shot was measured.
+- The app's own CSS animations and transitions (a dialog fading in, a menu zooming) run on the scene's clock: each is
+  paused and set to the time since the frame it appeared on, so it takes the same frames every time. What is already
+  there when the scene starts, such as a dialog its route opens while the scene is mounted early, is shown as it ends.
 - Starting it is loading work of the scene, done when the app has drawn its first data and stopped changing.
 - Every frame has a `localStorage` of its own, in memory. Frames don't change each other's theme, each one starts clean,
   and the browser's real storage is never touched.
@@ -57,12 +64,12 @@ at a scale of at most 3. `useSafeArea()` is the area `useCamera` takes by defaul
 `useCamera(id, shots)` gives the camera of the current frame. A shot is `{ at, to }`, in the order of `at` (frames of the
 scene), with these options:
 
-| option                        | what it does                                                              |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| `to`                          | `'wide'` (the whole frame), a target (below), or a rectangle of the frame |
-| `move`, `frames`              | another move or length than the usual one                                 |
-| `push: false`                 | the camera stands still after this shot                                   |
-| `area`, `padding`, `maxScale` | as for `cameraOn`                                                         |
+| option                        | what it does                                                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `to`                          | `'wide'` (the whole frame), a target (below), a list of targets (the rectangle around them all), or a rectangle of the frame; `null` waits, for a rectangle worked out from the app before it has started |
+| `move`, `frames`              | another move or length than the usual one                                                                                                                                                                 |
+| `push: false`                 | the camera stands still after this shot                                                                                                                                                                   |
+| `area`, `padding`, `maxScale` | as for `cameraOn`                                                                                                                                                                                         |
 
 The first shot is where the camera starts. A target is measured once, on the frame its move starts. If the app doesn't
 have it yet, the camera waits for it and says so in the console. A change made with `update` or a click is drawn a moment
@@ -118,6 +125,9 @@ The component using it renders on every frame. Read rectangles while rendering; 
 | `scrollTo(target or y)`          | brings an element to the middle, or scrolls the page (or the open dialog) down to `y` |
 | `update(fn)`                     | changes the world, which reaches the app as a live update                             |
 
+The app draws what an action or an `update` changes on the next frame (`APP_LAG`): make it `APP_LAG` frames before the
+beat its result should land on, and play its sound on the beat.
+
 ### Targets
 
 | target                              | what it finds                                                                |
@@ -126,6 +136,9 @@ The component using it renders on every frame. Read rectangles while rendering; 
 | `{ text: 'Add ticket' }`            | the smallest element with this text: exactly, or else as a part of its text  |
 | `{ role: 'button', name: 'Theme' }` | by ARIA role and accessible name, found the same way; `name` can be left out |
 | `{ ticket: 12 }`                    | a ticket's card on the board, by its number                                  |
+| `{ ticket: 12, text: '2/4' }`       | the smallest element with this text inside that card, found as `text` is     |
+
+`column('Review')` is the selector of a column of the board.
 
 Of several, it is the first one that is visible and not behind an open dialog. Case doesn't matter.
 

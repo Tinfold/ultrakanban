@@ -15,7 +15,7 @@ export const STORYBOARD: StoryboardRow[] = [
     id: '01-hook',
     title: 'Hook',
     long: {
-      seconds: 12,
+      seconds: 14,
       captions: [
         'Five agents. Five terminals.',
         'Who is doing what? *Nobody knows.*',

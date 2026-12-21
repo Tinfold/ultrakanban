@@ -18,6 +18,14 @@ test('a caption splits into words, with the accent running through its phrase', 
   assert.deepEqual(words[3], [{ text: 'goal', accent: [4 / 8, 1] }, { text: '.' }])
 })
 
+test('a no-break space keeps two words together', () => {
+  const words = parseWords('Music by Kevin\u00a0MacLeod.')
+  assert.deepEqual(
+    words.map((word) => word.map(({ text }) => text).join('')),
+    ['Music', 'by', 'Kevin\u00a0MacLeod.'],
+  )
+})
+
 test('display type takes the largest size that fits', () => {
   const [long, short] = [titleRect(CUTS.long).width, titleRect(CUTS.short).width]
   assert.equal(fitSize('Merge.', long), 160)

@@ -107,6 +107,10 @@ export async function openFilm(browser, { origin, cut, scene, from, scale, fail 
     await window.__demo.ready
     window.__demo.start()
   })
+  // The clock starts on the tick after `start`, at frame 0, without counting the time before it. Without this tick the
+  // film's frame 0 would only be drawn by `step` of the video's frame 1, and every picture would come a frame after its
+  // sound and its bar line.
+  await step(0)
 
   return {
     ...info,

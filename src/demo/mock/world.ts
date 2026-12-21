@@ -8,6 +8,7 @@ import type {
   BoardDiskBreakdown,
   BoardSummary,
   ClaudeUsage,
+  JevSuggestion,
   LiveRun,
   LocalCommit,
   LocalPullRequestDetail,
@@ -66,6 +67,11 @@ export interface DemoWorld {
   readonly localPullRequests?: ById<readonly DemoLocalPullRequest[]>
   /** By board id. */
   readonly agentSuggestions?: ById<AgentSuggestion>
+  /**
+   * By board id: Jev's answer to `POST /boards/:id/jev-suggestion`, which the ticket dialog and the new-ticket form send.
+   * A board without one answers as the server does without a TypeSafe key.
+   */
+  readonly jevSuggestions?: ById<JevSuggestion>
   /** By board id. */
   readonly diskUsage?: ById<BoardDiskBreakdown>
   readonly overviews?: Readonly<Partial<Record<OverviewRange, Overview>>>

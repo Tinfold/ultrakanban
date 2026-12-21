@@ -25,6 +25,8 @@ agent is doing right now. A ticket holds its description, the agent's plan, comm
 adds up the work across all boards: Claude plan usage, cycle time, review wait, time worked and tokens per agent and
 model.
 
+There is also a [demo video](docs/demo-video.md) made from the real app: how to preview, render and change it.
+
 ## Install
 
 You need a [GitHub](https://github.com) account and, for the agents, a Claude plan (Pro or Max) or Console account.

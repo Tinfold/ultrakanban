@@ -56,7 +56,7 @@ const CANDIDATES = [
     sha256: '40b1af74145cedac77814d060155ad4658e04efa14d1b649decedc98fbb25f69',
     bpm: 120,
     downbeat: 0.018,
-    start: { long: 0, short: 60 },
+    start: { long: 0, short: 160 },
   },
   {
     ...INCOMPETECH,
