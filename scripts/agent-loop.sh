@@ -272,8 +272,8 @@ PLAN_EFFORT=${PLAN_EFFORT:-high}
 INFRA_PATTERN='billing|spending limit|payments have failed|account is locked|account has been locked'
 INFRA_PATTERN+='|was not started|minutes quota|exceeded .*(minutes|quota)'
 # What claude prints when the account is out of Claude usage, e.g. "You've hit your session limit · resets 2:50pm
-# (America/New_York)".
-USAGE_LIMIT_PATTERN="hit your [a-z -]*limit|usage limit|limit reached|out of (extra )?usage"
+# (America/New_York)" or "You've hit your 5-hour limit · resets 5:20am (America/New_York)".
+USAGE_LIMIT_PATTERN="hit your [a-z0-9 -]*limit|usage limit|limit reached|out of (extra )?usage"
 # What claude prints when a run on the API key (AGENT_API_KEY) is out of API credits.
 API_CREDIT_PATTERN="credit balance is too low|insufficient credit"
 STATE_DIR=${STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ultrakanban-agent-loop/$BOARD-${AGENT//\//_}}
