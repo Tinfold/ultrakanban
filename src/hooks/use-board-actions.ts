@@ -229,6 +229,13 @@ export function useBoardActions(boardId: string) {
         if (ticket) toast.success('Plan approved; the agent will carry on')
         return ticket
       },
+      /** Sends a repeating ticket back to be worked again now, rather than when its time comes. */
+      repeatTicket: async (ticketId: string) => {
+        const ticket = await run(() => api.repeatTicket(ticketId), undefined, updates.addTicket)
+        await queryClient.invalidateQueries({ queryKey: queryKeys.activity(ticketId) })
+        if (ticket) toast.success(`Sent ${ticketRef(ticket.number)} back to run again`)
+        return ticket
+      },
       /**
        * Asks the agent run working the ticket to stop. Its loop stops it at its next check of the ticket (within half a
        * minute), keeping what it has done, and resumes it where it left off once there is new feedback, such as a

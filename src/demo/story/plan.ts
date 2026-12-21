@@ -258,6 +258,7 @@ const proposal = (tickets: Proposed[], questions: string[]): PlanProposal => ({
     estimate: ticket.estimate,
     agentModel: ticket.own && WORKERS[ticket.own].model,
     agentEffort: ticket.own && WORKERS[ticket.own].effort,
+    repeat: null,
   })),
   questions,
 })

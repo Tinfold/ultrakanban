@@ -39,6 +39,7 @@ import { swatch } from '@/lib/colors'
 import { autoMergeLabel, boardDockerLabel, dockerLabel, toISODate, ultracodeLabel } from '@/lib/format'
 import { PRIORITIES_DESC, PRIORITY_LABELS } from '@/lib/priority'
 import { cn } from '@/lib/utils'
+import { isRepeatingTag } from '@/lib/workflow'
 import { useBoardContext } from '../board/board-context'
 
 /** Every picker takes its trigger element as `children`, so callers control how the value is displayed. */
@@ -354,11 +355,18 @@ export function DueDatePicker({ value, onChange, children }: PickerProps<string 
   )
 }
 
-export function TagPicker({ value, onChange, children }: PickerProps<string[]>) {
+interface TagPickerProps extends PickerProps<string[]> {
+  /** Whether the ticket repeats, which is what gives it the `repeating` tag. */
+  repeats: boolean
+}
+
+export function TagPicker({ value, onChange, repeats, children }: TagPickerProps) {
   const { detail, actions } = useBoardContext()
   const [search, setSearch] = useState('')
   const typed = search.trim()
-  const canCreate = typed && !detail.tags.some((tag) => tag.name.toLowerCase() === typed.toLowerCase())
+  const typedRepeating = isRepeatingTag({ name: typed })
+  const canCreate =
+    typed && !typedRepeating && !detail.tags.some((tag) => tag.name.toLowerCase() === typed.toLowerCase())
 
   const toggle = (tagId: string) =>
     onChange(value.includes(tagId) ? value.filter((id) => id !== tagId) : [...value, tagId])
@@ -372,19 +380,28 @@ export function TagPicker({ value, onChange, children }: PickerProps<string[]>) 
   return (
     <Popover onOpenChange={() => setSearch('')}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align="start" className="w-60 p-0">
+      <PopoverContent align="start" className="w-68 p-0">
         <Command>
           <CommandInput placeholder="Search or create tag…" value={search} onValueChange={setSearch} />
           <CommandList>
-            {!canCreate && <CommandEmpty>No tags yet. Type to create one.</CommandEmpty>}
+            {!canCreate && (
+              <CommandEmpty>
+                {typedRepeating ? 'Set by Repeat, on tickets that repeat.' : 'No tags yet. Type to create one.'}
+              </CommandEmpty>
+            )}
             <CommandGroup>
-              {detail.tags.map((tag) => (
-                <CommandItem key={tag.id} value={tag.name} onSelect={() => toggle(tag.id)}>
-                  <ColorDot color={tag.color} />
-                  <span className="truncate">{tag.name}</span>
-                  <CheckIcon className={cn('ml-auto', !value.includes(tag.id) && 'invisible')} />
-                </CommandItem>
-              ))}
+              {detail.tags.map((tag) => {
+                const automatic = isRepeatingTag(tag)
+                const checked = automatic ? repeats : value.includes(tag.id)
+                return (
+                  <CommandItem key={tag.id} value={tag.name} disabled={automatic} onSelect={() => toggle(tag.id)}>
+                    <ColorDot color={tag.color} />
+                    <span className="truncate">{tag.name}</span>
+                    {automatic && <span className="shrink-0 text-xs text-muted-foreground">set by Repeat</span>}
+                    <CheckIcon className={cn('ml-auto', !checked && 'invisible')} />
+                  </CommandItem>
+                )
+              })}
               {canCreate && (
                 <CommandItem value={`__create ${typed}`} onSelect={create}>
                   <PlusIcon />

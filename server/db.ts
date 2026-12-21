@@ -687,6 +687,13 @@ export const MIGRATIONS = [
   -- the loop's MAX_BUILD_GB.
   ALTER TABLE boards ADD COLUMN agent_max_build_gb INTEGER;
   `,
+  // Repeating tickets: the setting as JSON {schedule, timeZone, end}, how many times the ticket was sent back, and when
+  // repeat was turned on or its schedule or time zone last changed.
+  `
+  ALTER TABLE tickets ADD COLUMN repeat TEXT;
+  ALTER TABLE tickets ADD COLUMN repeat_runs INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tickets ADD COLUMN repeat_since TEXT;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'

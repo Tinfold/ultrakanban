@@ -49,6 +49,7 @@ import {
   recordHeartbeat,
   endRun,
   releaseTicket,
+  repeatTicket,
   requestStop,
   submitForReview,
   updateTicket,
@@ -180,6 +181,8 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
       const input = await readJson(c, moveTicketSchema)
       return c.json(transaction(() => moveTicket(c.req.param('ticketId'), input, actorOf(c))))
     })
+    // Takes no body (any is ignored): sends a repeating ticket back now rather than when its time comes.
+    .post('/:ticketId/repeat', (c) => c.json(transaction(() => repeatTicket(c.req.param('ticketId'), actorOf(c)))))
     .post('/:ticketId/claim', async (c) => {
       const input = await readJson(c, claimTicketSchema)
       const ticket = transaction(() => claimTicket(c.req.param('ticketId'), input))

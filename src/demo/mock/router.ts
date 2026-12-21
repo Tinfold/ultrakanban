@@ -153,6 +153,7 @@ function exportBoard(world: DemoWorld, id: string): BoardExport {
       agentDocker: ticket.agentDocker,
       noAutoMerge: ticket.noAutoMerge,
       agentUltracode: ticket.agentUltracode,
+      repeat: ticket.repeat,
       pullRequest:
         ticket.pullRequest && !parseLocalPullRequestUrl(ticket.pullRequest.url)
           ? { url: ticket.pullRequest.url, state: ticket.pullRequest.state, title: ticket.pullRequest.title }

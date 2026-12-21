@@ -168,6 +168,12 @@ person reads it and closes the ticket. Open a pull request only if the ticket al
 **A parent whose sub-tickets are all finished needs no pull request either** when nothing is left to do: check the
 sub-tickets did what it asked, then submit it with a summary as the comment and no `pullRequest`.
 
+**Repeating tickets** (`repeat` set) are worked again each time the board sends them back from the done column. When
+`repeat.runs` is above 0, the activity before the latest `repeated` entry is from earlier runs: background, not work
+done for this run. Do the work again from the current default branch, on a new branch with a new name and a new pull
+request. With nothing to change, or research rather than a code change as the result, submit it with no `pullRequest`
+and a `comment` on what you checked, what you found and did not find, and why.
+
 ## 7. Answer review feedback
 
 After submitting, check both places for feedback until the pull request is merged or you are told to stop.
@@ -269,6 +275,17 @@ curl -s -X POST $KANBAN/api/boards/$BOARD/tickets \
   -d '{"title":"...","description":"markdown, use - [ ] for steps","column":"Todo","priority":"high","tags":["bug"],"agentModel":"sonnet","agentEffort":"medium"}'
 ```
 
+To have a ticket worked again and again, add `repeat`: a `schedule`, either an interval
+(`{"kind":"interval","every":2,"unit":"weeks"}`; `minutes`, `hours`, `days`, `weeks` or `months`) or a five-field cron
+expression (`{"kind":"cron","expression":"0 9 * * 1"}`, Mondays at 9:00); optionally a `timeZone` (IANA name, else the
+server's) and an `end` (`{"after":5}` repeats or `{"on":"2027-06-30"}`, else never):
+
+```json
+"repeat": { "schedule": { "kind": "cron", "expression": "0 9 * * 1" }, "timeZone": "Europe/Berlin" }
+```
+
+It goes back to Todo only from the done column, and can't be a sub-ticket or have any.
+
 ### Choosing the model and effort
 
 Pick `agentModel` and `agentEffort` for each ticket you file: the board's agent works it with them, so the cheapest
@@ -361,7 +378,13 @@ change no code while planning: read the repository as much as you need, nothing 
         "agentEffort": "medium"
       },
       { "key": "T2", "title": "Settings toggle", "description": "…", "epic": "E1", "blockedBy": ["T1", "#12"] },
-      { "key": "T3", "title": "Toggle docs", "description": "…", "parent": "T2" }
+      { "key": "T3", "title": "Toggle docs", "description": "…", "parent": "T2" },
+      {
+        "key": "T4",
+        "title": "Monthly dependency update",
+        "description": "…",
+        "repeat": { "schedule": { "kind": "cron", "expression": "0 9 1 * *" }, "timeZone": "Europe/Berlin" }
+      }
     ],
     "questions": ["Should the theme follow the system setting by default?"]
   },
@@ -379,6 +402,13 @@ change no code while planning: read the repository as much as you need, nothing 
   Colors: gray, red, orange, amber, green, teal, blue, indigo, violet, pink. `priority`: none, low, medium, high,
   urgent. `estimate`: S, M, L. `agentModel`/`agentEffort`: set them on every ticket, from what that ticket takes (see
   "Choosing the model and effort").
+- **`repeat`** makes a ticket repeat, such as a monthly dependency update: `{ "schedule", "timeZone"?, "end"? }`, as
+  on any ticket. `schedule` is `{ "kind": "cron", "expression": "0 9 1 * *" }` (five fields: here 09:00 on the 1st of
+  each month) or `{ "kind": "interval", "every": 2, "unit": "weeks" }` (minutes, hours, days, weeks or months, counted
+  from when it is done); `end` is `{ "after": 5 }` repeats or `{ "on": "YYYY-MM-DD" }`. Propose one only when the goal
+  calls for recurring work, and say in the body how often it runs and why. For set times, use the time zone the goal
+  gives; if it gives none, leave `timeZone` out and say in the body that the server's applies. The first run isn't
+  scheduled: it is worked like any other new ticket. A repeating ticket can't have a `parent` or sub-tickets.
 - **Granularity**: `coarse` is a handful of big tickets; `balanced` is tickets one agent run can finish in one pull
   request; `fine` is small, independent steps that can run in parallel.
 - Each ticket is worked later by an agent that never saw the plan: its description must stand on its own, with

@@ -72,6 +72,12 @@ export const AGENT_IDLE_MINUTES = 10
 export const QUESTION_TAG = 'question'
 
 /**
+ * Name of the tag (case-insensitive) every ticket that repeats has, and no other (see `Ticket.repeat`): the board adds
+ * and removes it as the setting changes. The tag itself doesn't make a ticket repeat.
+ */
+export const REPEATING_TAG = 'repeating'
+
+/**
  * Name of the column (case-insensitive) where tickets nobody will work on go, e.g. when their pull request was closed
  * without merging. Sub-tickets there don't count towards their parent's progress.
  */
@@ -731,6 +737,40 @@ export interface Epic {
   updatedAt: string
 }
 
+export const REPEAT_UNITS = ['minutes', 'hours', 'days', 'weeks', 'months'] as const
+export type RepeatUnit = (typeof REPEAT_UNITS)[number]
+
+/** Most units an interval can have, and most repeats after which a repeat can end. */
+export const REPEAT_MAX = 365
+
+export type RepeatSchedule =
+  /** Counted from when the ticket entered the done column. */
+  | { kind: 'interval'; every: number; unit: RepeatUnit }
+  /** Five fields: minute, hour, day of month, month and day of week. */
+  | { kind: 'cron'; expression: string }
+
+/** After a number of repeats, or on a last day (YYYY-MM-DD, in the repeat's time zone). */
+export type RepeatEnd = { after: number } | { on: string }
+
+/**
+ * A ticket's repeat setting: once it is in the board's done column and its time comes, the board sends it back to
+ * `TODO_COLUMN` with a clean slate, for the agent to claim again.
+ */
+export interface Repeat {
+  schedule: RepeatSchedule
+  /** IANA name, e.g. `Europe/Berlin`. */
+  timeZone: string
+  /** When it stops repeating; null when it never does. The setting stays once it has ended. */
+  end: RepeatEnd | null
+  /** How many times the ticket was sent back since repeat was turned on. */
+  runs: number
+  /**
+   * When it is sent back next: the first run after it entered the done column, or after its repeat was turned on or
+   * rescheduled if that was later. Null outside the done column, and once the repeat has ended.
+   */
+  nextAt: string | null
+}
+
 export interface Ticket {
   id: string
   boardId: string
@@ -760,6 +800,8 @@ export interface Ticket {
    * workflows for the work, which costs far more usage. Runs only to fix merge conflicts or failing CI never use it.
    */
   agentUltracode: boolean
+  /** When it is sent back from the done column to be worked again; null when it doesn't repeat. */
+  repeat: Repeat | null
   tagIds: string[]
   pullRequest: PullRequest | null
   position: number
@@ -773,7 +815,8 @@ export interface Ticket {
   run: AgentRun | null
   /**
    * When its agent started waiting on a person: set while the newest comment is from its assignee, or its assignee's
-   * plan is newer than every comment and waits for approval, and it's worked (not in review or done).
+   * plan is newer than every comment and waits for approval, and it's worked (not in review or done). Comments and
+   * plans from before a repeating ticket was last sent back don't count.
    */
   waitingSince: string | null
   /** The size its agent estimated it at in its latest plan (`POST /tickets/:id/plan`); null before it posted one. */
@@ -1041,6 +1084,11 @@ export interface PlanTicket {
   /** The model and effort the board's agent should work it at; null follows the board. */
   agentModel: string | null
   agentEffort: AgentEffort | null
+  /**
+   * When it repeats, as `repeat` is set on a ticket (without a `timeZone`, the server's applies); null or left out (as
+   * in revisions stored before plans had it) when it doesn't.
+   */
+  repeat?: (Pick<Repeat, 'schedule'> & Partial<Pick<Repeat, 'timeZone' | 'end'>>) | null
 }
 
 /** What approving a plan creates: the structured part of a revision, which its markdown body explains. */
@@ -1184,6 +1232,8 @@ export type Activity =
   | ActivityBase<'released', { assignee: string }>
   /** Archived with the rest of `column` (`POST /columns/:id/archive`). */
   | ActivityBase<'archived', { column: string }>
+  /** A repeating ticket was sent back to be worked again, by `schedule` or a person; `run` is `Repeat.runs` since. */
+  | ActivityBase<'repeated', { run: number }>
   /** `pullRequestComment`: the URL of the same comment posted on the pull request. */
   | ActivityBase<'comment', { body: string; pullRequestComment?: string }>
   | ActivityBase<'plan', { body: string; estimate: TicketSize; held: boolean }>
@@ -1203,6 +1253,7 @@ export const ACTIVITY_TYPES = [
   'claimed',
   'released',
   'archived',
+  'repeated',
   'comment',
   'plan',
   'approved',

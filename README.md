@@ -2,8 +2,9 @@
 
 A fast, keyboard-friendly kanban board for people **and** AI agents. Claude Code agents claim tickets, post plans, open
 pull requests and answer review feedback; tickets move to Done when their pull request is merged. Other agents (Codex,
-Gemini CLI, local models) can work it through the same API. Multiple boards, checklists, epics, sub-tickets, an
-overview dashboard, and an atomic JSON API backed by SQLite.
+Gemini CLI, local models) can work it through the same API. Multiple boards, checklists, epics, sub-tickets,
+[repeating tickets](docs/agents.md#repeating-tickets) on a schedule, an overview dashboard, and an atomic JSON API
+backed by SQLite.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-dark.png">

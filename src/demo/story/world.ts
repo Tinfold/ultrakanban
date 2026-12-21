@@ -210,6 +210,7 @@ export function storyWorldAt(now: number): DemoWorld {
       agentDocker: null,
       noAutoMerge: ticket.noAutoMerge ?? false,
       agentUltracode: false,
+      repeat: null,
       tagIds: (ticket.tags ?? []).map((name) => tagIds.get(name)!),
       pullRequest: state.pullRequest && { ...state.pullRequest, checkedAt: iso(Math.max(state.checkedAt, now - 1.1)) },
       position: 0,

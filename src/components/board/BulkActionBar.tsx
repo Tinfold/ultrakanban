@@ -27,7 +27,7 @@ import {
 import type { BulkChange } from '@/lib/board-updates'
 import { swatch } from '@/lib/colors'
 import { PRIORITIES_DESC, PRIORITY_LABELS } from '@/lib/priority'
-import { requiresMergedPullRequest } from '@/lib/workflow'
+import { isRepeatingTag, requiresMergedPullRequest } from '@/lib/workflow'
 import { EffortPicker, ModelPicker } from '@/components/ticket/pickers'
 import { useBoardContext } from './board-context'
 
@@ -133,6 +133,7 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
             return (
               <DropdownMenuCheckboxItem
                 key={tag.id}
+                disabled={isRepeatingTag(tag)}
                 checked={all ? true : tagged > 0 ? 'indeterminate' : false}
                 // Stay open, to change several tags in a row.
                 onSelect={(event) => {
@@ -142,6 +143,7 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
               >
                 <ColorDot color={tag.color} />
                 <span className="truncate">{tag.name}</span>
+                {isRepeatingTag(tag) && <span className="shrink-0 text-xs text-muted-foreground">set by Repeat</span>}
                 {tagged > 0 && !all && (
                   <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                     {tagged}/{count}

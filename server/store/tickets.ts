@@ -1,4 +1,5 @@
 import { basename } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import {
   AGENT_IDLE_MINUTES,
   type AgentEffort,
@@ -23,6 +24,8 @@ import {
   type PullRequestState,
   needsApproval,
   QUESTION_TAG,
+  type Repeat,
+  REPEATING_TAG,
   reserveFor,
   type CompactTicket,
   type Ticket,
@@ -31,7 +34,8 @@ import {
   workerModel,
 } from '../../shared/domain.ts'
 import { BLOCKED_TAG, parseBlockers } from '../../shared/blockers.ts'
-import { parseChecklist, setChecklistItem } from '../../shared/checklist.ts'
+import { parseChecklist, setChecklistItem, uncheckAll } from '../../shared/checklist.ts'
+import { localTimeZone, nextRepeat } from '../../shared/repeat.ts'
 import type {
   ApprovePlanInput,
   BulkTicketsInput,
@@ -64,7 +68,7 @@ import {
   workflowColumns,
 } from './columns.ts'
 import { resolveEpic } from './epics.ts'
-import { resolveTags } from './tags.ts'
+import { createTag, findTag, resolveTags } from './tags.ts'
 
 interface TicketRow {
   id: string
@@ -113,6 +117,13 @@ interface TicketRow {
   archive_days: number | null
   parent_id: string | null
   epic_id: string | null
+  /** JSON `RepeatSetting`; null when the ticket doesn't repeat. */
+  repeat: string | null
+  repeat_runs: number
+  /** When repeat was turned on, or its schedule or time zone last changed. */
+  repeat_since: string | null
+  /** 1 while the ticket is in the board's done column. */
+  in_done: number
   subtickets_total: number
   subtickets_done: number
   tag_ids: string | null
@@ -127,7 +138,8 @@ interface TicketRow {
 /**
  * When the ticket's agent started waiting for a person: the newest comment on it is from its assignee, or the newest
  * of its comments is its assignee's plan and that waits for approval, while it's worked (not in the review or done
- * column, and its pull request wasn't closed). Null when it isn't waiting. Needs the ticket as `t`.
+ * column, and its pull request wasn't closed). Null when it isn't waiting, as when a repeating ticket was sent back
+ * since: that comment or plan was about its last run. Needs the ticket as `t`.
  */
 export const WAITING_SINCE = `
   (SELECT CASE WHEN (a.actor = t.assignee OR a.actor = substr(t.assignee, 1, instr(t.assignee || '/', '/') - 1)
@@ -135,7 +147,7 @@ export const WAITING_SINCE = `
                          OR a.actor LIKE substr(t.assignee, 1, instr(t.assignee || '/', '/') - 1) || '/%')
                         AND (a.type = 'comment' OR t.approval = 'pending') THEN a.created_at END
    FROM activity a JOIN boards b ON b.id = t.board_id
-   WHERE a.ticket_id = t.id AND a.type IN ('comment', 'plan')
+   WHERE a.ticket_id = t.id AND a.type IN ('comment', 'plan', 'repeated')
      AND t.column_id IS NOT b.review_column_id AND t.column_id IS NOT b.done_column_id AND t.pr_state != 'closed'
    ORDER BY a.id DESC LIMIT 1)`
 
@@ -161,6 +173,7 @@ const SELECT_TICKETS = `
     ${WAITING_SINCE} AS waiting_since,
     (SELECT count(*) ${SUBTICKETS}) AS subtickets_total,
     (SELECT count(*) ${SUBTICKETS} AND ${SUBTICKET_DONE}) AS subtickets_done,
+    EXISTS (SELECT 1 FROM boards WHERE id = t.board_id AND done_column_id = t.column_id) AS in_done,
     (SELECT archive_done_days FROM boards WHERE id = t.board_id AND done_column_id = t.column_id) AS archive_days,
     (SELECT auto_merge FROM boards WHERE id = t.board_id AND review_column_id = t.column_id) AS auto_merge_on
   FROM tickets t`
@@ -225,6 +238,23 @@ function autoMergeWaitOf(row: TicketRow): AutoMergeWait | null {
   }
 }
 
+/** What is stored of a ticket's repeat setting; the rest of `Repeat` is counted or worked out. */
+type RepeatSetting = Pick<Repeat, 'schedule' | 'timeZone' | 'end'>
+
+/** The ticket's repeat setting, with its next run worked out (see `Repeat.nextAt`). */
+function repeatOf(row: TicketRow): Repeat | null {
+  if (!row.repeat) return null
+  const repeat = { ...(JSON.parse(row.repeat) as RepeatSetting), runs: row.repeat_runs }
+  if (!row.in_done) return { ...repeat, nextAt: null }
+  const from = row.repeat_since && row.repeat_since > row.moved_at ? row.repeat_since : row.moved_at
+  try {
+    return { ...repeat, nextAt: nextRepeat(repeat, new Date(from))?.toISOString() ?? null }
+  } catch {
+    // Checked when it was set, but e.g. on a server that knew more time zones: it never runs, rather than fail the board.
+    return { ...repeat, nextAt: null }
+  }
+}
+
 const toTicket = (row: TicketRow): Ticket => ({
   id: row.id,
   boardId: row.board_id,
@@ -240,6 +270,7 @@ const toTicket = (row: TicketRow): Ticket => ({
   agentDocker: row.agent_docker === null ? null : row.agent_docker === 1,
   noAutoMerge: row.no_auto_merge === 1,
   agentUltracode: row.agent_ultracode === 1,
+  repeat: repeatOf(row),
   tagIds: row.tag_ids ? row.tag_ids.split(',') : [],
   pullRequest: row.pr_url ? toPullRequest(row.pr_url, row) : null,
   position: row.position,
@@ -424,6 +455,56 @@ function setTags(ticketId: string, tagIds: string[]) {
   for (const tagId of tagIds) sql.run('INSERT INTO ticket_tags (ticket_id, tag_id) VALUES (?, ?)', ticketId, tagId)
 }
 
+/**
+ * The tags a ticket gets: `refs`, but `REPEATING_TAG` if and only if it repeats, whatever `refs` say. Creates the tags
+ * the board doesn't have yet.
+ */
+function tagsFor(boardId: string, refs: string[], repeats: boolean): string[] {
+  const others = refs.filter((ref) => ref.toLowerCase() !== REPEATING_TAG)
+  const marker = findTag(boardId, REPEATING_TAG)?.id
+  const tagIds = resolveTags(boardId, others, { create: true }).filter((tagId) => tagId !== marker)
+  return repeats ? [...tagIds, marker ?? createTag(boardId, { name: REPEATING_TAG, color: 'teal' }).id] : tagIds
+}
+
+/** Turns down a ticket that repeats and is, or would become, a sub-ticket or the parent of one. */
+function assertRepeatFits(ticket: { id: string | null; parentId: string | null; repeats: boolean }) {
+  const parentRepeats = ticket.parentId !== null && getTicket(ticket.parentId).repeat !== null
+  const isParent =
+    ticket.repeats && ticket.id && sql.get('SELECT 1 FROM tickets WHERE parent_id = ? LIMIT 1', ticket.id)
+  if (parentRepeats) throw conflict('repeating_subtickets', "A repeating ticket can't have sub-tickets")
+  if (isParent) throw conflict('repeating_subtickets', "A ticket with sub-tickets can't repeat")
+  if (ticket.repeats && ticket.parentId) throw conflict('repeating_subtickets', "A sub-ticket can't repeat")
+}
+
+/**
+ * Sets when the ticket repeats, or with `null` that it doesn't. Turning it on starts the run count from 0. Returns
+ * whether that changed anything.
+ */
+function setRepeat(ticket: Ticket, input: NonNullable<UpdateTicketInput['repeat']> | null): boolean {
+  const { repeat: current } = ticket
+  if (!input) {
+    if (current) updateRow('tickets', ticket.id, { repeat: null, repeat_runs: 0, repeat_since: null })
+    return current !== null
+  }
+  const setting: RepeatSetting = {
+    schedule: input.schedule,
+    timeZone: input.timeZone ?? localTimeZone(),
+    end: input.end ?? null,
+  }
+  const rescheduled =
+    !current || current.timeZone !== setting.timeZone || !isDeepStrictEqual(current.schedule, setting.schedule)
+  if (!rescheduled && isDeepStrictEqual(current.end, setting.end)) return false
+  // A new end alone doesn't restart the wait for the next run.
+  updateRow('tickets', ticket.id, {
+    repeat: JSON.stringify(setting),
+    repeat_since: rescheduled ? now() : undefined,
+  })
+  return true
+}
+
+/** Sets how many times a repeating ticket was sent back (used when importing). */
+export const setRepeatRuns = (id: string, runs: number) => updateRow('tickets', id, { repeat_runs: runs })
+
 /** Places a ticket at `position` in a column (end of column by default), reindexing siblings. */
 function place(ticket: Ticket, columnId: string, position?: number) {
   const ids = sql
@@ -504,22 +585,27 @@ function assertHeldBy(ticket: Ticket, agent: string) {
 }
 
 /**
- * The board's done column only accepts tickets whose pull request is merged, and without a pull request questions
- * and tickets whose sub-tickets are all finished, unless forced.
+ * The board's done column only accepts tickets whose pull request is merged, and without a pull request questions,
+ * repeating tickets and tickets whose sub-tickets are all finished, unless forced.
  */
 function assertCanEnter(
-  ticket: Pick<Ticket, 'boardId' | 'pullRequest' | 'subtickets'> & { id: string | null; columnId: string | null },
+  ticket: Pick<Ticket, 'boardId' | 'pullRequest' | 'subtickets'> & {
+    id: string | null
+    columnId: string | null
+    repeat: object | null
+  },
   target: Column,
   force = false,
 ) {
   if (force || target.id === ticket.columnId || ticket.pullRequest?.state === 'merged') return
   if (target.id !== workflowColumns(ticket.boardId).done?.id) return
-  if (!ticket.pullRequest && (subticketsFinished(ticket) || (ticket.id && isQuestion(ticket.id)))) return
+  const needsNone = ticket.repeat || subticketsFinished(ticket) || (ticket.id && isQuestion(ticket.id))
+  if (!ticket.pullRequest && needsNone) return
   throw conflict(
     'pull_request_not_merged',
     ticket.pullRequest
       ? `Tickets enter "${target.name}" when their pull request is merged; ${ticket.pullRequest.url} is ${ticket.pullRequest.state}. It will move automatically once merged.`
-      : `Tickets enter "${target.name}" only with a merged pull request, or without one as questions (tagged "${QUESTION_TAG}") or once all their sub-tickets are finished. Link one with POST /api/tickets/:id/review.`,
+      : `Tickets enter "${target.name}" only with a merged pull request, or without one as questions (tagged "${QUESTION_TAG}"), when they repeat, or once all their sub-tickets are finished. Link one with POST /api/tickets/:id/review.`,
   )
 }
 
@@ -586,8 +672,15 @@ export function createTicket(boardId: string, input: CreateTicketInput, actor: s
   touchBoard(boardId)
   const column = input.column ? resolveColumn(boardId, input.column) : listColumns(boardId)[0]
   if (!column) throw badRequest('Board has no columns; create a column first')
-  assertCanEnter({ id: null, boardId, columnId: null, pullRequest: null, subtickets: null }, column, input.force)
+  // A pull request linked right away still has to be merged first.
+  const repeat = (!input.pullRequest && input.repeat) || null
+  assertCanEnter(
+    { id: null, boardId, columnId: null, pullRequest: null, subtickets: null, repeat },
+    column,
+    input.force,
+  )
   const parentId = parentFor(boardId, null, input.parent ?? null)
+  assertRepeatFits({ id: null, parentId, repeats: Boolean(input.repeat) })
   // A sub-ticket joins its parent's epic unless told otherwise.
   const epicId =
     input.epic !== undefined
@@ -630,7 +723,8 @@ export function createTicket(boardId: string, input: CreateTicketInput, actor: s
   logActivity(id, actor, 'created', { column: column.name })
   wakeForClaimable(boardId, column.name, input.assignee ?? null)
   if (input.position !== undefined) place(getTicket(id), column.id, input.position)
-  if (input.tags) setTags(id, resolveTags(boardId, input.tags, { create: true }))
+  if (input.repeat) setRepeat(getTicket(id), input.repeat)
+  setTags(id, tagsFor(boardId, input.tags ?? [], Boolean(input.repeat)))
   if (input.pullRequest) linkPullRequest(getTicket(id), input.pullRequest, actor)
   return getTicket(id)
 }
@@ -656,12 +750,12 @@ export function updateTicket(id: string, input: UpdateTicketInput, actor: string
     agent_ultracode: has('agentUltracode') ? input.agentUltracode : undefined,
   })
 
-  if (input.tags) {
-    const tagIds = resolveTags(ticket.boardId, input.tags, { create: true })
-    if (tagIds.length !== ticket.tagIds.length || tagIds.some((tagId) => !ticket.tagIds.includes(tagId))) {
-      setTags(id, tagIds)
-      changed.push('tags')
-    }
+  if (input.repeat !== undefined && setRepeat(ticket, input.repeat)) changed.push('repeat')
+  const repeats = input.repeat === undefined ? ticket.repeat !== null : input.repeat !== null
+  const tagIds = tagsFor(ticket.boardId, input.tags ?? ticket.tagIds, repeats)
+  if (tagIds.length !== ticket.tagIds.length || tagIds.some((tagId) => !ticket.tagIds.includes(tagId))) {
+    setTags(id, tagIds)
+    changed.push('tags')
   }
   if (input.parent !== undefined) {
     const parentId = parentFor(ticket.boardId, id, input.parent)
@@ -669,6 +763,9 @@ export function updateTicket(id: string, input: UpdateTicketInput, actor: string
       updateRow('tickets', id, { parent_id: parentId })
       changed.push('parent')
     }
+  }
+  if (changed.includes('repeat') || changed.includes('parent')) {
+    assertRepeatFits({ id, parentId: getTicket(id).parentId, repeats })
   }
   if (input.epic !== undefined) {
     const epicId = resolveEpic(ticket.boardId, input.epic, { create: true })
@@ -709,6 +806,63 @@ export function moveTicket(id: string, input: MoveTicketInput, actor: string): T
   assertVersion(ticket, input.ifVersion)
   touchBoard(ticket.boardId)
   relocate(ticket, input.column, input.position, actor, input.force)
+  bumpVersion(id)
+  return getTicket(id)
+}
+
+/** The actor recorded when the timer sends a repeating ticket back. */
+export const SCHEDULE_ACTOR = 'schedule'
+
+/** Whether the ticket's pull request may still be merged, so the ticket isn't sent back to be worked again yet. */
+const hasOpenPullRequest = ({ pullRequest }: Ticket) => pullRequest?.state === 'open' || pullRequest?.state === 'draft'
+
+/** The repeating tickets, archived ones included, whose time to be sent back has come (see `Repeat.nextAt`). */
+export function listDueTickets(at = new Date()): Ticket[] {
+  return sql
+    .all<TicketRow>(
+      `${SELECT_TICKETS} WHERE t.repeat IS NOT NULL
+         AND t.column_id = (SELECT done_column_id FROM boards WHERE id = t.board_id) ${BOARD_ORDER}`,
+    )
+    .map(toTicket)
+    .filter((ticket) => isDue(ticket, at) && !hasOpenPullRequest(ticket))
+}
+
+const isDue = ({ repeat }: Ticket, at: Date) =>
+  repeat !== null && repeat.nextAt !== null && Date.parse(repeat.nextAt) <= at.getTime()
+
+/**
+ * Sends a repeating ticket from the done column back to `TODO_COLUMN` for its next run, or to the board's first column
+ * without one: unassigned, with its checklist unchecked and without the last run's pull request, estimate and
+ * approval. Its comments and history stay. Logged as `repeated`.
+ */
+export function repeatTicket(id: string, actor: string): Ticket {
+  const ticket = getTicket(id)
+  if (!ticket.repeat) throw conflict('not_repeating', "The ticket doesn't repeat", conflictState(ticket))
+  const { done } = workflowColumns(ticket.boardId)
+  if (ticket.columnId !== done?.id) {
+    throw conflict('not_done', "Only a ticket in the board's done column can be sent back", conflictState(ticket))
+  }
+  if (hasOpenPullRequest(ticket)) {
+    const { url, state } = ticket.pullRequest!
+    throw conflict('pull_request_open', `The ticket's pull request ${url} is still ${state}`, conflictState(ticket))
+  }
+  const columns = listColumns(ticket.boardId).filter((column) => column.id !== done.id)
+  const target = columns.find((column) => column.name.toLowerCase() === TODO_COLUMN) ?? columns[0]
+  if (!target) throw conflict('no_todo_column', 'The board has no other column to send the ticket back to')
+
+  touchBoard(ticket.boardId)
+  const run = ticket.repeat.runs + 1
+  logActivity(id, actor, 'repeated', { run })
+  linkPullRequest(ticket, null, actor)
+  assign(ticket, null, actor)
+  updateRow('tickets', id, {
+    description: uncheckAll(ticket.description),
+    estimate: null,
+    approval: null,
+    repeat_runs: run,
+  })
+  // Read again, as an unassigned ticket wakes the agent up.
+  relocate(getTicket(id), target.id, undefined, actor)
   bumpVersion(id)
   return getTicket(id)
 }
@@ -1082,12 +1236,19 @@ export function submitForReview(id: string, input: SubmitForReviewInput): Ticket
   if (!review) throw badRequest('This board has no review column; choose one in the board settings')
   // Tickets whose sub-tickets are all finished may have nothing left to change.
   if (!input.pullRequest && !ticket.pullRequest && !subticketsFinished(ticket)) {
-    if (!isQuestion(id)) {
+    const question = isQuestion(id)
+    if (!question && !ticket.repeat) {
       throw badRequest(
         `Submit a pull request for review, or tag the ticket "${QUESTION_TAG}" to answer it with a comment instead`,
       )
     }
-    if (!input.comment) throw badRequest('Give the answer to the question as the comment')
+    if (!input.comment) {
+      throw badRequest(
+        question
+          ? 'Give the answer to the question as the comment'
+          : 'Submit a pull request, or say in the comment what this run of the repeating ticket found or did',
+      )
+    }
   }
 
   touchBoard(ticket.boardId)

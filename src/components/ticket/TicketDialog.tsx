@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'wouter'
 import type { Ticket } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
+import { RepeatBadge } from '@/components/common/RepeatBadge'
 import { ColorDot } from '@/components/common/TagChip'
 import { WaitingBadge } from '@/components/common/WaitingBadge'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,7 @@ import {
 import { copyWithToast } from '@/lib/clipboard'
 import { formatDateTime, formatRelative, ticketRef } from '@/lib/format'
 import { ticketHref } from '@/lib/overview'
+import { ticketRepeatStatus } from '@/lib/workflow'
 import { useBoardContext } from '../board/board-context'
 import { RunStatus } from '../board/RunStatus'
 import { ActivityFeed } from './ActivityFeed'
@@ -64,7 +66,8 @@ export function TicketDialog({ ticketId, onClose }: TicketDialogProps) {
 }
 
 function TicketDetail({ ticket, onClose }: { ticket: Ticket; onClose: () => void }) {
-  const { actions, columnsById, ticketsById } = useBoardContext()
+  const { actions, detail, columnsById, ticketsById } = useBoardContext()
+  const repeatStatus = ticketRepeatStatus(detail, ticket)
   const parent = ticket.parentId ? ticketsById.get(ticket.parentId) : undefined
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -145,9 +148,19 @@ function TicketDetail({ ticket, onClose }: { ticket: Ticket; onClose: () => void
         }}
       >
         <div className="grid gap-x-8 gap-y-5 px-4 py-5 sm:px-8 sm:py-7 md:grid-cols-[minmax(0,1fr)_16rem] md:grid-rows-[auto_1fr]">
-          <DialogTitle asChild>
-            <TitleInput value={ticket.title} onCommit={(title) => actions.updateTicket(ticket.id, { title })} />
-          </DialogTitle>
+          <div className="grid min-w-0 content-start justify-items-start gap-2">
+            <DialogTitle asChild>
+              <TitleInput value={ticket.title} onCommit={(title) => actions.updateTicket(ticket.id, { title })} />
+            </DialogTitle>
+            {ticket.repeat && (
+              <RepeatBadge
+                schedule={ticket.repeat.schedule}
+                end={ticket.repeat.end}
+                ended={repeatStatus?.ended}
+                nextRun={repeatStatus?.text}
+              />
+            )}
+          </div>
           <DialogDescription className="sr-only">Ticket details</DialogDescription>
 
           <aside className="md:sticky md:top-0 md:col-start-2 md:row-span-2 md:row-start-1 md:self-start">

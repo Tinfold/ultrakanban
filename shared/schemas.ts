@@ -17,12 +17,15 @@ import {
   parsePullRequestUrl,
   PRIORITIES,
   PULL_REQUEST_STATES,
+  REPEAT_MAX,
+  REPEAT_UNITS,
   RUN_MAX_STEPS,
   RUN_MESSAGE_MAX,
   RUN_OUTCOMES,
   RUN_RECORDS_KEPT,
   TICKET_SIZES,
 } from './domain.ts'
+import { cronProblem, isTimeZone } from './repeat.ts'
 
 const name = z.string().trim().min(1).max(200)
 const color = z.enum(COLORS)
@@ -195,6 +198,40 @@ export const updateEpicSchema = z.object({
   color: color.optional(),
 })
 
+const repeatCount = z.int().min(1).max(REPEAT_MAX)
+
+/** A ticket's repeat setting as clients set it, always as a whole (see `Repeat`). */
+export const repeatSchema = z.object({
+  schedule: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('interval'), every: repeatCount, unit: z.enum(REPEAT_UNITS) }),
+    z.object({
+      kind: z.literal('cron'),
+      expression: z
+        .string()
+        .max(200)
+        .trim()
+        .overwrite((expression) => expression.replace(/\s+/g, ' '))
+        .superRefine((expression, context) => {
+          const message = cronProblem(expression)
+          if (message) context.addIssue({ code: 'custom', message })
+        }),
+    }),
+  ]),
+  /** The server's own when left out. */
+  timeZone: z
+    .string()
+    .refine(isTimeZone, {
+      error: ({ input }) => `Unknown time zone "${String(input)}"; use an IANA name such as Europe/Berlin`,
+    })
+    .optional(),
+  end: z
+    .union([z.strictObject({ after: repeatCount }), z.strictObject({ on: z.iso.date() })], {
+      error: `Must be { "after": <1 to ${REPEAT_MAX} repeats> }, { "on": "YYYY-MM-DD" } or null`,
+    })
+    .nullable()
+    .optional(),
+})
+
 /** The fields that creating and updating a ticket take alike. */
 const ticketFields = {
   description: z.string().max(100_000).optional(),
@@ -207,6 +244,8 @@ const ticketFields = {
   agentDocker: z.boolean().nullable().optional(),
   noAutoMerge: z.boolean().optional(),
   agentUltracode: z.boolean().optional(),
+  /** When it is sent back from the done column to be worked again; `null` when it doesn't repeat. */
+  repeat: repeatSchema.nullable().optional(),
   pullRequest: pullRequestUrl.nullable().optional(),
 }
 
@@ -295,7 +334,7 @@ export const bulkTicketsSchema = z
 
 export const submitForReviewSchema = z.object({
   agent: name,
-  /** Left out for a question ticket (tagged `question`), which is answered in `comment` instead. */
+  /** Left out for a question (tagged `question`) or a repeating ticket with only a `comment` as its result. */
   pullRequest: pullRequestUrl.optional(),
   /** Markdown summary posted as a comment, e.g. what changed and how it was verified, or a question's answer. */
   comment: z.string().trim().min(1).max(20_000).optional(),
@@ -657,6 +696,7 @@ const planTicketSchema = z.object({
   estimate: ticketSize.nullable().default(null),
   agentModel: agentModel.default(null),
   agentEffort: agentEffort.default(null),
+  repeat: repeatSchema.nullable().default(null),
 })
 
 /** What a plan revision proposes (see `PlanProposal`). */
@@ -805,6 +845,11 @@ export const boardExportSchema = z.object({
       agentDocker: z.boolean().nullable().default(null),
       noAutoMerge: z.boolean().default(false),
       agentUltracode: z.boolean().default(false),
+      /** With how many times it was sent back, so that a repeat that has ended stays so. */
+      repeat: repeatSchema
+        .extend({ runs: z.int().min(0).default(0) })
+        .nullable()
+        .default(null),
       pullRequest: z
         .object({
           // Local pull requests live on the board they were opened on, and aren't exported (see exportBoard).

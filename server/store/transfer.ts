@@ -5,7 +5,7 @@ import { createBoard, getBoardDetail, updateBoard } from './boards.ts'
 import { createColumn } from './columns.ts'
 import { createEpic } from './epics.ts'
 import { createTag } from './tags.ts'
-import { createTicket, setPullRequestStatus, updateTicket } from './tickets.ts'
+import { createTicket, setPullRequestStatus, setRepeatRuns, updateTicket } from './tickets.ts'
 
 export function exportBoard(id: string): BoardExport {
   const { board, columns, tags, epics, tickets } = getBoardDetail(id, { archived: true })
@@ -37,6 +37,12 @@ export function exportBoard(id: string): BoardExport {
       agentDocker: ticket.agentDocker,
       noAutoMerge: ticket.noAutoMerge,
       agentUltracode: ticket.agentUltracode,
+      repeat: ticket.repeat && {
+        schedule: ticket.repeat.schedule,
+        timeZone: ticket.repeat.timeZone,
+        end: ticket.repeat.end,
+        runs: ticket.repeat.runs,
+      },
       // A local pull request lives on this board only (see LocalPullRequest), so it isn't exported.
       pullRequest:
         ticket.pullRequest && !parseLocalPullRequestUrl(ticket.pullRequest.url)
@@ -65,6 +71,7 @@ export function importBoard(data: BoardExport, actor: string): BoardSummary {
     if (pullRequest && pullRequest.state !== 'unknown') {
       setPullRequestStatus(id, { state: pullRequest.state, title: pullRequest.title })
     }
+    if (ticket.repeat) setRepeatRuns(id, ticket.repeat.runs)
     for (const comment of comments) logActivity(id, comment.actor, 'comment', { body: comment.body }, comment.createdAt)
   }
   data.tickets.forEach(({ parent }, i) => {

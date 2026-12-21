@@ -80,6 +80,17 @@ export function proposalProblems(proposal: PlanProposal, board?: BoardRefs): str
   const ticketNumbers = new Set(board?.ticketNumbers)
   for (const ticket of proposal.tickets) {
     const { key } = ticket
+    if (ticket.repeat) {
+      if (ticket.parent !== null) {
+        problems.push(`${key} repeats, so it can't be a sub-ticket: leave out its \`parent\` or its \`repeat\``)
+      }
+      const subtickets = proposal.tickets.filter((other) => other.parent === key).map((other) => other.key)
+      if (subtickets.length) {
+        problems.push(
+          `${key} repeats, so it can't have sub-tickets: leave out its \`repeat\`, or the \`parent\` of ${subtickets.join(', ')}`,
+        )
+      }
+    }
     if (ticket.epic !== null && !epicKeys.has(ticket.epic)) {
       const title = ticket.epic.toLowerCase()
       if (board && !epicTitles.has(title) && !planEpicTitles.has(title)) {
@@ -217,7 +228,14 @@ const TICKET_FIELDS = [
   'estimate',
   'agentModel',
   'agentEffort',
+  'repeat',
 ] as const satisfies readonly (keyof PlanTicket)[]
+
+/** A ticket's field as it compares between revisions: left out is the same as null, here and as a repeat's `end`. */
+function fieldValue(ticket: PlanTicket, field: (typeof TICKET_FIELDS)[number]) {
+  if (field === 'repeat' && ticket.repeat) return JSON.stringify({ ...ticket.repeat, end: ticket.repeat.end ?? null })
+  return JSON.stringify(ticket[field] ?? null)
+}
 
 export function proposalChanges(before: PlanProposal, after: PlanProposal): ProposalChanges {
   const old = new Map(before.tickets.map((ticket) => [ticket.key, ticket]))
@@ -226,7 +244,7 @@ export function proposalChanges(before: PlanProposal, after: PlanProposal): Prop
   for (const ticket of after.tickets) {
     const previous = old.get(ticket.key)
     if (!previous) continue
-    const fields = TICKET_FIELDS.filter((field) => JSON.stringify(previous[field]) !== JSON.stringify(ticket[field]))
+    const fields = TICKET_FIELDS.filter((field) => fieldValue(previous, field) !== fieldValue(ticket, field))
     if (fields.length) changed.push({ key: ticket.key, fields })
   }
   return {

@@ -27,7 +27,8 @@ function getTag(id: string): Tag {
   return toTag(row)
 }
 
-function findTag(boardId: string, ref: string): Tag | undefined {
+/** The board's tag with that id or name, if it has one. */
+export function findTag(boardId: string, ref: string): Tag | undefined {
   const row = sql.get<TagRow>(
     'SELECT * FROM tags WHERE board_id = ? AND (id = ? OR name = ?) ORDER BY id = ? DESC LIMIT 1',
     boardId,

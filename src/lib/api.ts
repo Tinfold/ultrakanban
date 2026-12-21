@@ -183,6 +183,8 @@ export const api = {
   listRuns: (ticketId: string) => request<RunRecord[]>('GET', `/tickets/${ticketId}/runs`),
   /** The run working the ticket with its tool calls so far, or null while none is. */
   getLiveRun: (ticketId: string) => request<LiveRun | null>('GET', `/tickets/${ticketId}/run`),
+  /** Sends a repeating ticket from the done column back to be worked again now. */
+  repeatTicket: (ticketId: string) => request<Ticket>('POST', `/tickets/${ticketId}/repeat`),
   approvePlan: (ticketId: string) => request<Ticket>('POST', `/tickets/${ticketId}/approve`),
   stopRun: (ticketId: string) => request<Ticket>('POST', `/tickets/${ticketId}/stop`),
   syncPullRequest: (ticketId: string) => request<Ticket>('POST', `/tickets/${ticketId}/pull-request/sync`),
