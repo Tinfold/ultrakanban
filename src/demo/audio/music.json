@@ -1,0 +1,18 @@
+{
+  "file": "music/track.m4a",
+  "bpm": 120,
+  "start": {
+    "long": 0,
+    "short": 60
+  },
+  "gain": 0.5,
+  "title": "Inspired",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "source": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600022",
+  "url": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Inspired.mp3",
+  "sha256": "40b1af74145cedac77814d060155ad4658e04efa14d1b649decedc98fbb25f69",
+  "changes": "Not stretched (it is at 120 BPM already); trimmed to 222 s from its first downbeat, with 20 ms fades at both ends",
+  "credit": "Music: Inspired by Kevin MacLeod (CC BY 4.0)"
+}

@@ -10,6 +10,8 @@ Kanban board with an HTTP API for coding agents. Hono + SQLite server, React + V
 - `server/*.test.ts` API tests by area (tickets, pull requests, overview, merge queue, attachments), all built on
   `server/test-app.ts` (the app with a fake GitHub)
 - `src/pages`, `src/components/<area>`, `src/lib` UI; `src/components/ui` are shadcn components
+- `src/demo` the demo video (`npm run demo`), a page of its own that isn't in the app's build; its `README.md` has the rules.
+  `scripts/demo-video` renders it to MP4 (`npm run demo:render`)
 - `scripts/agent-loop.sh` the agent loop's settings and main loop; the rest of it is in `scripts/agent-loop/`
   (`triage` jq, `board` helpers, `ci`, `checkout`, `run` for claude runs and the prompt, `tickets` for claiming and
   feedback). `agent-board.sh` and `agent-supervisor.sh` run the loops as services. `setup.sh` sets up a fresh clone.

@@ -1,0 +1,4 @@
+/* Not in a layer, so it wins over the thin scrollbars of index.css. */
+* {
+  scrollbar-width: none;
+}
