@@ -68,6 +68,7 @@ There is no authentication: only expose it on networks you trust.
 
 ```sh
 npm test             # API integration tests (node:test)
+npm run test:coverage # the same, with coverage; fails below 95% lines, 90% branches and functions
 npm run typecheck
 npm run lint
 npm run format

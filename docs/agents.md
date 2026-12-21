@@ -165,7 +165,7 @@ git's name and email from your GitHub account if you have none.
 `scripts/setup.sh --agents` does where there are no systemd user services, and `scripts/setup.sh --agents=container`
 does on Linux too) runs the supervisor and its loops in the
 `agents` container ([`deploy/agents.Dockerfile`](../deploy/agents.Dockerfile)), next to the board. It has claude, git,
-gh, jq, Node.js 22, Python 3, a C toolchain, and Playwright with Chromium (`require('playwright')` works from any
+gh, jq, Node.js 26, Python 3, a C toolchain, and Playwright with Chromium (`require('playwright')` works from any
 directory) so agents can take screenshots of UI changes; the loops run as the container's own child processes instead of
 systemd units, and its home directory (claude's and gh's logins, the boards' clones) is the `ultrakanban-agent-home`
 volume. Log it in once, on the board's Setup page:

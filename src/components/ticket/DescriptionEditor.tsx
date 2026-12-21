@@ -78,7 +78,8 @@ export function DescriptionEditor({
     hasUnsavedEditsRef.current = hasUnsavedEdits
   })
   useEffect(() => {
-    if (hasUnsavedEditsRef.current?.()) return
+    // Effects can run again for an editor TipTap has destroyed; its replacement runs them too.
+    if (editor.isDestroyed || hasUnsavedEditsRef.current?.()) return
     if (editor.getMarkdown() !== value) {
       if (editor.isFocused) return
       editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false })

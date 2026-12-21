@@ -2,7 +2,7 @@ import { type BoardDetail, CANCELLED_COLUMN, QUESTION_TAG, REPEATING_TAG, type T
 import { type RepeatPlace, repeatStatus } from './repeat'
 
 /** Whether a ticket is tagged as a question, answered without a pull request. */
-const isQuestion = (detail: BoardDetail, ticket: Ticket) =>
+export const isQuestion = (detail: BoardDetail, ticket: Ticket) =>
   detail.tags.some((tag) => ticket.tagIds.includes(tag.id) && tag.name.toLowerCase() === QUESTION_TAG)
 
 /**
