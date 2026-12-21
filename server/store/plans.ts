@@ -18,6 +18,7 @@ import {
   BOARD_TICKET_REF,
   creationOrder,
   planEpicKey,
+  planTitle,
   planUrl,
   proposalProblems,
   withoutTickets,
@@ -165,7 +166,7 @@ function toPlan(row: PlanRow): Plan {
     id: row.id,
     boardId: row.board_id,
     number: row.number,
-    title: row.title,
+    title: planTitle(row.title, row.goal),
     goal: row.goal,
     status: row.status,
     granularity: row.granularity,
@@ -882,7 +883,7 @@ export function applyPlan(id: string, actor: string, input: z.output<typeof appl
     epics.set(epic.key, created.id)
   }
 
-  const link = `Part of plan [${ref(row)}: ${row.title}](${planUrl(row.board_id, row.id)}).`
+  const link = `Part of plan [${ref(row)}: ${planTitle(row.title, row.goal)}](${planUrl(row.board_id, row.id)}).`
   const created = new Map<string, { id: string; number: number }>()
   for (const ticket of creationOrder(proposal.tickets)) {
     const epicKey = planEpicKey(proposal, ticket.epic)

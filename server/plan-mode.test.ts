@@ -10,7 +10,15 @@ import type {
   Tag,
   TokenUsage,
 } from '../shared/domain.ts'
-import { creationOrder, planWaves, proposalChanges, proposalProblems, withoutTickets } from '../shared/plans.ts'
+import {
+  creationOrder,
+  PLAN_STARTERS,
+  planTitle,
+  planWaves,
+  proposalChanges,
+  proposalProblems,
+  withoutTickets,
+} from '../shared/plans.ts'
 import { localTimeZone } from '../shared/repeat.ts'
 import type { PostPlanRevisionInput } from '../shared/schemas.ts'
 import { sql } from './db.ts'
@@ -116,6 +124,19 @@ describe('plan mode', () => {
     const { body: drafting } = await call<Plan[]>('GET', `/boards/${boardId}/plans?status=review`)
     assert.equal(drafting.length, 0)
     assert.equal((await call('POST', `/boards/${boardId}/plans`, { title: '' })).status, 400)
+  })
+
+  test("a title that is only a starter's beginning is filled in from the goal", async () => {
+    const goal = '## What\n\n- [ ] A **column** for [archived](https://a.b/c) `tickets`\n\n## Why\n\nSpace'
+    const plan = await createPlan({ title: 'New feature: ', goal })
+    assert.equal(plan.title, 'New feature: A column for archived tickets')
+    const { body: listed } = await call<Plan[]>('GET', `/boards/${boardId}/plans`)
+    assert.equal(listed[0]!.title, plan.title)
+
+    assert.equal(planTitle('New feature: Search', goal), 'New feature: Search')
+    assert.equal(planTitle('Refactor', `${'word '.repeat(30)}`), `Refactor ${'word '.repeat(16).trim()}…`)
+    // Nothing filled in yet: the template's own lines are no title.
+    for (const starter of PLAN_STARTERS) assert.equal(planTitle(starter.title, starter.goal), starter.title)
   })
 
   test('the agent claims a plan, sends heartbeats, and posts a revision that waits for review', async () => {

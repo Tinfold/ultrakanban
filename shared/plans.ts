@@ -6,6 +6,61 @@ export const BOARD_TICKET_REF = /^#(\d+)$/
 /** Where the UI shows a plan. */
 export const planUrl = (boardId: string, planId: string) => `/b/${boardId}/plans/${planId}`
 
+/** Starting points for a goal: what a good one says, for the kinds of plans people make most. */
+export const PLAN_STARTERS: Array<{ label: string; title: string; goal: string }> = [
+  {
+    label: 'Feature',
+    title: 'New feature: ',
+    goal: '## What\n\n\n## Why\n\n\n## Must have\n\n- \n\n## Out of scope\n\n- ',
+  },
+  {
+    label: 'Refactor',
+    title: 'Refactor ',
+    goal: '## What to change\n\n\n## Why now\n\n\n## Constraints\n\n- Keep behavior the same\n- Ship it in small steps that each pass the checks',
+  },
+  {
+    label: 'Bug bash',
+    title: 'Fix: ',
+    goal: '## Problems seen\n\n- \n\n## Where to look\n\n\nTurn each into a ticket that reproduces it first, then fixes it.',
+  },
+  {
+    label: 'Tech debt',
+    title: 'Clean up ',
+    goal: '## Area\n\n\n## Pain points\n\n- \n\nFind what is worth doing, and order it by payoff.',
+  },
+]
+
+/** Whether a title is only what a starter begins it with, such as "New feature:", and so says nothing of the plan. */
+export const isBareStarterTitle = (title: string) =>
+  PLAN_STARTERS.some((starter) => starter.title.trim() === title.trim())
+
+/** How much of its goal a plan's title takes at most. */
+const GOAL_TITLE_LENGTH = 80
+
+/** The first line someone wrote in a goal, without its markdown: not a heading, nor a line of a starter's template. */
+function firstGoalLine(goal: string) {
+  const template = new Set(PLAN_STARTERS.flatMap((starter) => starter.goal.split('\n').map((line) => line.trim())))
+  for (const line of goal.split('\n')) {
+    if (template.has(line.trim()) || /^\s*#{1,6}(\s|$)/.test(line)) continue
+    const text = line
+      .replace(/^\s*(?:(?:[-*+>]|\d+[.)])\s+)*(?:\[[ xX]\]\s+)?/, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*|`/g, '')
+      .trim()
+    if (/[\p{L}\p{N}]/u.test(text)) return text
+  }
+  return ''
+}
+
+/** A plan's title: its own, or when that is only a starter's beginning, that with the first line of its goal. */
+export function planTitle(title: string, goal: string) {
+  if (!isBareStarterTitle(title)) return title
+  const line = firstGoalLine(goal)
+  if (!line) return title
+  const short = line.length <= GOAL_TITLE_LENGTH ? line : `${line.slice(0, GOAL_TITLE_LENGTH).replace(/\s+\S*$/, '')}…`
+  return `${title.trim()} ${short}`
+}
+
 /** What the board already has, for checking a proposal's references to it. */
 export interface BoardRefs {
   /** Its epics' titles (matched case-insensitively). */
