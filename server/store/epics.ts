@@ -1,6 +1,7 @@
-import { CANCELLED_COLUMN, type Color, colorForName, type Epic } from '../../shared/domain.ts'
+import { type Color, colorForName, type Epic } from '../../shared/domain.ts'
 import type { CreateEpicInput, UpdateEpicInput } from '../../shared/schemas.ts'
 import { newId, now, sql, touchBoard, updateRow } from '../db.ts'
+import { cancelledColumnsSql, doneColumnSql } from './columns.ts'
 import { conflict, notFound } from '../errors.ts'
 
 interface EpicRow {
@@ -19,13 +20,11 @@ interface EpicRow {
 const EPIC_TICKETS = `
   FROM tickets t
   WHERE t.epic_id = e.id
-    AND t.column_id NOT IN (SELECT id FROM columns WHERE board_id = e.board_id AND lower(name) = '${CANCELLED_COLUMN}')`
+    AND t.column_id NOT IN ${cancelledColumnsSql('e.board_id')}`
 
 /** Whether the ticket `t` is finished: merged, or in the board's done column (its last column if it has none). */
 const TICKET_DONE = `
-  (t.pr_state = 'merged' OR t.column_id = coalesce(
-    (SELECT done_column_id FROM boards WHERE id = e.board_id),
-    (SELECT id FROM columns WHERE board_id = e.board_id ORDER BY position DESC LIMIT 1)))`
+  (t.pr_state = 'merged' OR t.column_id = ${doneColumnSql('e.board_id')})`
 
 const SELECT_EPICS = `
   SELECT e.*,

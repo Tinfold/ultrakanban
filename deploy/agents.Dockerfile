@@ -12,7 +12,6 @@ RUN mkdir -p -m 755 /etc/apt/keyrings \
     >/etc/apt/sources.list.d/github-cli.list \
   && apt-get update && apt-get install -y --no-install-recommends gh jq ripgrep util-linux uuid-runtime procps less \
     build-essential python3 python3-venv python3-pip tini \
-  && rm -rf /var/lib/apt/lists/* \
   && npm install -g @anthropic-ai/claude-code playwright && npm cache clean --force \
   && playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 

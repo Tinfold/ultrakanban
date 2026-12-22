@@ -1,5 +1,5 @@
 import { SquareIcon } from 'lucide-react'
-import { type ReactNode, type SyntheticEvent, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { AGENT_IDLE_MINUTES, AGENT_RUN_STALLED_MINUTES, type Ticket } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
@@ -7,8 +7,7 @@ import { useNow } from '@/hooks/use-now'
 import { formatDuration, formatTokens, ticketRef } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useBoardContext } from './board-context'
-
-const stopPropagation = (event: SyntheticEvent) => event.stopPropagation()
+import { stopCardEvents } from './card-events'
 
 /**
  * The agent run working a ticket: how long it has gone on, the tokens it has used so far and its step, or that its
@@ -79,7 +78,7 @@ function StopRunButton({ ticket }: { ticket: Ticket }) {
   return (
     // The dialog's events bubble through React to the card even though it is portaled: keep them, and the button's,
     // from opening the ticket or starting a drag.
-    <div onClick={stopPropagation} onPointerDown={stopPropagation} onKeyDown={stopPropagation}>
+    <div {...stopCardEvents}>
       <Button
         size="xs"
         variant="outline"

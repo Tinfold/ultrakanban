@@ -3,8 +3,6 @@ import type { RunRecord, TicketUsage } from '@shared/domain'
 
 export const toISODate = (date: Date) => format(date, 'yyyy-MM-dd')
 
-export const parseISODate = (value: string) => parseISO(value)
-
 export function formatDueDate(value: string) {
   const date = parseISO(value)
   const days = differenceInCalendarDays(date, new Date())
@@ -167,3 +165,6 @@ export const ultracodeLabel = (ultracode: boolean) => (ultracode ? 'On' : 'Off')
 
 /** The board's own setting for where its agent runs tickets, for a ticket that follows it. */
 export const boardDockerLabel = (docker: boolean) => `Board default (${docker ? 'Docker' : 'on the machine'})`
+
+/** A count with its noun, in the plural unless it is one: "1 ticket", "3 tickets". */
+export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`

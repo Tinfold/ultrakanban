@@ -1,7 +1,9 @@
+import { DataTable, ROW, TD_NUM, TH_RIGHT, TH_STICKY, Muted } from '@/components/overview/DataTable'
+import { RelativeTime } from '@/components/common/RelativeTime'
 import { BotIcon } from 'lucide-react'
 import { Link } from 'wouter'
 import type { BoardDiskUsage, OverviewBoard } from '@shared/domain'
-import { COST_NOTE, formatBytes, formatCost, formatDateTime, formatRelative, formatTokens } from '@/lib/format'
+import { COST_NOTE, formatBytes, formatCost, formatRelative, formatTokens } from '@/lib/format'
 import { diskBytes } from '@/lib/overview'
 
 const COUNTS = [
@@ -28,87 +30,64 @@ function diskDetail({ attachments, agent }: BoardDiskUsage) {
 
 export function BoardTable({ boards }: { boards: OverviewBoard[] }) {
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full text-[13px]">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b">
-            <th
-              scope="col"
-              className="sticky left-0 bg-card px-3 py-2 text-left font-medium sm:static sm:bg-transparent"
-            >
-              Board
+    <DataTable
+      head={
+        <>
+          <th scope="col" className={TH_STICKY}>
+            Board
+          </th>
+          {COUNTS.map(([key, label]) => (
+            <th key={key} scope="col" className={TH_RIGHT}>
+              {label}
             </th>
-            {COUNTS.map(([key, label]) => (
-              <th key={key} scope="col" className="px-3 py-2 text-right font-medium whitespace-nowrap">
-                {label}
-              </th>
-            ))}
-            <th scope="col" className="px-3 py-2 text-right font-medium whitespace-nowrap">
-              Tokens
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-medium whitespace-nowrap" title={COST_NOTE}>
-              Cost (est.)
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-medium whitespace-nowrap">
-              Disk
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-medium whitespace-nowrap">
-              Last activity
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {boards.map((board) => (
-            <tr key={board.id} className="border-b last:border-0 hover:bg-muted/50">
-              <th
-                scope="row"
-                className="sticky left-0 bg-card px-3 py-2 text-left font-medium sm:static sm:bg-transparent"
-              >
-                <Link href={`/b/${board.id}`} className="inline-flex items-center gap-1.5 hover:underline">
-                  {board.name}
-                  {board.agentEnabled && (
-                    <BotIcon
-                      className="size-3.5 text-muted-foreground"
-                      aria-label={`Agent on (${board.agentName ?? 'claude'})`}
-                    />
-                  )}
-                </Link>
-              </th>
-              {COUNTS.map(([key]) => (
-                <td key={key} className="px-3 py-2 text-right tabular-nums">
-                  {board[key] || <span className="text-muted-foreground/60">0</span>}
-                </td>
-              ))}
-              <td className="px-3 py-2 text-right tabular-nums" title={`${board.tokens.toLocaleString()} tokens`}>
-                {board.tokens ? formatTokens(board.tokens) : <span className="text-muted-foreground/60">0</span>}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums" title={COST_NOTE}>
-                {board.costUsd === null ? (
-                  <span className="text-muted-foreground/60">—</span>
-                ) : (
-                  formatCost(board.costUsd)
-                )}
-              </td>
-              <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums" title={diskDetail(board.disk)}>
-                {diskBytes(board.disk) ? (
-                  formatBytes(diskBytes(board.disk))
-                ) : (
-                  <span className="text-muted-foreground/60">0</span>
-                )}
-              </td>
-              <td className="px-3 py-2 text-right whitespace-nowrap text-muted-foreground">
-                {board.lastActivityAt ? (
-                  <time dateTime={board.lastActivityAt} title={formatDateTime(board.lastActivityAt)}>
-                    {formatRelative(board.lastActivityAt)}
-                  </time>
-                ) : (
-                  '—'
-                )}
-              </td>
-            </tr>
           ))}
-        </tbody>
-      </table>
-    </div>
+          <th scope="col" className={TH_RIGHT}>
+            Tokens
+          </th>
+          <th scope="col" className={TH_RIGHT} title={COST_NOTE}>
+            Cost (est.)
+          </th>
+          <th scope="col" className={TH_RIGHT}>
+            Disk
+          </th>
+          <th scope="col" className={TH_RIGHT}>
+            Last activity
+          </th>
+        </>
+      }
+    >
+      {boards.map((board) => (
+        <tr key={board.id} className={ROW}>
+          <th scope="row" className={TH_STICKY}>
+            <Link href={`/b/${board.id}`} className="inline-flex items-center gap-1.5 hover:underline">
+              {board.name}
+              {board.agentEnabled && (
+                <BotIcon
+                  className="size-3.5 text-muted-foreground"
+                  aria-label={`Agent on (${board.agentName ?? 'claude'})`}
+                />
+              )}
+            </Link>
+          </th>
+          {COUNTS.map(([key]) => (
+            <td key={key} className={TD_NUM}>
+              {board[key] || <Muted>0</Muted>}
+            </td>
+          ))}
+          <td className={TD_NUM} title={`${board.tokens.toLocaleString()} tokens`}>
+            {board.tokens ? formatTokens(board.tokens) : <Muted>0</Muted>}
+          </td>
+          <td className={TD_NUM} title={COST_NOTE}>
+            {board.costUsd === null ? <Muted>—</Muted> : formatCost(board.costUsd)}
+          </td>
+          <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums" title={diskDetail(board.disk)}>
+            {diskBytes(board.disk) ? formatBytes(diskBytes(board.disk)) : <Muted>0</Muted>}
+          </td>
+          <td className="px-3 py-2 text-right whitespace-nowrap text-muted-foreground">
+            {board.lastActivityAt ? <RelativeTime iso={board.lastActivityAt} /> : '—'}
+          </td>
+        </tr>
+      ))}
+    </DataTable>
   )
 }
