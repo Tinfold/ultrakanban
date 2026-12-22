@@ -68,7 +68,7 @@ const connection: Proposed = {
   epic: 'offline',
   tags: ['sync'],
   estimate: 'S',
-  own: null,
+  own: 'sonnet',
 }
 
 const appShell: Proposed = {
@@ -102,7 +102,7 @@ const offlineQueue: Proposed = {
   priority: 'high',
   blockedBy: ['localStore'],
   estimate: 'M',
-  own: null,
+  own: 'opus',
 }
 
 const offlineBadge: Proposed = {
@@ -135,7 +135,7 @@ const pinNotebooks: Proposed = {
   priority: 'medium',
   blockedBy: ['localStore'],
   estimate: 'M',
-  own: null,
+  own: 'sonnet',
 }
 
 const syncEngine: Proposed = {

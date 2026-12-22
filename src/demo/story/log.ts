@@ -3,13 +3,10 @@ import {
   type Attachment,
   type CheckStatus,
   type FailingCheck,
-  JEV_AGENT,
-  JEV_INPUT_USD_PER_MILLION,
   type LiveRun,
   type ModelUsage,
   type Priority,
   type PullRequest,
-  type RoutingPick,
   type RoutingSource,
   type RunOutcome,
   type RunRecord,
@@ -84,13 +81,11 @@ export interface StoryTicket {
   parent?: string
   size?: TicketSize
   noAutoMerge?: boolean
-  /** The model and effort set on the ticket itself, which win over any routing. */
+  /** The model and effort set on the ticket itself. */
   own?: LoopWorker
-  /** Jev's pick and its confidence. Below the board's threshold it isn't used. */
-  jev?: readonly [LoopWorker, number]
-  /** What similar tickets suggest. */
+  /** What similar tickets suggest. It is compared with the default, and only used by someone who sets it. */
   history?: LoopWorker
-  /** The board's default, for when nothing else picks. */
+  /** The board's default, for when the ticket has none of its own. */
   fallback: LoopWorker
   /** Codex works it, outside the board's agent loop. */
   codex?: boolean
@@ -102,15 +97,10 @@ export interface StoryTicket {
   log: Happening[]
 }
 
-/** The confidence from which the boards use Jev's pick. */
-export const JEV_THRESHOLD = 0.7
-
 /** Who works a ticket and what picked them, as the server routes a claim. */
 export function routeOf(ticket: StoryTicket): { source: RoutingSource | null; worker: Worker } {
   if (ticket.codex) return { source: null, worker: 'codex' }
   if (ticket.own) return { source: 'ticket', worker: ticket.own }
-  if (ticket.jev && ticket.jev[1] >= JEV_THRESHOLD) return { source: 'jev', worker: ticket.jev[0] }
-  if (ticket.history) return { source: 'history', worker: ticket.history }
   return { source: 'default', worker: ticket.fallback }
 }
 
@@ -164,16 +154,6 @@ export function usageEntry(
   const counts = tokensFor(worker, costUsd, seed)
   const { name, billed } = WORKERS[worker]
   return { ...about, agent: name, ...counts, costUsd, models: [{ model: billed, ...counts, costUsd }] }
-}
-
-/** What asking Jev about a ticket used: its text is the input, and the output is free. */
-function jevUsage(ticket: StoryTicket, at: number): UsageEntry {
-  const inputTokens = 640 + Math.round((ticket.title.length + ticket.description.length) / 3.6)
-  const counts = { inputTokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
-  const costUsd = (inputTokens * JEV_INPUT_USD_PER_MILLION) / 1_000_000
-  const models = [{ model: 'jev-1.14.0', ...counts, costUsd }]
-  const about = { at, ticketId: ticket.id, boardId: ticket.board, source: null }
-  return { ...about, agent: JEV_AGENT, ...counts, costUsd, models }
 }
 
 const call = (tool: string, summary: string, error = false): RunStep => ({ tool, summary, error })
@@ -231,7 +211,6 @@ export interface TicketState {
   pullRequest: PullRequest | null
   /** When its pull request got the checks or conflicts it has. */
   checkedAt: number
-  jevPick: RoutingPick | null
   entries: LogEntry[]
   runs: (Omit<RunRecord, 'id' | 'createdAt'> & { at: number })[]
   live: (Pick<LiveRun, 'step' | 'tokens' | 'steps'> & { startedAt: number }) | null
@@ -259,7 +238,7 @@ function checkTimes(ticket: StoryTicket) {
 export function replay(ticket: StoryTicket, now: number, number: number, repo: string): TicketState | null {
   if (ticket.createdAt > now) return null
   const { source, worker } = routeOf(ticket)
-  const { name, model, effort } = WORKERS[worker]
+  const { name } = WORKERS[worker]
   const author = ticket.createdBy ?? PERSON
   const state: TicketState = {
     ticket,
@@ -275,7 +254,6 @@ export function replay(ticket: StoryTicket, now: number, number: number, repo: s
     waitingSince: null,
     pullRequest: null,
     checkedAt: ticket.createdAt,
-    jevPick: null,
     entries: [{ at: ticket.createdAt, type: 'created', actor: author, data: { column: ticket.column } }],
     runs: [],
     live: null,
@@ -306,8 +284,6 @@ export function replay(ticket: StoryTicket, now: number, number: number, repo: s
         state.assignee = name
         add({ at, type: 'claimed', actor: name, data: { assignee: name } })
         move(at, name, 'In Progress')
-        if (source === 'jev' && model) state.jevPick = { model, effort, confidence: ticket.jev![1] }
-        if (ticket.jev) state.usage.push(jevUsage(ticket, at))
         break
       case 'run': {
         const { run } = item

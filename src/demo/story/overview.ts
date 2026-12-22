@@ -8,7 +8,6 @@ import {
   type AgentSuggestion,
   type BoardDetail,
   type ClaudeUsage,
-  JEV_AGENT,
   noUsage,
   type Overview,
   type OverviewActivity,
@@ -32,7 +31,7 @@ import {
   workerSetting,
 } from '@shared/domain'
 import { claudeUsage } from '../mock/builders.ts'
-import { jitter, JEV_THRESHOLD, type TicketState, type UsageEntry, WORKERS } from './log.ts'
+import { jitter, type TicketState, type UsageEntry, WORKERS } from './log.ts'
 
 /*
  * The overview, worked out from the story's log the way `server/store/overview.ts` and `server/store/routing.ts` work
@@ -79,15 +78,13 @@ function workedTickets(states: TicketState[], boardId: string, agent?: string) {
   return states.flatMap((state) => {
     if (!finished.has(state.ticket.id)) return []
     const byAgent = new Map<string, number>()
-    for (const run of state.usage) {
-      if (run.agent !== JEV_AGENT) byAgent.set(run.agent, (byAgent.get(run.agent) ?? 0) + weightedTokens(run))
-    }
+    for (const run of state.usage) byAgent.set(run.agent, (byAgent.get(run.agent) ?? 0) + weightedTokens(run))
     const main = [...byAgent]
       .filter(([name]) => parseWorkerName(name)?.effort)
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]
     const setting = main && (agent === undefined || parseWorkerName(main[0])?.agent === agent) && workerSetting(main[0])
     if (!setting) return []
-    const runs = state.usage.filter((run) => run.agent !== JEV_AGENT)
+    const runs = state.usage
     return [
       {
         state,
@@ -154,20 +151,13 @@ export function settingReport(states: TicketState[], boardIds: string[]): Settin
     )
 }
 
-const ROUTED: readonly RoutedSource[] = ['jev', 'history', 'default']
+const ROUTED: readonly RoutedSource[] = ['history', 'default']
 
 /** Cost per finished ticket of each routing source, as `compareRouting` on the server works it out. */
 export function storyRouting(states: TicketState[], details: BoardDetail[]): RoutingComparison {
   const none = () => ({ tickets: 0, picked: 0, worked: 0, unmeasured: 0, finished: 0, costUsd: 0, weightedTokens: 0 })
-  const totals: Record<RoutedSource, ReturnType<typeof none>> = { jev: none(), history: none(), default: none() }
-  const jev = { calls: 0, costUsd: 0 }
+  const totals: Record<RoutedSource, ReturnType<typeof none>> = { history: none(), default: none() }
   for (const { board } of details) {
-    for (const state of states.filter((other) => other.ticket.board === board.id)) {
-      for (const run of state.usage.filter((usage) => usage.agent === JEV_AGENT)) {
-        jev.calls++
-        jev.costUsd += run.costUsd
-      }
-    }
     const worked = workedTickets(states, board.id, board.agentName ?? AGENT_DEFAULTS.name)
     const settings = new Map<string, { tickets: number; finished: number; costUsd: number; weightedTokens: number }>()
     for (const ticket of worked) {
@@ -206,9 +196,7 @@ export function storyRouting(states: TicketState[], details: BoardDetail[]): Rou
         return found && found.model && found.effort ? { model: found.model, effort: found.effort } : null
       }
       const history = setting(ticket.history)
-      const jevAbove = ticket.jev && ticket.jev[1] >= JEV_THRESHOLD ? setting(ticket.jev[0]) : null
       const picks: Record<RoutedSource, [Setting | null, Setting]> = {
-        jev: [jevAbove, jevAbove ?? history ?? fallback],
         history: [history, history ?? fallback],
         default: [fallback, fallback],
       }
@@ -250,7 +238,6 @@ export function storyRouting(states: TicketState[], details: BoardDetail[]): Rou
     unit: 'usd',
     sources,
     verdict: settled ? sources[0].source : null,
-    jev: { calls: jev.calls, costUsd: round(jev.costUsd, 6) },
   }
 }
 
@@ -365,12 +352,12 @@ export function storyOverview({ days, now, iso, states, details, activity, usage
   const usage: OverviewUsage[] = allUsage
     .filter((run) => iso(run.at) >= since)
     .sort((a, b) => a.at - b.at)
-    .map(({ at, source, ...run }) => ({ ...run, at: iso(at), apiKey: false, routingSource: source }))
+    .map(({ at, source: _, ...run }) => ({ ...run, at: iso(at), apiKey: false }))
   const usageBy = new Map<string, UsageTotals>()
   const tokensOn = new Map<string, number>()
   const costOn = new Map<string, number>()
   for (const run of usage) {
-    if (run.agent !== JEV_AGENT) usageBy.set(run.agent, addUsage(usageBy.get(run.agent) ?? noUsage(), run))
+    usageBy.set(run.agent, addUsage(usageBy.get(run.agent) ?? noUsage(), run))
     tokensOn.set(run.boardId, (tokensOn.get(run.boardId) ?? 0) + totalTokens(run))
     costOn.set(run.boardId, (costOn.get(run.boardId) ?? 0) + (run.costUsd ?? 0))
   }
@@ -540,7 +527,6 @@ export function storyOverview({ days, now, iso, states, details, activity, usage
     completions: completions.sort((a, b) => a.at.localeCompare(b.at)),
     usage,
     tickets: ticketUsage,
-    routing: storyRouting(states, details),
     settings: settingReport(
       states,
       details.map(({ board }) => board.id),

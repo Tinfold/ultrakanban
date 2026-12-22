@@ -56,7 +56,7 @@ const BEFORE: StoryTicket[] = [
     column: 'Backlog',
     createdAt: -12 * 1440 - 140,
     tags: ['feature'],
-    jev: ['opus', 0.72],
+    own: 'opus',
     branch: 'export/notebook-pdf',
     files: ['src/export/pdf.ts'],
     log: [],
@@ -73,7 +73,7 @@ const BEFORE: StoryTicket[] = [
     epic: 'Billing',
     priority: 'high',
     due: -2,
-    jev: ['sonnet', 0.84],
+    own: 'sonnet',
     branch: 'fix/yearly-proration',
     files: ['src/billing/proration.ts', 'src/billing/proration.test.ts'],
     log: [
@@ -93,7 +93,6 @@ const BEFORE: StoryTicket[] = [
     epic: 'Billing',
     priority: 'medium',
     history: 'sonnet',
-    jev: ['sonnet', 0.66],
     branch: 'billing/invoices-page',
     files: ['src/settings/BillingPage.tsx', 'src/settings/routes.ts'],
     log: [
@@ -114,7 +113,7 @@ const BEFORE: StoryTicket[] = [
     tags: ['feature'],
     epic: 'Billing',
     parent: TICKETS.invoices,
-    jev: ['sonnet', 0.83],
+    own: 'sonnet',
     branch: 'billing/invoice-client',
     files: ['src/billing/client.ts', 'src/billing/client.test.ts'],
     log: [...work(-1290, run(7.7, 0.33, 31)), ...pullRequest(-1281.6, -1277.2), { at: -1213, do: 'merge' }],
@@ -129,7 +128,7 @@ const BEFORE: StoryTicket[] = [
     createdAt: -3 * 1440 - 596,
     epic: 'Billing',
     parent: TICKETS.invoices,
-    jev: ['sonnet', 0.86],
+    own: 'sonnet',
     branch: 'billing/invoice-pdf',
     files: ['src/billing/InvoiceList.tsx', 'src/billing/download.ts', 'src/billing/download.test.ts'],
     log: [...work(-4.2, run(9.6, 0.41, 36)), ...pullRequest(5.8, 10.1), { at: 36.4, do: 'merge' }],
@@ -146,7 +145,7 @@ const BEFORE: StoryTicket[] = [
     tags: ['copy'],
     epic: 'Billing',
     parent: TICKETS.invoices,
-    jev: ['haiku', 0.74],
+    own: 'haiku',
     branch: 'billing/invoice-states',
     files: ['src/billing/InvoiceList.tsx', 'src/billing/InvoiceList.test.tsx'],
     log: [
@@ -166,7 +165,6 @@ const BEFORE: StoryTicket[] = [
     createdAt: -2 * 1440 + 55,
     tags: ['bug', 'editor'],
     priority: 'medium',
-    jev: ['opus', 0.52],
     branch: 'fix/editor-scroll-position',
     files: ['src/editor/scroll.ts', 'src/editor/Editor.tsx', 'src/editor/scroll.test.ts'],
     log: [...work(-31.4, run(9.9, 0.83, 44)), ...pullRequest(-21.1, -16.8), { at: 16.2, do: 'merge' }],
@@ -194,7 +192,6 @@ const BEFORE: StoryTicket[] = [
     column: 'Backlog',
     createdAt: -1440 - 75,
     tags: ['bug', 'editor'],
-    jev: ['sonnet', 0.61],
     history: 'sonnet',
     branch: 'fix/paste-table-header',
     files: ['src/editor/paste.ts', 'src/editor/table.ts', 'src/editor/paste.test.ts'],
@@ -212,7 +209,7 @@ const BEFORE: StoryTicket[] = [
     createdAt: -1.3,
     tags: ['copy'],
     priority: 'low',
-    jev: ['haiku', 0.96],
+    own: 'haiku',
     branch: 'fix/trash-copy',
     files: ['src/trash/EmptyTrash.tsx'],
     log: [...work(1.6, run(1.4, 0.05, 9)), ...pullRequest(3.4, 6.2), { at: 9.1, do: 'merge' }],
@@ -246,7 +243,6 @@ const PLANNED: StoryTicket[] = [
   }),
   story('connection', {
     ...planned('connection'),
-    jev: ['sonnet', 0.88],
     branch: 'offline/connection',
     files: ['src/sync/connection.ts', 'src/sync/ping.ts', 'src/sync/connection.test.ts'],
     log: [...work(33.1, run(4.3, 0.21, 19)), ...pullRequest(37.8, 40.6), { at: 45.2, do: 'merge' }],
@@ -268,7 +264,6 @@ const PLANNED: StoryTicket[] = [
   }),
   story('offlineQueue', {
     ...planned('offlineQueue'),
-    jev: ['opus', 0.81],
     branch: 'offline/edit-queue',
     files: ['src/sync/queue.ts', 'src/store/indexeddb.ts', 'src/sync/queue.test.ts'],
     log: [
@@ -301,7 +296,6 @@ const PLANNED: StoryTicket[] = [
   }),
   story('pinNotebooks', {
     ...planned('pinNotebooks'),
-    jev: ['sonnet', 0.79],
     branch: 'onboarding/offline-notebooks',
     files: ['src/onboarding/OfflineStep.tsx', 'src/app/boot.ts', 'src/settings/StoragePage.tsx'],
     log: [
@@ -358,7 +352,6 @@ const PLANNED: StoryTicket[] = [
   }),
   story('tourStep', {
     ...planned('tourStep'),
-    jev: ['haiku', 0.93],
     noAutoMerge: true,
     branch: 'onboarding/offline-tour-step',
     files: ['src/onboarding/steps.ts', 'src/onboarding/Tour.tsx', 'src/onboarding/steps.test.ts'],
@@ -387,7 +380,7 @@ const FILED: StoryTicket[] = [
     createdBy: 'claude/opus/high',
     tags: ['sync'],
     epic: 'Offline mode',
-    jev: ['sonnet', 0.77],
+    own: 'sonnet',
     branch: 'offline/evict-old-notes',
     files: ['src/store/evict.ts', 'src/settings/StoragePage.tsx', 'src/store/evict.test.ts'],
     log: [{ at: 127.6, do: 'move', to: 'Todo' }, ...work(128.4, run(10.9, 0.48, 41))],

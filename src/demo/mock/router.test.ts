@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, mock, test } from 'node:test'
-import type { ApiErrorBody, BoardDetail, JevSuggestion, Overview, SetupStatus } from '@shared/domain'
+import type { ApiErrorBody, BoardDetail, Overview, SetupStatus } from '@shared/domain'
 import {
   attachment,
   boardDetail,
@@ -186,26 +186,6 @@ describe('writes', () => {
     assert.deepEqual([result.status, result.json], [204, undefined])
     assert.equal(result.world, world)
     assert.equal(warn.mock.callCount(), 1)
-  })
-
-  test("Jev's suggestion is the world's, or a 409 as without a TypeSafe key, unless a handler answers", () => {
-    const warn = mock.method(console, 'warn', () => {})
-    const suggestion: JevSuggestion = {
-      model: 'opus',
-      effort: 'high',
-      confidence: 0.8,
-      probabilities: { model: { opus: 0.8 }, effort: { high: 0.8 }, fullySpecified: 0.9 },
-    }
-    const world: DemoWorld = { ...smallWorld(), jevSuggestions: { 'board-1': suggestion } }
-    const asked = (boardId: string, handlers?: Handlers) =>
-      route(world, 'POST', `/api/boards/${boardId}/jev-suggestion`, { title: 'Fix' }, handlers)
-    assert.deepEqual([asked('board-1').status, asked('board-1').json], [200, suggestion])
-    const without = asked('board-2')
-    assert.equal(without.status, 409)
-    assert.equal((without.json as ApiErrorBody).error.code, 'jev_unavailable')
-    const handled = asked('board-1', { 'POST /boards/:id/jev-suggestion': () => ({ status: 502 }) })
-    assert.equal(handled.status, 502)
-    assert.equal(warn.mock.callCount(), 0)
   })
 })
 

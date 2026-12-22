@@ -86,7 +86,6 @@ describe('the story at every moment', () => {
           const runs = world.runs?.[ticket.id] ?? []
           const total = runs.reduce((sum, run) => sum + (run.costUsd ?? 0), 0)
           assert.equal(ticket.usage.runs, runs.length, `#${ticket.number}`)
-          // Asking Jev costs a hundredth of a cent, which it adds to the ticket's cost.
           if (runs.length) assert.ok(Math.abs((ticket.usage.costUsd ?? 0) - total) < 0.001, `#${ticket.number}`)
           for (const run of runs)
             assert.ok(run.costUsd! >= 0.02 && run.costUsd! <= 2.5, `#${ticket.number}: a run's cost`)

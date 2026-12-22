@@ -306,20 +306,6 @@ export function route(
     })
     return { ...response, world: current, changedBoardIds: changedBoards(world, current) }
   }
-  const answer = answerOwnWrite(world, verb, path)
-  if (answer) return { ...answer, world, changedBoardIds: [] }
   console.warn(`Mock API: no handler for ${verb} ${path}`)
   return { status: 204, world, changedBoardIds: [] }
-}
-
-/**
- * The writes the router answers itself when no handler of the scene does: those that change nothing and that the app
- * sends without being asked to, such as the ticket dialog's question to Jev.
- */
-function answerOwnWrite(world: DemoWorld, verb: string, path: string): MockResponse | null {
-  const params = verb === 'POST' ? matchPath('/boards/:boardId/jev-suggestion', path) : null
-  if (!params) return null
-  const suggestion = world.jevSuggestions?.[params.boardId]
-  if (suggestion) return { status: 200, json: suggestion }
-  return errorResponse(409, 'jev_unavailable', 'Jev needs a TypeSafe key; set one up in the setup page')
 }

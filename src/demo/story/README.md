@@ -49,16 +49,13 @@ on.
 | `tourStep`     |  72 | Say in the first-run tour that notes work offline   |
 | `evictNotes`   |  73 | Evict old notes when the browser runs low           |
 
-A ticket's id is `TICKETS.syncEngine`; a column's is `columnId(BOARD, 'In Progress')`. `jevSuggestion` is a
-`JevSuggestion` for the new-ticket dialog.
+A ticket's id is `TICKETS.syncEngine`; a column's is `columnId(BOARD, 'In Progress')`.
 
-## Jev
+## Models and efforts
 
-Routing with Jev is on for Lumen (`jevEnabled`, mode `on`, opus, sonnet and haiku, the TypeSafe key set on the board).
-About half the worked tickets carry a Jev pick; those at 0.7 or more were worked at it and show the `Jev` badge, the
-others fell back to the similar-tickets suggestion or the board's default. The Routing and Savings tabs are computed
-from the same runs, so Jev comes out cheapest per finished ticket because the runs say so, not because a number was
-typed in.
+About half the worked tickets have a model and effort of their own, from the plan or set when they were filed; the
+others were worked at their board's default. The "Model and effort" table and the savings on the Costs tab are computed
+from the same runs, so they say what the runs say, not a number that was typed in.
 
 ## Rules the data keeps
 
@@ -79,7 +76,7 @@ quiet weekend.
 
 | file          | what's in it                                                                        |
 | ------------- | ----------------------------------------------------------------------------------- |
-| `world.ts`    | the boards, `storyWorldAt`, `storyWorld`, `MOMENTS`, `jevSuggestion`                |
+| `world.ts`    | the boards, `storyWorldAt`, `storyWorld`, `MOMENTS`                                 |
 | `log.ts`      | the happenings, the workers, routing, and `replay`, which turns a log into a ticket |
 | `tickets.ts`  | Lumen's tickets of the afternoon                                                    |
 | `history.ts`  | the weeks before, on all three boards                                               |

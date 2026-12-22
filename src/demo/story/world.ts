@@ -4,7 +4,6 @@ import {
   type BoardDetail,
   type BoardSummary,
   type Column,
-  type JevSuggestion,
   type MergePlan,
   type OverviewActivity,
   type Plan,
@@ -77,10 +76,6 @@ const BOARDS: BoardSpec[] = [
       archiveDoneDays: 3,
       autoMerge: now >= AUTO_MERGE_AT,
       deleteMergedBranches: true,
-      jevEnabled: true,
-      jevMode: 'on',
-      jevThreshold: 0.7,
-      jevModels: ['opus', 'sonnet', 'haiku'],
     }),
     tags: ['feature', 'bug', 'editor', 'sync', 'copy', 'performance'],
     epics: [
@@ -184,7 +179,6 @@ export function storyWorldAt(now: number): DemoWorld {
     archiveDays: number | null,
   ): Ticket => {
     const { ticket } = state
-    const runs = state.usage.filter((usage) => usage.agent !== 'jev')
     const cost = state.usage.reduce((sum, usage) => sum + usage.costUsd, 0)
     const entries = activity.get(ticket.id) ?? []
     const { model, effort } = WORKERS[state.worker]
@@ -218,7 +212,7 @@ export function storyWorldAt(now: number): DemoWorld {
       commentCount: entries.filter((entry) => entry.type === 'comment').length,
       attachmentCount: state.attachments.length,
       usage: {
-        runs: runs.length,
+        runs: state.usage.length,
         tokens: state.usage.reduce((sum, usage) => sum + totalTokens(usage), 0),
         costUsd: state.usage.length ? Math.round(cost * 1e6) / 1e6 : null,
       },
@@ -226,7 +220,6 @@ export function storyWorldAt(now: number): DemoWorld {
       waitingSince: state.waitingSince === null ? null : iso(state.waitingSince),
       estimate: state.estimate,
       approval: state.approval,
-      jevPick: state.jevPick,
       movedAt: iso(state.movedAt),
       archived: archiveDays !== null && state.column === 'Done' && now - state.movedAt > archiveDays * 1440,
       autoMergeWait: null,
@@ -313,7 +306,6 @@ export function storyWorldAt(now: number): DemoWorld {
     plans: plan ? { [BOARD]: [listed(plan)] } : {},
     planDetails: plan ? { [PLAN]: plan } : {},
     mergePlans: { [BOARD]: mergePlan(lumen) },
-    jevSuggestions: { [BOARD]: jevSuggestion },
     agentSuggestions: Object.fromEntries(
       details.map((detail) => [detail.board.id, storySuggestion(detail.board.id, states, details)]),
     ),
@@ -402,18 +394,6 @@ function mergePlan(detail: BoardDetail): MergePlan {
     }
   })
   return { items: items.sort((a, b) => a.after.length - b.after.length), methods: ['squash', 'merge', 'rebase'] }
-}
-
-/** Jev's answer when a scene asks it about the edit queue (`POST /boards/:id/jev-suggestion`). */
-export const jevSuggestion: JevSuggestion = {
-  model: 'opus',
-  effort: 'high',
-  confidence: 0.81,
-  probabilities: {
-    model: { opus: 0.81, sonnet: 0.16, haiku: 0.02, fable: 0.01 },
-    effort: { high: 0.86, medium: 0.09, xhigh: 0.04, low: 0.01, max: 0 },
-    fullySpecified: 0.92,
-  },
 }
 
 export { storyRouting }

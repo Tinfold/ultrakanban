@@ -2,8 +2,8 @@
  * The contract between the demo's mock API and the real server: both are asked the same questions, and every field the
  * server's answer has, the mock's has too, with the same JSON type (see README.md).
  *
- * The real app is the one the server tests run against (`server/test-app.ts`), seeded through its API; its GitHub and
- * Jev are fakes, and the agents' runs and the supervisor's reports are posted the way the agent loop posts them, so
+ * The real app is the one the server tests run against (`server/test-app.ts`), seeded through its API; its GitHub is
+ * a fake, and the agents' runs and the supervisor's reports are posted the way the agent loop posts them, so
  * nothing in these answers is left out for needing the real thing.
  *
  * Left out of the comparison, of what the app reads: only the ten in `ANSWERS` are compared.
@@ -17,11 +17,11 @@
  *   not one of the ten, and the story has no data of its own for them.
  */
 import assert from 'node:assert/strict'
-import { after, before, describe, test } from 'node:test'
+import { before, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import type { Plan, Ticket } from '../../../shared/domain.ts'
-import { app, call, checkRuns, annotations, jev, mergeQueue, pullRequestStatuses } from '../../../server/test-app.ts'
+import { app, call, checkRuns, annotations, mergeQueue, pullRequestStatuses } from '../../../server/test-app.ts'
 import { storyWorld } from '../story/world.ts'
 import { route } from './router.ts'
 import type { DemoWorld } from './world.ts'
@@ -246,10 +246,6 @@ async function seed(): Promise<Ids> {
     agentConcurrency: 3,
     approvalSize: 'L',
     archiveDoneDays: 3,
-    jevEnabled: true,
-    jevMode: 'on',
-    jevThreshold: 0.5,
-    jevModels: ['opus', 'sonnet', 'haiku'],
   })
   const at = `/boards/${board.id}`
   await send('POST', `${at}/tags`, { name: 'feature' })
@@ -258,7 +254,7 @@ async function seed(): Promise<Ids> {
   const claim = (id: string) =>
     send<Ticket>('POST', `/tickets/${id}/claim`, { agent: AGENT, moveTo: 'In Progress' }, AGENT)
 
-  // Merged: a finished ticket, claimed with Jev routing, with a plan and a run behind it.
+  // Merged: a finished ticket, with a plan and a run behind it.
   const merged = await ticket({ title: 'Queue offline edits', column: 'Todo', tags: ['feature'], epic: 'Offline mode' })
   await send<Ticket>('POST', `${at}/tickets/claim-next`, { agent: AGENT, column: 'Todo', moveTo: 'In Progress' }, AGENT)
   await send('POST', `/tickets/${merged.id}/plan`, { agent: AGENT, estimate: 'M', plan: 'Queue them.' }, AGENT)
@@ -420,31 +416,11 @@ describe('the demo’s mock API answers like the real server', () => {
   const real = new Map<string, unknown[]>()
 
   before(async () => {
-    process.env.TYPESAFE_API_KEY = 'ts_key'
-    jev.answers = [
-      {
-        id: 'model',
-        type: 'choice',
-        choice: 'opus',
-        probabilities: { opus: 0.9, sonnet: 0.08, haiku: 0.02 },
-        confidence: 0.9,
-      },
-      {
-        id: 'effort',
-        type: 'score',
-        score: 'high',
-        probabilities: { low: 0.02, medium: 0.08, high: 0.9 },
-        confidence: 0.9,
-        legend: null,
-      },
-      { id: 'fully_specified', type: 'noul', probability: 0.9 },
-    ]
     const ids = await seed()
     for (const { name, paths } of ANSWERS) {
       real.set(name, await gather(paths(ids), async (path) => send('GET', path)))
     }
   })
-  after(() => void delete process.env.TYPESAFE_API_KEY)
 
   for (const moment of ['working', 'shipped'] as const) {
     for (const { name, type, paths } of ANSWERS) {

@@ -2,12 +2,11 @@ import type { AgentServices, BoardDetail, SetupStatus } from '@shared/domain'
 import { agentServices, setupStatus } from '../mock/builders.ts'
 import { PERSON } from './ids.ts'
 
-/** The setup before anything is set up, and once it all is: GitHub, the agents' logins and a TypeSafe key for Jev. */
+/** The setup before anything is set up, and once it all is: GitHub and the agents' logins. */
 export function storySetup(state: 'fresh' | 'ready', at: string): SetupStatus {
   if (state === 'fresh') {
     return setupStatus({
       github: { auth: null, login: null, error: null },
-      typesafe: { source: null },
       agents: {
         seenAt: null,
         runsIn: null,
@@ -22,7 +21,6 @@ export function storySetup(state: 'fresh' | 'ready', at: string): SetupStatus {
   }
   return setupStatus({
     github: { auth: 'gh', login: 'maya-lumen', error: null },
-    typesafe: { source: 'board' },
     agents: {
       seenAt: new Date(Date.parse(at) - 17_000).toISOString(), // the loop checks in every half minute or so
       runsIn: 'machine',

@@ -10,7 +10,7 @@ import { columnId, MOMENTS, storyWorld, storyWorldAt } from '../../story/world'
 /*
  * What both cuts of the scene share: the world's changes and the targets. The scene opens on the story at `planned`,
  * the plan approved a minute ago and its nine tickets in Todo. Three of them wait for nothing, and agents take those:
- * the app shell first (its ticket asks for sonnet), then the local store (opus) and the connection (Jev's sonnet).
+ * the app shell first (its ticket asks for sonnet), then the local store (opus) and the connection (sonnet).
  */
 
 /** The ticket the scene follows: an M with four steps, which its own model and effort give to claude/sonnet/medium. */

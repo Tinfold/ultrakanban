@@ -19,8 +19,8 @@ const PAGES = [
   `/b/${BOARD}/plans/${PLAN}?revision=1`,
   `/b/${BOARD}?ticket=${TICKETS.syncEngine}`,
   '/overview',
-  '/overview/routing',
-  '/overview/savings',
+  '/overview/usage',
+  '/overview/costs',
   '/setup',
 ]
 

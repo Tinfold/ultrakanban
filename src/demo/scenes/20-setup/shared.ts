@@ -23,11 +23,11 @@ export const COMMANDS = [`git clone ${CLONE_URL}`, 'cd ultrakanban', 'scripts/se
 export const ROUTE = '/setup'
 
 export const targets = {
-  /** The page's steps, from the top: GitHub, TypeSafe, the agents, their GitHub login, their Claude login, … */
+  /** The page's steps, from the top: GitHub, the agents, their GitHub login, their Claude login, … */
   github: 'main section:nth-of-type(1)',
-  agents: 'main section:nth-of-type(3)',
-  githubLogin: 'main section:nth-of-type(4)',
-  claude: 'main section:nth-of-type(5)',
+  agents: 'main section:nth-of-type(2)',
+  githubLogin: 'main section:nth-of-type(3)',
+  claude: 'main section:nth-of-type(4)',
   /** The header's agents switch, once the supervisor has reported. */
   agentsSwitch: { role: 'button', name: 'Stop the agents' },
   /** The same switch in any state ("Start the agents", "Stop or restart the agents", "Stop the agents"). */
@@ -57,7 +57,7 @@ export const githubConnected = (world: DemoWorld): DemoWorld => ({
   setup: { ...world.setup!, github: ready(world).github },
 })
 
-/** The agents are logged in to Claude: the fifth step turns green. */
+/** The agents are logged in to Claude: the fourth step turns green. */
 export const claudeLoggedIn = (world: DemoWorld): DemoWorld => ({
   ...world,
   setup: { ...world.setup!, agents: { ...world.setup!.agents, claudeAccount: ready(world).agents.claudeAccount } },
