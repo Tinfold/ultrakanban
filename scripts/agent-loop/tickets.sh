@@ -43,24 +43,6 @@ worked on again."
   log "ticket #$number ($id): moved back to $column; released it"
 }
 
-# Sets the worker for a run on feedback: the ticket's own model and effort (- when it has none), else the setting the
-# board routed it to when it routes with Jev (kept from the claim, so Jev isn't asked again while the ticket doesn't
-# change), else MODEL and EFFORT.
-use_ticket_worker() {
-  local id=$1 model=${2#-} effort=${3#-} response routed=
-  if [[ -z $model && -z $effort ]]; then
-    response=$(post "/tickets/$id/route" '{}')
-    if [[ ${response##*$'\n'} == 200 ]]; then
-      routed=$(jq -r '.routed // empty | "\(.model)\t\(.effort)"' <<<"${response%$'\n'*}") || routed=
-    fi
-    if [[ -n $routed ]]; then
-      model=${routed%%$'\t'*}
-      effort=${routed#*$'\t'}
-    fi
-  fi
-  use_worker "$model" "$effort"
-}
-
 # Sets the worker for a run only to fix merge conflicts (trigger conflict) or failing CI (trigger ci): the board's
 # setting for those, from the conflict model, conflict effort, CI model and CI effort, tab-separated. Returns 1 for
 # any other run.
@@ -270,7 +252,7 @@ so the loop stopped starting runs for conflicts on this ticket. Comment on the t
     # A run only to fix merge conflicts or failing CI also starts a session of its own (see run_on_ticket).
     fix=1
     use_fix_worker "$(jq -r '.trigger // ""' <<<"$triage")" "$fix_runs" ||
-      { fix=0; use_ticket_worker "$id" "$ticket_model" "$ticket_effort"; }
+      { fix=0; use_worker "${ticket_model#-}" "${ticket_effort#-}"; }
     if model_paused "$model"; then
       # Out of this model's own usage (see model_pause_file): the ticket waits for it, the others go on.
       [[ ${model_held[$id]:-} == "$model_paused_until" ]] || log "ticket #$number ($id): waiting until \
@@ -404,10 +386,9 @@ their first run yet (CLAIM_LIMIT $CLAIM_LIMIT)"
     log "ticket #$(jq -r .number <<<"$ticket") ($id): another loop is already working it"
     return 0
   fi
-  # The claim can't know the ticket's model and effort beforehand, so a ticket that sets them, or that the board routed
-  # (its routed setting, on a board that routes with Jev), is handed to that worker now.
-  use_worker "$(jq -r '.routed.model // .agentModel // ""' <<<"$ticket")" \
-    "$(jq -r '.routed.effort // .agentEffort // ""' <<<"$ticket")"
+  # The claim can't know the ticket's model and effort beforehand, so a ticket that sets them is handed to that
+  # worker now.
+  use_worker "$(jq -r '.agentModel // ""' <<<"$ticket")" "$(jq -r '.agentEffort // ""' <<<"$ticket")"
   adopt "$id" "$(jq -r .number <<<"$ticket")" "$WORKER" "$(jq -r .version <<<"$ticket")" || use_worker "" ""
   # Everything on the ticket so far is handed to this run. Until it succeeds, the claim itself counts as feedback,
   # so a failed or interrupted run is retried with backoff.

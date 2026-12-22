@@ -1,14 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import {
-  ActivityIcon,
-  BotIcon,
-  CoinsIcon,
-  LayoutDashboardIcon,
-  PiggyBankIcon,
-  RouteIcon,
-  SquareKanbanIcon,
-} from 'lucide-react'
+import { ActivityIcon, BotIcon, CoinsIcon, LayoutDashboardIcon, PiggyBankIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Link, useLocation } from 'wouter'
@@ -30,8 +22,6 @@ import { ClaudeUsage, ClaudeUsageSummary } from '@/components/overview/ClaudeUsa
 import { type ChartSeries, ColumnChart } from '@/components/overview/ColumnChart'
 import { NeedsAttention } from '@/components/overview/NeedsAttention'
 import { RecentActivity } from '@/components/overview/RecentActivity'
-import { RoutingTable } from '@/components/overview/RoutingTable'
-import { SavingsTable } from '@/components/overview/SavingsTable'
 import { SettingsTable } from '@/components/overview/SettingsTable'
 import { TicketUsageTable, type UsageGrouping } from '@/components/overview/TicketUsageTable'
 import { Button } from '@/components/ui/button'
@@ -86,31 +76,29 @@ const HOUR_MS = 60 * 60 * 1000
 /** The overview's tabs, in the order the side nav lists them; each has its own URL, `/overview/<id>`. */
 const TABS = [
   { id: 'summary', label: 'Summary', icon: LayoutDashboardIcon },
-  { id: 'agents', label: 'Agents', icon: BotIcon },
-  { id: 'boards', label: 'Boards', icon: SquareKanbanIcon },
+  { id: 'agents', label: 'Agents & boards', icon: BotIcon },
   { id: 'usage', label: 'Usage', icon: CoinsIcon },
-  { id: 'savings', label: 'Savings', icon: PiggyBankIcon },
-  { id: 'routing', label: 'Routing', icon: RouteIcon },
+  { id: 'costs', label: 'Costs', icon: PiggyBankIcon },
   { id: 'activity', label: 'Activity', icon: ActivityIcon },
 ] as const
 
 export type OverviewTab = (typeof TABS)[number]['id']
 
+/** Tabs that were merged into another, so links to them still open what they showed. */
+const MERGED_TABS: Record<string, OverviewTab> = { boards: 'agents', savings: 'costs' }
+
 /** The tab a URL's `:tab` names; Summary for none or one that doesn't exist. */
 function overviewTab(tab: string | undefined): OverviewTab {
-  return TABS.find(({ id }) => id === tab)?.id ?? 'summary'
+  return TABS.find(({ id }) => id === tab)?.id ?? MERGED_TABS[tab ?? ''] ?? 'summary'
 }
 
 const tabHref = (tab: OverviewTab) => (tab === 'summary' ? '/overview' : `/overview/${tab}`)
 
-/** How many entries of the activity feed Summary shows; the Activity tab has the rest. */
-const SUMMARY_ACTIVITY = 8
+/** How many entries of the activity feed show at first; on the Activity tab, "Show all" lists the rest. */
+const SHOWN_ACTIVITY = 8
 
 /** The Activity tab's board filter value for every board. */
 const ALL_BOARDS = 'all'
-
-/** Tabs whose numbers don't depend on the 7/14/30-day range, so the range toggle isn't shown on them. */
-const ALL_TIME_TABS: ReadonlySet<OverviewTab> = new Set(['routing'])
 
 const ID_PREFIX = 'overview'
 const NEEDS_ATTENTION_ID = `${ID_PREFIX}-needs-attention`
@@ -175,6 +163,30 @@ function StatRow({ children }: { children: ReactNode }) {
 }
 
 const runs = (count: number) => `${count} ${count === 1 ? 'run' : 'runs'}`
+
+/** How many tokens of each kind runs used over the range, and all of them. */
+function KindTotals({ usage }: { usage: UsageTotals }) {
+  const total = totalTokens(usage)
+  const rows = [
+    ...TOKEN_SERIES.map(({ key, label }) => ({ label, tokens: usage[key] })),
+    { label: 'All', tokens: total },
+  ]
+  return (
+    <ul className="grid gap-1 border-t pt-3 text-xs">
+      {rows.map(({ label, tokens }) => (
+        <li key={label} className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <span className="w-12 text-right font-medium tabular-nums" title={`${tokens.toLocaleString()} tokens`}>
+            {formatTokens(tokens)}
+          </span>
+          <span className="w-9 text-right text-muted-foreground tabular-nums">
+            {total ? Math.round((tokens / total) * 100) : 0}%
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 /** Each model's tokens, cost and runs over the range, most tokens first. */
 function ModelTotals({ usage }: { usage: UsageTotals }) {
@@ -357,7 +369,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
                   </span>
                 </>
               }
-              detail={`${totals.open} open, ${totals.review} in review`}
+              detail={`${totals.open} open, ${unclaimed} unclaimed, ${totals.review} in review`}
               target="agents"
             />
             <Stat
@@ -382,7 +394,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               value={planCost === null ? '—' : formatCost(planCost)}
               detail={`Estimated, ${runs(usage.runs)}`}
               more={apiKeyCost > 0 && `+ ${formatCost(apiKeyCost)} billed to the API key`}
-              target="usage"
+              target="costs"
             />
           </StatRow>
           <Section title="Needs attention" id={NEEDS_ATTENTION_ID}>
@@ -402,54 +414,49 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               </Button>
             }
           >
-            <RecentActivity activity={overview.recent} limit={SUMMARY_ACTIVITY} />
+            <RecentActivity activity={overview.recent} limit={SHOWN_ACTIVITY} />
           </Section>
         </>
       ),
       agents: (
-        <Section
-          title="Agents"
-          actions={
-            <>
-              {hiddenAgents.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  title={`Cleared: ${hiddenAgents.join(', ')}`}
-                  className="text-muted-foreground"
-                  onClick={() => changeHidden(api.showHiddenAgents())}
-                >
-                  Show {hiddenAgents.length} cleared
-                </Button>
-              )}
-              {stale.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="xs"
-                  title="Clear idle agents that don’t run a board until they do something again"
-                  onClick={() => changeHidden(api.hideAgents(stale))}
-                >
-                  Clear idle
-                </Button>
-              )}
-            </>
-          }
-        >
-          <AgentList
-            agents={agents}
-            boards={overview.boards}
-            worked={worked}
-            now={now}
-            hidden={hiddenAgents.length}
-            onHide={(names) => changeHidden(api.hideAgents(names))}
-          />
-        </Section>
-      ),
-      boards: (
         <>
-          <StatRow>
-            <Stat label="Unclaimed" value={unclaimed} detail="Open, unassigned" />
-          </StatRow>
+          <Section
+            title="Agents"
+            actions={
+              <>
+                {hiddenAgents.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    title={`Cleared: ${hiddenAgents.join(', ')}`}
+                    className="text-muted-foreground"
+                    onClick={() => changeHidden(api.showHiddenAgents())}
+                  >
+                    Show {hiddenAgents.length} cleared
+                  </Button>
+                )}
+                {stale.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    title="Clear idle agents that don’t run a board until they do something again"
+                    onClick={() => changeHidden(api.hideAgents(stale))}
+                  >
+                    Clear idle
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <AgentList
+              agents={agents}
+              boards={overview.boards}
+              worked={worked}
+              now={now}
+              hidden={hiddenAgents.length}
+              onHide={(names) => changeHidden(api.hideAgents(names))}
+            />
+          </Section>
           <Section title="Boards" actions={<DiskTotal overview={overview} />}>
             <BoardTable boards={overview.boards} />
           </Section>
@@ -458,19 +465,6 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
       usage: (
         <>
           {claudeUsage && <ClaudeUsage usage={claudeUsage} now={now} />}
-          <StatRow>
-            <Stat
-              label="Tokens used"
-              value={formatTokens(totalTokens(usage))}
-              detail={planCost === null ? runs(usage.runs) : `${formatCost(planCost)} estimated, ${runs(usage.runs)}`}
-              more={apiKeyCost > 0 && `${formatCost(apiKeyCost)} billed to the API key`}
-            />
-            <Stat
-              label="Per completed ticket"
-              value={completedCost ? formatCost(completedCost.costUsd) : '—'}
-              detail={completedCost ? `Estimated, ${tickets(completedCost.tickets)}` : 'None reported a cost'}
-            />
-          </StatRow>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <ColumnChart
               title="Token usage"
@@ -484,6 +478,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               formatTick={formatTokens}
               minStep={1}
               storageKey="token-usage"
+              footer={usage.runs > 0 && <KindTotals usage={usage} />}
               hiddenByDefault={['Cache reads']}
             />
             <ColumnChart
@@ -500,6 +495,63 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               footer={models.length > 0 && <ModelTotals usage={usage} />}
               storageKey="tokens-by-model"
             />
+          </div>
+        </>
+      ),
+      costs: saving && (
+        <>
+          <StatRow>
+            <Stat
+              label="Spent"
+              value={formatCost(saving.total.actualUsd)}
+              detail={
+                saving.total.apiKeyUsd > 0
+                  ? `${formatCost(saving.total.actualUsd - saving.total.apiKeyUsd)} estimated, ${formatCost(saving.total.apiKeyUsd)} billed`
+                  : `Estimated, ${runs(saving.total.runs)}`
+              }
+            />
+            <Stat
+              label="Per completed ticket"
+              value={completedCost ? formatCost(completedCost.costUsd) : '—'}
+              detail={completedCost ? `Estimated, ${tickets(completedCost.tickets)}` : 'None reported a cost'}
+            />
+            <Stat label="All on Opus" value={formatCost(saving.total.opusUsd)} detail="The same tokens at Opus rates" />
+            <Stat
+              label="Saved"
+              value={formatCost(saved(saving.total))}
+              detail={`${savedShare(saving.total)} of the Opus cost`}
+            />
+          </StatRow>
+          <div className="grid grid-cols-1 gap-x-3 gap-y-6 lg:grid-cols-2">
+            <ColumnChart
+              title="Spent and saved"
+              storageKey="spent-and-saved"
+              description="What runs cost per day, and what they saved against the same tokens on Opus"
+              series={SAVINGS_SERIES}
+              columns={saving.daily.map((day, i) => ({
+                ...columns[i],
+                values: [day.actualUsd, Math.max(0, saved(day))],
+              }))}
+              formatValue={formatCost}
+              footer={
+                <p className="text-xs text-muted-foreground">
+                  Opus rates: {formatCost(saving.opusRate.usdPerMillion)} per million input tokens,{' '}
+                  {saving.opusRate.measured ? 'what the range’s Opus runs cost' : 'Opus’s list price'}. Lower efforts
+                  also use fewer tokens, which isn’t counted here.
+                  {saving.unpriced > 0 &&
+                    ` ${runs(saving.unpriced)} that reported no cost ${saving.unpriced === 1 ? 'is' : 'are'} left out.`}
+                </p>
+              }
+            />
+            <div className="grid grid-cols-1 content-start gap-3 rounded-xl border bg-card p-4">
+              <div>
+                <h2 className="text-sm font-medium">Model and effort</h2>
+                <p className="text-xs text-muted-foreground">
+                  How tickets went at the model and effort that did most of their work, over all time
+                </p>
+              </div>
+              <SettingsTable settings={overview.settings} />
+            </div>
           </div>
           <Section
             title="Ticket usage"
@@ -525,77 +577,6 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               Tickets agents ran on in the last {days} days, with all their runs
             </p>
             <TicketUsageTable tickets={overview.tickets} grouping={usageGrouping} />
-          </Section>
-        </>
-      ),
-      savings: saving && (
-        <>
-          <StatRow>
-            <Stat
-              label="On Opus"
-              value={formatCost(saving.total.opusUsd)}
-              detail={`The same tokens, ${runs(saving.total.runs)}`}
-            />
-            <Stat
-              label="Spent"
-              value={formatCost(saving.total.actualUsd)}
-              detail={
-                saving.total.apiKeyUsd > 0
-                  ? `${formatCost(saving.total.actualUsd - saving.total.apiKeyUsd)} estimated, ${formatCost(saving.total.apiKeyUsd)} billed`
-                  : 'Estimated'
-              }
-              more={saving.total.jevUsd > 0 && `${formatCost(saving.total.jevUsd)} on Jev`}
-            />
-            <Stat
-              label="Saved"
-              value={formatCost(saved(saving.total))}
-              detail={`${savedShare(saving.total)} of the Opus cost`}
-            />
-            <Stat
-              label="Saved by Jev"
-              value={formatCost(saved(saving.bySource.jev))}
-              detail={`${runs(saving.bySource.jev.runs)}, its requests taken off`}
-            />
-          </StatRow>
-          <ColumnChart
-            title="Spent and saved"
-            storageKey="spent-and-saved"
-            description="What runs cost per day, and what they saved against the same tokens on Opus"
-            series={SAVINGS_SERIES}
-            columns={saving.daily.map((day, i) => ({
-              ...columns[i],
-              values: [day.actualUsd, Math.max(0, saved(day))],
-            }))}
-            formatValue={formatCost}
-          />
-          <Section title="By routing">
-            <SavingsTable savings={saving} />
-            <p className="text-xs text-muted-foreground">
-              Every run’s tokens priced at Opus rates stand for working every ticket with Opus at high effort, at{' '}
-              {formatCost(saving.opusRate.usdPerMillion)} per million input tokens
-              {saving.opusRate.measured ? ', what the range’s Opus runs cost' : ', Opus’s list price'}. Effort changes
-              how many tokens a run uses, not what they cost, and lower efforts use fewer, so the real savings are
-              likely bigger.
-              {saving.unpriced > 0 &&
-                ` ${runs(saving.unpriced)} that reported no cost ${saving.unpriced === 1 ? 'is' : 'are'} left out.`}
-            </p>
-          </Section>
-        </>
-      ),
-      routing: (
-        <>
-          <Section title="Routing">
-            <p className="-mt-1 text-xs text-muted-foreground">
-              Cost per finished ticket had each source picked every ticket’s model and effort, on all boards since
-              routing was recorded
-            </p>
-            <RoutingTable routing={overview.routing} />
-          </Section>
-          <Section title="Model and effort">
-            <p className="-mt-1 text-xs text-muted-foreground">
-              How tickets went at the model and effort that did most of their work, on all boards over all time
-            </p>
-            <SettingsTable settings={overview.settings} />
           </Section>
         </>
       ),
@@ -666,6 +647,8 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
             {feed.data ? (
               <RecentActivity
                 activity={feed.data}
+                limit={SHOWN_ACTIVITY}
+                expandable
                 className={cn('transition-opacity', feed.isPlaceholderData && 'opacity-60')}
               />
             ) : feed.error ? (
@@ -699,7 +682,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
               <h1 className="text-lg font-semibold tracking-tight">Overview</h1>
               <p className="text-sm text-muted-foreground">What’s happening across all boards.</p>
             </div>
-            {!ALL_TIME_TABS.has(tab) && range}
+            {range}
           </div>
           <div className="flex flex-col gap-5 sm:flex-row sm:gap-6">
             <SideTabs

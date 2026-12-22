@@ -273,8 +273,7 @@ curl -s -X POST $KANBAN/api/boards/$BOARD/tickets \
 
 Pick `agentModel` and `agentEffort` for each ticket you file: the board's agent works it with them, so the cheapest
 setting that can do the work well saves tokens, and one strong enough for it saves failed runs. Leave them out (the
-board's defaults) only when asked to. On a board that routes with Jev (`jevEnabled`, `jevMode` `on`), leave them out:
-the claim picks the model and effort from the ticket, and a setting you name overrides that.
+board's defaults) only when asked to.
 
 The model is how capable the agent has to be; the effort is how hard it thinks (`low`, `medium`, `high`, `xhigh`,
 `max`, each slower and costlier than the one before). Model aliases: `fable`, `opus`, `sonnet`, `haiku`.
@@ -379,7 +378,7 @@ change no code while planning: read the repository as much as you need, nothing 
 - **`tags`** are names: the board's are reused, new ones are created, with the color `proposal.tags` gives them.
   Colors: gray, red, orange, amber, green, teal, blue, indigo, violet, pink. `priority`: none, low, medium, high,
   urgent. `estimate`: S, M, L. `agentModel`/`agentEffort`: set them on every ticket, from what that ticket takes (see
-  "Choosing the model and effort"), unless the board routes with Jev.
+  "Choosing the model and effort").
 - **Granularity**: `coarse` is a handful of big tickets; `balanced` is tickets one agent run can finish in one pull
   request; `fine` is small, independent steps that can run in parallel.
 - Each ticket is worked later by an agent that never saw the plan: its description must stand on its own, with

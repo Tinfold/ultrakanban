@@ -1,7 +1,6 @@
 import { ClipboardCheckIcon } from 'lucide-react'
 import { useState } from 'react'
 import { AGENT_DEFAULTS, type Ticket } from '@shared/domain'
-import { JevBadge } from '@/components/common/JevBadge'
 import { Markdown } from '@/components/common/Markdown'
 import { Button } from '@/components/ui/button'
 import { useTicketActivity } from '@/hooks/queries'
@@ -38,16 +37,6 @@ export function PlanApproval({ ticket }: { ticket: Ticket }) {
           Approve plan
         </Button>
       </div>
-      {ticket.jevPick && (
-        <p className="flex flex-wrap items-center gap-1.5 text-sm">
-          Will run at <span className="font-medium">{formatModel(ticket.jevPick.model)}</span> ·{' '}
-          <span className="font-medium">{ticket.jevPick.effort}</span>
-          <JevBadge pick={ticket.jevPick} />
-          <span className="text-xs text-muted-foreground">
-            Jev’s pick. Set the ticket’s agent model and effort to override it before approving.
-          </span>
-        </p>
-      )}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted-foreground">Runs with</span>
         <ModelPicker
