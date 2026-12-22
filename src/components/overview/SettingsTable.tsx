@@ -11,6 +11,7 @@ export function SettingsTable({ settings }: { settings: SettingReport[] }) {
   }
   return (
     <DataTable
+      flush
       head={
         <>
           <th scope="col" className={TH_LEFT}>

@@ -12,10 +12,20 @@ export function Muted({ children }: { children: ReactNode }) {
   return <span className="text-muted-foreground/60">{children}</span>
 }
 
-/** An overview table in its card: `head` is the header row's cells, `children` the body's rows. */
-export function DataTable({ head, children, footer }: { head: ReactNode; children: ReactNode; footer?: ReactNode }) {
+interface DataTableProps {
+  /** The header row's cells. */
+  head: ReactNode
+  /** The body's rows. */
+  children: ReactNode
+  footer?: ReactNode
+  /** For a table inside a card: leaves out its own, and lines its text up with the card's. */
+  flush?: boolean
+}
+
+/** An overview table, in a card of its own unless it is `flush`. */
+export function DataTable({ head, children, footer, flush }: DataTableProps) {
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <div className={flush ? '-mx-3 overflow-x-auto' : 'overflow-x-auto rounded-xl border bg-card'}>
       <table className="w-full text-[13px]">
         <thead className="text-xs text-muted-foreground">
           <tr className="border-b">{head}</tr>

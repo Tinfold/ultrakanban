@@ -117,16 +117,10 @@ From the ultrakanban skill:
 
 $guide"
   # Each ticket of the plan gets the model and effort its agent works it at, from the skill's guide (in "Creating
-  # tickets", which the plan section refers to), unless the board routes tickets with Jev when they are claimed.
-  if [[ $(jq -r '.board.jevEnabled == true and .board.jevMode == "on"' <<<"$board" 2>/dev/null) == true ]]; then
-    printf '%s' "
-
-This board routes tickets with Jev when they are claimed: leave agentModel and agentEffort out of the proposal's
-tickets."
-  else
-    models=$(awk '/^### Choosing the model and effort$/ { on = 1; next } on && /^##/ { exit } on' "$PLAN_GUIDE" \
-      2>/dev/null)
-    printf '%s' "
+  # tickets", which the plan section refers to).
+  models=$(awk '/^### Choosing the model and effort$/ { on = 1; next } on && /^##/ { exit } on' "$PLAN_GUIDE" \
+    2>/dev/null)
+  printf '%s' "
 
 Give every ticket of the proposal an agentModel and an agentEffort, picked for what that ticket takes: you have read
 the code it changes, so you know better than the board's default (which would otherwise work every ticket at the same
@@ -134,7 +128,6 @@ setting).${models:+
 
 Choosing the model and effort, from the ultrakanban skill:
 $models}"
-  fi
 }
 
 # Takes the plan that has waited longest for the agent, if any, and runs claude to write its next revision: its first
@@ -214,7 +207,9 @@ feedback since it."
 
 Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     fi
-    write_state "plan-$id" "$(jq -nc --arg s "$session" '{session: $s}')"
+    # The session's last totals stay, for what this run adds to them (session_usage).
+    write_state "plan-$id" "$(jq -c --arg s "$session" \
+      '{session: $s} + ({sessionTotals} | with_entries(select(.value != null)))' <<<"$(read_state "plan-$id")")"
     run=$(new_session_id)
     run_scope "$run" "plan-$id"
     started=$(date +%s)
@@ -246,6 +241,7 @@ Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     claude_result=$(jq -r 'if .result then .result.result // empty else .output // [] | join("\n") end' <<<"$summary")
     if usage=$(jq -c '.result // empty' <<<"$summary" | jq -ce --arg agent "$worker" --argjson apiKey false \
       "$USAGE" 2>/dev/null); then
+      usage=$(session_usage "plan-$id" "$session" "$usage")
       response=$(post "/plans/$id/usage" "$usage")
       [[ ${response##*$'\n'} == 201 ]] || log "can't record the token usage of the run on plan $id: ${response%$'\n'*}"
     fi

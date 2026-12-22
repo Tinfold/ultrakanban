@@ -682,6 +682,11 @@ export const MIGRATIONS = [
   ALTER TABLE token_usage ADD COLUMN plan_id TEXT REFERENCES plans(id) ON DELETE SET NULL;
   CREATE INDEX token_usage_plan ON token_usage(plan_id) WHERE plan_id IS NOT NULL;
   `,
+  `
+  -- The most GB of build output a checkout of the board's agent keeps (see BoardSummary.agentMaxBuildGb); NULL for
+  -- the loop's MAX_BUILD_GB.
+  ALTER TABLE boards ADD COLUMN agent_max_build_gb INTEGER;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'
@@ -716,6 +721,12 @@ export const sql = {
   all: <T>(query: string, ...params: SQLInputValue[]) => statement(query).all(...params) as T[],
   run: (query: string, ...params: SQLInputValue[]) => statement(query).run(...params),
 }
+
+/**
+ * Leaves out of `token_usage` what isn't an agent's run: databases from before Jev routing was removed keep its
+ * requests as rows of their own.
+ */
+export const AGENT_RUNS = "agent <> 'jev'"
 
 let changedBoards: Set<string> | null = null
 let wokenBoards: Set<string> | null = null

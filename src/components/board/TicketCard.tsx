@@ -19,7 +19,6 @@ import { openBlockers } from '@shared/blockers'
 import type { Ticket, TicketUsage } from '@shared/domain'
 import { AutoMergeHint } from '@/components/common/AutoMergeHint'
 import { CheckStatusIcon } from '@/components/common/CheckStatusIcon'
-import { JevBadge } from '@/components/common/JevBadge'
 import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { PullRequestAnchor } from '@/components/common/PullRequestAnchor'
 import { PullRequestIcon } from '@/components/common/PullRequestIcon'
@@ -79,7 +78,6 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
     ticket.noAutoMerge ||
     ticket.waitingSince ||
     ticket.estimate ||
-    ticket.jevPick ||
     ticket.agentModel ||
     ticket.agentEffort ||
     ticket.approval === 'pending'
@@ -149,12 +147,6 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
           {(ticket.agentModel || ticket.agentEffort) && (
             <span className="font-mono" title="The model and effort its agent works it with">
               {[ticket.agentModel && formatModel(ticket.agentModel), ticket.agentEffort].filter(Boolean).join(' · ')}
-            </span>
-          )}
-          {ticket.jevPick && (
-            <span className="flex items-center gap-1">
-              {formatModel(ticket.jevPick.model)}
-              <JevBadge pick={ticket.jevPick} />
             </span>
           )}
           {blockers.length > 0 && (

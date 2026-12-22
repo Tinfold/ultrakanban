@@ -25,6 +25,7 @@ export type BoardPatch = Partial<
     | 'agentEffort'
     | 'agentConcurrency'
     | 'agentMaxTurns'
+    | 'agentMaxBuildGb'
     | 'agentConflictConcurrency'
     | 'agentConflictModel'
     | 'agentConflictEffort'
@@ -39,12 +40,6 @@ export type BoardPatch = Partial<
     | 'archiveDoneDays'
     | 'approvalSize'
     | 'notifyUrl'
-    | 'jevEnabled'
-    | 'jevModels'
-    | 'jevThreshold'
-    | 'jevOnlyLower'
-    | 'jevCombine'
-    | 'jevMode'
   >
 >
 export type TicketPatch = Partial<

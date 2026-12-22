@@ -2,7 +2,6 @@ import { addDays, differenceInCalendarDays, startOfDay } from 'date-fns'
 import {
   addUsage,
   type BoardDiskUsage,
-  JEV_AGENT,
   noUsage,
   OPUS_INPUT_USD_PER_MILLION,
   type Overview,
@@ -12,7 +11,6 @@ import {
   type OverviewEventKind,
   type OverviewTicketUsage,
   type OverviewUsage,
-  type RoutingSource,
   type Tag,
   totalTokens,
   type UsageTotals,
@@ -395,35 +393,19 @@ export function mergeActivity(activity: OverviewActivity[]): ActivityGroup[] {
   }))
 }
 
-/**
- * Who picked the model and effort runs worked at: ultrakanban's own routing (the board's default or the similar-tickets
- * suggestion), a person on the ticket, Jev (docs/JEV.md), or nobody knows (older runs, runs without a ticket).
- */
-export type SavingsSource = 'ultrakanban' | 'ticket' | 'jev' | 'unknown'
-
-const SAVINGS_SOURCES: Record<RoutingSource, SavingsSource> = {
-  default: 'ultrakanban',
-  history: 'ultrakanban',
-  ticket: 'ticket',
-  jev: 'jev',
-}
-
 export interface SavingsTotals {
   /** Runs that reported a cost; the rest can't be compared and are left out. */
   runs: number
-  /** What they cost, Jev's own requests included. */
+  /** What they cost. */
   actualUsd: number
   /** What the same tokens would have cost at Opus rates (see `Savings.opusRate`). */
   opusUsd: number
-  /** Of `actualUsd`, what Jev's requests cost. */
-  jevUsd: number
   /** Of `actualUsd`, what runs on the agents' API key cost: billed, where the rest is estimated. */
   apiKeyUsd: number
 }
 
 export interface Savings {
   total: SavingsTotals
-  bySource: Record<SavingsSource, SavingsTotals>
   /** Runs that reported no cost. */
   unpriced: number
   /**
@@ -435,7 +417,7 @@ export interface Savings {
   daily: SavingsTotals[]
 }
 
-const noSavings = (): SavingsTotals => ({ runs: 0, actualUsd: 0, opusUsd: 0, jevUsd: 0, apiKeyUsd: 0 })
+const noSavings = (): SavingsTotals => ({ runs: 0, actualUsd: 0, opusUsd: 0, apiKeyUsd: 0 })
 
 /** What runs saved over running them all on Opus: `opusUsd - actualUsd`. */
 export const saved = (totals: SavingsTotals) => totals.opusUsd - totals.actualUsd
@@ -445,8 +427,7 @@ export const savedShare = (totals: SavingsTotals) =>
   totals.opusUsd > 0 ? `${Math.round((saved(totals) / totals.opusUsd) * 100)}%` : '—'
 
 /**
- * What the runs on `days` cost against the same tokens at Opus rates, split by who routed them (see `SavingsSource`):
- * Jev's own requests count for Jev.
+ * What the runs on `days` cost against the same tokens at Opus rates.
  */
 export function savings(usage: OverviewUsage[], days: Pick<Day, 'start'>[]): Savings {
   const first = days[0]?.start
@@ -467,7 +448,6 @@ export function savings(usage: OverviewUsage[], days: Pick<Day, 'start'>[]): Sav
   const usdPerMillion = measured ? (opusCost / opusTokens) * 1_000_000 : OPUS_INPUT_USD_PER_MILLION
   const result: Savings = {
     total: noSavings(),
-    bySource: { ultrakanban: noSavings(), ticket: noSavings(), jev: noSavings(), unknown: noSavings() },
     unpriced: 0,
     daily: days.map(noSavings),
     opusRate: { usdPerMillion, measured },
@@ -477,18 +457,11 @@ export function savings(usage: OverviewUsage[], days: Pick<Day, 'start'>[]): Sav
       result.unpriced++
       continue
     }
-    const jevRequest = run.agent === JEV_AGENT
-    const source: SavingsSource = jevRequest
-      ? 'jev'
-      : run.routingSource
-        ? SAVINGS_SOURCES[run.routingSource]
-        : 'unknown'
-    const opusUsd = jevRequest ? 0 : (weightedTokens(run) * usdPerMillion) / 1_000_000
-    for (const totals of [result.total, result.bySource[source], result.daily[index]]) {
-      if (!jevRequest) totals.runs++
+    const opusUsd = (weightedTokens(run) * usdPerMillion) / 1_000_000
+    for (const totals of [result.total, result.daily[index]]) {
+      totals.runs++
       totals.actualUsd += run.costUsd
       totals.opusUsd += opusUsd
-      if (jevRequest) totals.jevUsd += run.costUsd
       if (run.apiKey) totals.apiKeyUsd += run.costUsd
     }
   }

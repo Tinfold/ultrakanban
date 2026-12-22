@@ -6,7 +6,6 @@ import {
   AGENT_EFFORTS,
   CANCELLED_COLUMN,
   agentWorkerName,
-  JEV_AGENT,
   noUsage,
   OVERVIEW_ACTIVITY_LIMIT,
   type Overview,
@@ -27,11 +26,10 @@ import {
   type WorkState,
   workerModel,
 } from '../../shared/domain.ts'
-import { DAY_MS, sql } from '../db.ts'
+import { AGENT_RUNS, DAY_MS, sql } from '../db.ts'
 import { type ActivityRow, toActivity } from './activity.ts'
 import { listBoards } from './boards.ts'
 import { agentDiskUsage, attachmentBytes } from './disk-usage.ts'
-import { compareRouting } from './routing.ts'
 import { settingReport } from './suggestions.ts'
 import { type TagRow, toTag } from './tags.ts'
 import { WAITING_SINCE } from './tickets.ts'
@@ -156,7 +154,7 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
   const ticketCosts = new Map(
     sql
       .all<{ ticket_id: string; cost: number | null }>(
-        'SELECT ticket_id, sum(cost_usd) AS cost FROM token_usage WHERE ticket_id IS NOT NULL GROUP BY ticket_id',
+        `SELECT ticket_id, sum(cost_usd) AS cost FROM token_usage WHERE ticket_id IS NOT NULL AND ${AGENT_RUNS} GROUP BY ticket_id`,
       )
       .map((row) => [row.ticket_id, row.cost]),
   )
@@ -262,7 +260,6 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
       boardId: run.boardId,
       ...counts,
       apiKey: run.apiKey,
-      routingSource: run.routing?.source ?? null,
       // Runs that didn't report their models ran the one in the agent's name, if it has one.
       models: run.models.length ? run.models : [{ model: workerModel(run.agent) ?? UNKNOWN_MODEL, ...counts }],
     }
@@ -271,14 +268,13 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
   const tokensOn = new Map<string, number>()
   const costOn = new Map<string, number>()
   for (const run of usage) {
-    // Jev isn't an agent: its requests count in the totals, on the boards and tickets they routed.
-    if (run.agent !== JEV_AGENT) usageBy.set(run.agent, addUsage(usageBy.get(run.agent) ?? noUsage(), run))
+    usageBy.set(run.agent, addUsage(usageBy.get(run.agent) ?? noUsage(), run))
     tokensOn.set(run.boardId, (tokensOn.get(run.boardId) ?? 0) + totalTokens(run))
     if (run.costUsd !== null) costOn.set(run.boardId, (costOn.get(run.boardId) ?? 0) + run.costUsd)
   }
 
   // Tickets worked within the range, with everything their runs used.
-  const workedTickets = 'SELECT ticket_id FROM token_usage WHERE created_at >= ? AND ticket_id IS NOT NULL'
+  const workedTickets = `SELECT ticket_id FROM token_usage WHERE created_at >= ? AND ticket_id IS NOT NULL AND ${AGENT_RUNS}`
   const ticketTags = new Map<string, TagRow[]>()
   for (const row of sql.all<TagRow & { ticket_id: string }>(
     `SELECT tt.ticket_id, g.* FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id
@@ -289,9 +285,9 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
   }
   const ticketUsage = sql
     .all<{ ticket_id: string; runs: number; tokens: number; cost: number | null }>(
-      `SELECT ticket_id, count(*) FILTER (WHERE agent <> '${JEV_AGENT}') AS runs,
+      `SELECT ticket_id, count(*) AS runs,
          sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens, sum(cost_usd) AS cost
-       FROM token_usage WHERE ticket_id IN (${workedTickets}) GROUP BY ticket_id`,
+       FROM token_usage WHERE ticket_id IN (${workedTickets}) AND ${AGENT_RUNS} GROUP BY ticket_id`,
       since,
     )
     .map((row): OverviewTicketUsage => {
@@ -499,7 +495,6 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
     completions: completions.sort((a, b) => a.at.localeCompare(b.at)),
     usage,
     tickets: ticketUsage,
-    routing: compareRouting(boards.map((board) => board.id)),
     settings: settingReport(boards.map((board) => board.id)),
     recent,
   }

@@ -112,7 +112,7 @@ describe('mergeActivity', () => {
   })
 })
 
-test('savings reprice each run at Opus rates and split them by who routed them', () => {
+test('savings reprice each run at Opus rates', () => {
   const day = (date: number) => ({ start: new Date(2026, 0, date) })
   const run = (date: number, fields: object) =>
     ({
@@ -123,30 +123,22 @@ test('savings reprice each run at Opus rates and split them by who routed them',
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
       costUsd: 3,
-      routingSource: 'default',
       models: [],
       ...fields,
     }) as never
   const result = savings(
     [
       run(1, {}),
-      run(2, { routingSource: 'jev', costUsd: 1, outputTokens: 1_000_000 }),
-      run(2, { agent: 'jev', costUsd: 0.25 }),
+      run(2, { costUsd: 1, outputTokens: 1_000_000 }),
       run(2, { costUsd: null }),
-      run(2, { routingSource: 'ticket', apiKey: true }),
-      run(2, { routingSource: null }),
+      run(2, { apiKey: true }),
+      run(2, {}),
       run(9, {}),
     ],
     [day(1), day(2)],
   )
-  assert.deepEqual(result.bySource.ultrakanban, { runs: 1, actualUsd: 3, opusUsd: 5, jevUsd: 0, apiKeyUsd: 0 })
-  // Jev's own request costs it what it charged, and isn't repriced.
-  assert.deepEqual(result.bySource.jev, { runs: 1, actualUsd: 1.25, opusUsd: 30, jevUsd: 0.25, apiKeyUsd: 0 })
-  // A model set on the ticket by hand, and runs nobody knows the routing of, aren't ultrakanban's.
-  assert.deepEqual(result.bySource.ticket, { runs: 1, actualUsd: 3, opusUsd: 5, jevUsd: 0, apiKeyUsd: 3 })
-  assert.deepEqual(result.bySource.unknown, { runs: 1, actualUsd: 3, opusUsd: 5, jevUsd: 0, apiKeyUsd: 0 })
   assert.equal(result.total.apiKeyUsd, 3)
-  assert.equal(saved(result.total), 45 - 10.25)
+  assert.equal(saved(result.total), 45 - 10)
   assert.equal(result.unpriced, 1)
   // No Opus run reported a cost, so tokens are priced at Opus's list price.
   assert.deepEqual(result.opusRate, { usdPerMillion: 5, measured: false })
@@ -164,7 +156,6 @@ test('savings price tokens at what Opus runs reported they cost', () => {
       agent: 'claude/opus/high',
       ...tokens,
       costUsd,
-      routingSource: 'default',
       models: [{ model, ...tokens, costUsd }],
     }) as never
   const result = savings([run('claude-opus-5-5', 3), run('claude-haiku-5-5', 0.5)], [{ start: new Date(2026, 0, 1) }])

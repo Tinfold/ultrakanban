@@ -1,16 +1,9 @@
 import type { SQLInputValue } from 'node:sqlite'
-import {
-  type AgentEffort,
-  type ModelUsage,
-  type RoutingSource,
-  type RunRouting,
-  type TokenUsage,
-  totalTokens,
-} from '../../shared/domain.ts'
+import { type ModelUsage, type RunRouting, type TokenUsage, totalTokens } from '../../shared/domain.ts'
 import type { RecordUsage } from '../../shared/schemas.ts'
-import { now, sql, touchBoard } from '../db.ts'
+import { AGENT_RUNS, now, sql, touchBoard } from '../db.ts'
 import { getBoard } from './boards.ts'
-import { runRouting, toRunRouting } from './routing.ts'
+import { isRoutingSource, runRouting } from './routing.ts'
 import { getTicket } from './tickets.ts'
 
 interface UsageRow {
@@ -25,11 +18,7 @@ interface UsageRow {
   cost_usd: number | null
   api_key: number
   duration_ms: number | null
-  routing_source: RoutingSource | null
-  routing_confidence: number | null
-  jev_model: string | null
-  jev_effort: AgentEffort | null
-  jev_confidence: number | null
+  routing_source: string | null
   created_at: string
 }
 
@@ -65,7 +54,7 @@ const toUsage = (row: UsageRow, models: ModelUsage[]): TokenUsage => ({
   apiKey: row.api_key === 1,
   durationMs: row.duration_ms,
   models: models.sort((a, b) => totalTokens(b) - totalTokens(a) || a.model.localeCompare(b.model)),
-  routing: toRunRouting(row),
+  routing: isRoutingSource(row.routing_source) ? { source: row.routing_source } : null,
   createdAt: row.created_at,
 })
 
@@ -73,7 +62,7 @@ const toUsage = (row: UsageRow, models: ModelUsage[]): TokenUsage => ({
 export function queryUsage(where: string, ...params: SQLInputValue[]): TokenUsage[] {
   const models = new Map<number, ModelUsage[]>()
   const modelRows = sql.all<ModelRow>(
-    `SELECT * FROM token_usage_models WHERE usage_id IN (SELECT id FROM token_usage WHERE ${where})`,
+    `SELECT * FROM token_usage_models WHERE usage_id IN (SELECT id FROM token_usage WHERE (${where}) AND ${AGENT_RUNS})`,
     ...params,
   )
   for (const row of modelRows) {
@@ -82,7 +71,7 @@ export function queryUsage(where: string, ...params: SQLInputValue[]): TokenUsag
     models.set(row.usage_id, list)
   }
   return sql
-    .all<UsageRow>(`SELECT * FROM token_usage WHERE ${where} ORDER BY created_at, id`, ...params)
+    .all<UsageRow>(`SELECT * FROM token_usage WHERE (${where}) AND ${AGENT_RUNS} ORDER BY created_at, id`, ...params)
     .map((row) => toUsage(row, models.get(row.id) ?? []))
 }
 
@@ -124,8 +113,8 @@ function insertUsage(
   const { lastInsertRowid } = sql.run(
     `INSERT INTO token_usage
        (board_id, ticket_id, agent, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
-        api_key, duration_ms, routing_source, routing_confidence, jev_model, jev_effort, jev_confidence, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        api_key, duration_ms, routing_source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     boardId,
     ticketId,
     input.agent,
@@ -137,10 +126,6 @@ function insertUsage(
     input.apiKey ? 1 : 0,
     input.durationMs,
     routing?.source ?? null,
-    routing?.confidence ?? null,
-    routing?.jev?.model ?? null,
-    routing?.jev?.effort ?? null,
-    routing?.jev?.confidence ?? null,
     now(),
   )
   for (const model of input.models) {

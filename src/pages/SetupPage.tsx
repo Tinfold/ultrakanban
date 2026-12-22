@@ -67,32 +67,18 @@ function Command({ children }: { children: string }) {
   )
 }
 
-/** A field for a secret the board keeps (a token or key): saved on submit, with a button to remove a saved one. */
-function SecretForm({
-  label,
-  placeholder,
-  removable,
-  set,
-  remove,
-  onSaved,
-  children,
-}: {
-  label: string
-  placeholder: string
-  removable: boolean
-  set: (value: string) => Promise<SetupStatus>
-  remove: () => Promise<SetupStatus>
-  onSaved: (status: SetupStatus) => void
-  children: ReactNode
-}) {
-  const [value, setValue] = useState('')
+function GitHubTokenForm({ status, onChange }: { status: SetupStatus; onChange: (status: SetupStatus) => void }) {
+  const [token, setToken] = useState('')
   const [saving, setSaving] = useState(false)
+  const [open, setOpen] = useState(!status.github.login)
 
   const save = async (request: Promise<SetupStatus>) => {
     setSaving(true)
     try {
-      onSaved(await request)
-      setValue('')
+      const next = await request
+      onChange(next)
+      setToken('')
+      setOpen(!next.github.login)
     } catch (error) {
       toast.error(errorMessage(error))
     } finally {
@@ -101,36 +87,8 @@ function SecretForm({
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (value.trim()) void save(set(value.trim()))
+    if (token.trim()) void save(api.setGitHubToken(token.trim()))
   }
-
-  return (
-    <form onSubmit={submit} className="grid gap-2">
-      <p className="text-xs text-muted-foreground">{children}</p>
-      <div className="flex gap-2">
-        <Input
-          type="password"
-          autoComplete="off"
-          placeholder={placeholder}
-          aria-label={label}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        <Button type="submit" disabled={saving || !value.trim()}>
-          Save
-        </Button>
-        {removable && (
-          <Button type="button" variant="outline" disabled={saving} onClick={() => save(remove())}>
-            Remove
-          </Button>
-        )}
-      </div>
-    </form>
-  )
-}
-
-function GitHubTokenForm({ status, onChange }: { status: SetupStatus; onChange: (status: SetupStatus) => void }) {
-  const [open, setOpen] = useState(!status.github.login)
 
   if (!open) {
     return (
@@ -143,43 +101,34 @@ function GitHubTokenForm({ status, onChange }: { status: SetupStatus; onChange: 
   }
 
   return (
-    <SecretForm
-      label="GitHub token"
-      placeholder="ghp_…"
-      removable={status.github.auth === 'board'}
-      set={api.setGitHubToken}
-      remove={api.removeGitHubToken}
-      onSaved={(next) => {
-        onChange(next)
-        setOpen(!next.github.login)
-      }}
-    >
-      {status.github.login ? 'To use another token, ' : ''}
-      <a href={TOKEN_URL} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2">
-        create a classic token on GitHub
-      </a>{' '}
-      (the repo, read:org and workflow scopes are already ticked) and paste it here. It is kept in the board’s database
-      and never shown again.
-    </SecretForm>
-  )
-}
-
-function TypesafeKeyForm({ status, onChange }: { status: SetupStatus; onChange: (status: SetupStatus) => void }) {
-  const { source } = status.typesafe
-  return (
-    <SecretForm
-      label="TypeSafe API key"
-      placeholder="TypeSafe API key"
-      removable={source === 'board'}
-      set={api.setTypesafeKey}
-      remove={api.removeTypesafeKey}
-      onSaved={onChange}
-    >
-      {source === 'env'
-        ? 'TYPESAFE_API_KEY is set and wins over a key saved here. '
-        : 'Optional: without a key, nothing changes. '}
-      The key is checked with TypeSafe, kept in the board’s database and never shown again.
-    </SecretForm>
+    <form onSubmit={submit} className="grid gap-2">
+      <p className="text-xs text-muted-foreground">
+        {status.github.login ? 'To use another token, ' : ''}
+        <a href={TOKEN_URL} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2">
+          create a classic token on GitHub
+        </a>{' '}
+        (the repo, read:org and workflow scopes are already ticked) and paste it here. It is kept in the board’s
+        database and never shown again.
+      </p>
+      <div className="flex gap-2">
+        <Input
+          type="password"
+          autoComplete="off"
+          placeholder="ghp_…"
+          aria-label="GitHub token"
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+        />
+        <Button type="submit" disabled={saving || !token.trim()}>
+          Save
+        </Button>
+        {status.github.auth === 'board' && (
+          <Button type="button" variant="outline" disabled={saving} onClick={() => save(api.removeGitHubToken())}>
+            Remove
+          </Button>
+        )}
+      </div>
+    </form>
   )
 }
 
@@ -395,18 +344,6 @@ export function SetupPage() {
           }
         >
           <GitHubTokenForm status={status} onChange={setUp} />
-        </Step>
-
-        <Step
-          state={status.typesafe.source ? 'done' : 'later'}
-          title="Add a TypeSafe API key (optional)"
-          status={
-            status.typesafe.source
-              ? `Using ${status.typesafe.source === 'env' ? 'TYPESAFE_API_KEY' : 'the key set here'}.`
-              : 'Jev’s features need a TypeSafe key, and stay hidden without one.'
-          }
-        >
-          <TypesafeKeyForm status={status} onChange={setUp} />
         </Step>
 
         <Step

@@ -53,13 +53,11 @@ fi
 command -v "$DOCKER" >/dev/null || DOCKER=
 systemd=1
 [[ -z ${NO_SYSTEMD:-} ]] && systemctl --user show-environment >/dev/null 2>&1 || systemd=
-# The installed files and where they come from in the checkout.
+# The installed files and where they come from in the checkout. The agent loop's parts are added from the checkout
+# (see update_scripts), so that a new part is installed without listing it here.
 INSTALLED=(bin/agent-loop.sh:scripts/agent-loop.sh bin/agent-board.sh:scripts/agent-board.sh
   bin/agent-supervisor.sh:scripts/agent-supervisor.sh skill/SKILL.md:.claude/skills/ultrakanban/SKILL.md
   skill/WORKER.md:.claude/skills/ultrakanban/WORKER.md)
-for part in triage board ci checkout run tickets; do
-  INSTALLED+=("bin/agent-loop/$part.sh:scripts/agent-loop/$part.sh")
-done
 # The systemd units install-services.sh installed from deploy/, kept up to date the same way. Not ultrakanban.service,
 # which it fills in for this machine.
 UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
@@ -77,15 +75,20 @@ default_branch() {
 # a changed ultrakanban-agent@.service between runs (see agent-board.sh); a changed ultrakanban-agent.service takes
 # effect the next time it starts, as restarting it would stop every run.
 update_scripts() {
-  local checkout installed branch commit entry target tmp unit updated= units= missing= unit_dir=
+  local checkout installed branch commit entry target tmp unit part updated= units= missing= unit_dir= entries
   [[ -n $systemd && -f $UNIT_DIR/ultrakanban-agent.service ]] && unit_dir=$UNIT_DIR
   { read -r checkout && read -r installed; } 2>/dev/null <"$AGENT_HOME/installed-from" || return 0
   branch=$(default_branch "$checkout")
   commit=$(git -C "$checkout" rev-parse --verify --quiet "$branch^{commit}" 2>/dev/null) || return 0
+  # Every part of the agent loop on the branch (agent-loop.sh stops when one is missing), but not their tests.
+  entries=("${INSTALLED[@]}")
+  while read -r part; do
+    [[ $part == *.sh && $part != *-test.sh ]] && entries+=("bin/agent-loop/${part##*/}:$part")
+  done < <(git -C "$checkout" ls-tree --name-only "$commit" scripts/agent-loop/ 2>/dev/null)
   # A file that isn't installed yet is copied even when the commit is the same: an older version of this script may
   # have installed that commit without it.
   if [[ $commit == "$installed" ]]; then
-    for entry in "${INSTALLED[@]}"; do
+    for entry in "${entries[@]}"; do
       [[ -f $AGENT_HOME/${entry%%:*} ]] || missing=1
     done
     for unit in ${unit_dir:+"${UNITS[@]}"}; do
@@ -94,7 +97,7 @@ update_scripts() {
     [[ -n $missing ]] || return 0
   fi
 
-  for entry in "${INSTALLED[@]}"; do
+  for entry in "${entries[@]}"; do
     target=$AGENT_HOME/${entry%%:*}
     mkdir -p "${target%/*}" && tmp=$(mktemp "$target.XXXXXX") || continue
     # Replaced with a rename, never overwritten: a running bash script reads its file as it goes.
