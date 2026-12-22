@@ -87,6 +87,7 @@ export function emptyOverview(days: OverviewRange): Overview {
     },
     agents: [],
     hiddenAgents: [],
+    plans: [],
     boards: [],
     disk: { measuredAt: null, deletedBoards: 0 },
     events: [],

@@ -1588,6 +1588,22 @@ export interface OverviewTicket {
   pullRequest: Pick<PullRequest, 'url' | 'state'> | null
 }
 
+/** A plan that waits for a person to review it: to send feedback or approve it. */
+export interface OverviewPlan {
+  id: string
+  boardId: string
+  boardName: string
+  /** Board-scoped number, shown as P3. */
+  number: number
+  title: string
+  /** Who wrote its latest revision. */
+  agent: string
+  /** When its latest revision was posted. */
+  since: string
+  /** How many questions its latest revision asks. */
+  questions: number
+}
+
 export interface OverviewAgent {
   name: string
   /** `working` if any of its tickets is being worked, `review` if all of them wait for review, else `idle`. */
@@ -1773,6 +1789,8 @@ export interface Overview {
   agents: OverviewAgent[]
   /** Agents cleared from the overview that haven't done anything since; they aren't in `agents`. */
   hiddenAgents: string[]
+  /** Plans ready for review on every board, whatever the range, longest waiting first. */
+  plans: OverviewPlan[]
   boards: OverviewBoard[]
   disk: {
     /** When the agent supervisor last measured the agents' folders; null if it never has. */

@@ -7,6 +7,7 @@ import {
   type Plan,
   type PlanComment,
   type PlanCreatedTicket,
+  type OverviewPlan,
   type PlanDetail,
   type PlanGranularity,
   type PlanProposal,
@@ -302,6 +303,30 @@ export function listPlans(boardId: string, statuses?: PlanStatus[]): Plan[] {
   return sql
     .all<PlanRow>(`${SELECT_PLANS} WHERE p.board_id = ? ${filter} ORDER BY p.number DESC`, boardId, ...(statuses ?? []))
     .map(toPlan)
+}
+
+/** Every board's plans that wait for a person's review, longest waiting first. */
+export function listPlansInReview(): OverviewPlan[] {
+  return sql
+    .all<
+      Pick<PlanRow, 'id' | 'board_id' | 'number' | 'title' | 'goal'> &
+        Pick<RevisionRow, 'author' | 'proposal' | 'created_at'> & { board_name: string }
+    >(
+      `SELECT p.id, p.board_id, p.number, p.title, p.goal, b.name AS board_name, r.author, r.proposal, r.created_at
+       FROM plans p JOIN boards b ON b.id = p.board_id JOIN plan_revisions r ON r.plan_id = p.id
+       WHERE p.status = 'review' AND r.number = (SELECT max(number) FROM plan_revisions WHERE plan_id = p.id)
+       ORDER BY r.created_at, p.id`,
+    )
+    .map((row) => ({
+      id: row.id,
+      boardId: row.board_id,
+      boardName: row.board_name,
+      number: row.number,
+      title: planTitle(row.title, row.goal),
+      agent: row.author,
+      since: row.created_at,
+      questions: parseProposal(row.proposal).questions.length,
+    }))
 }
 
 function assertOpen(row: PlanRow) {

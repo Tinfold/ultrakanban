@@ -4,6 +4,7 @@ import type {
   ApiErrorBody,
   BoardDetail,
   Epic,
+  Overview,
   Plan,
   PlanComment,
   PlanDetail,
@@ -618,6 +619,41 @@ describe('plan mode', () => {
 
     assert.equal((await call('DELETE', `/plans/${plan.id}`)).status, 204)
     assert.equal((await call('GET', `/plans/${plan.id}`)).status, 404)
+  })
+
+  test('the overview lists plans while they wait for review', async () => {
+    const listed = async () =>
+      (await call<Overview>('GET', '/overview')).body.plans.filter((entry) => entry.boardId === boardId)
+    await createPlan({ title: 'Still drafting' })
+    assert.deepEqual(await listed(), [])
+    await claimNext()
+
+    const plan = await createPlan()
+    await claimNext()
+    await revise(plan)
+    const [first] = (await getPlan(plan)).revisions
+    assert.deepEqual(await listed(), [
+      {
+        id: plan.id,
+        boardId,
+        boardName: 'Plans',
+        number: 2,
+        title: 'Dark mode',
+        agent: WORKER,
+        since: first.createdAt,
+        questions: 1,
+      },
+    ])
+
+    // Once more, for the new revision only.
+    await revise(plan, { proposal: proposal({ questions: [] }) })
+    assert.deepEqual(
+      (await listed()).map((entry) => [entry.id, entry.questions]),
+      [[plan.id, 0]],
+    )
+
+    await call('POST', `/plans/${plan.id}/approve`, {}, PERSON)
+    assert.deepEqual(await listed(), [])
   })
 
   test('a revision ready for review notifies the board', async () => {

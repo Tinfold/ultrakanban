@@ -1165,6 +1165,9 @@ interface Overview {
     usage: UsageTotals // tokens its runs used within the range
   }[]
   hiddenAgents: string[] // names cleared from `agents` (see below)
+  // Plans in `review` on every board, whatever the range, longest waiting first: `agent` wrote the latest revision,
+  // `since` is when it was posted and `questions` how many it asks
+  plans: { id; boardId; boardName; number; title; agent; since: string; questions: number }[]
   boards: {
     id
     name
