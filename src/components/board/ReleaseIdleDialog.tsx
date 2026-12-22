@@ -1,6 +1,6 @@
 import { AGENT_IDLE_MINUTES, type Column, type Ticket } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
-import { formatRelative, plural, ticketRef } from '@/lib/format'
+import { formatRelative, ticketRef } from '@/lib/format'
 import { useBoardContext } from './board-context'
 
 interface ReleaseIdleDialogProps {
@@ -15,7 +15,7 @@ interface ReleaseIdleDialogProps {
 /** Moves the tickets of a column that no agent is working on back to another column, unassigned. */
 export function ReleaseIdleDialog({ column, target, tickets, open, onOpenChange }: ReleaseIdleDialogProps) {
   const { actions } = useBoardContext()
-  const count = plural(tickets.length, 'ticket')
+  const count = `${tickets.length} ticket${tickets.length === 1 ? '' : 's'}`
 
   return (
     <ConfirmDialog

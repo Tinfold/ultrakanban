@@ -1,4 +1,3 @@
-import { plural } from '@/lib/format'
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 import type { FormEvent } from 'react'
 import type { Tag } from '@shared/domain'
@@ -38,7 +37,7 @@ function TagRow({ tag, usage }: { tag: Tag; usage: number }) {
         onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
       />
       <span className="w-16 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-        {plural(usage, 'ticket')}
+        {usage} ticket{usage === 1 ? '' : 's'}
       </span>
       <Button
         variant="ghost"

@@ -1,4 +1,3 @@
-import { plural } from '@/lib/format'
 import {
   ArchiveIcon,
   ArrowLeftIcon,
@@ -148,7 +147,7 @@ export function ColumnHeader({ column, ticketCount, archivedCount, onAddTicket, 
           size="xs"
           variant="ghost"
           className="gap-1 px-1.5 text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
-          aria-label={`Ask the agent to fix the merge conflicts of ${plural(conflicts, 'ticket')}`}
+          aria-label={`Ask the agent to fix the merge conflicts of ${conflicts} ticket${conflicts === 1 ? '' : 's'}`}
           title="Fix conflicts: ask the agent to fix these merge conflicts now"
           onClick={() => void actions.fixConflicts()}
         >
@@ -161,7 +160,7 @@ export function ColumnHeader({ column, ticketCount, archivedCount, onAddTicket, 
           size="xs"
           variant="ghost"
           className="gap-1 px-1.5 text-muted-foreground"
-          aria-label={`Move ${plural(idleTickets.length, 'idle ticket')} back to ${idleTarget.name}`}
+          aria-label={`Move ${idleTickets.length} idle ticket${idleTickets.length === 1 ? '' : 's'} back to ${idleTarget.name}`}
           title={`Move idle tickets back to ${idleTarget.name}`}
           onClick={() => setReleasing(true)}
         >

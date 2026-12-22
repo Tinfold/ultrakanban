@@ -19,7 +19,7 @@ import {
 } from '../../shared/domain.ts'
 import { now, sql, transaction } from '../db.ts'
 import { getBoard } from './boards.ts'
-import { decidedTickets, round, suggestAgent } from './suggestions.ts'
+import { decidedTickets, suggestAgent } from './suggestions.ts'
 import { getTicket } from './tickets.ts'
 
 interface RouteRow {
@@ -255,6 +255,8 @@ function addBoard(boardId: string, totals: Record<RoutedSource, SourceTotals>) {
     }
   }
 }
+
+const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places
 
 /**
  * Compares routing sources on the boards' tickets that were decided since routing was recorded: the cost per finished

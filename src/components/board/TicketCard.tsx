@@ -32,7 +32,6 @@ import { checklistProgress } from '@/lib/markdown'
 import { CONFLICTS_HINT } from '@/lib/pull-request'
 import { cn } from '@/lib/utils'
 import { useBoardContext } from './board-context'
-import { stopCardEvents } from './card-events'
 import { QuickMergeButton } from './QuickMergeButton'
 import { RunStatus } from './RunStatus'
 import { useSelection } from './selection-context'
@@ -200,7 +199,9 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
                 href={ticket.pullRequest.url}
                 aria-label={`Open pull request #${ticket.pullRequest.number}`}
                 className="flex items-center gap-1 hover:text-foreground hover:underline"
-                {...stopCardEvents}
+                onClick={(event) => event.stopPropagation()}
+                onPointerDown={(event) => event.stopPropagation()}
+                onKeyDown={(event) => event.stopPropagation()}
               >
                 <PullRequestIcon state={ticket.pullRequest.state} />#{ticket.pullRequest.number}
               </PullRequestAnchor>
