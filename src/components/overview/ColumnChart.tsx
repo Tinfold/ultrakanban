@@ -10,7 +10,7 @@ export interface ChartSeries {
   color: string
 }
 
-interface ChartColumn {
+export interface ChartColumn {
   /** Axis label; only some are shown when columns are dense. */
   label: string
   /** Tooltip and table heading. */
@@ -34,6 +34,8 @@ interface ColumnChartProps {
   storageKey: string
   /** Labels of the series that start off, until the legend turns them on. */
   hiddenByDefault?: string[]
+  id?: string
+  className?: string
 }
 
 const AXIS_LABELS = 7
@@ -62,6 +64,8 @@ export function ColumnChart({
   footer,
   storageKey,
   hiddenByDefault = [],
+  id,
+  className,
 }: ColumnChartProps) {
   const [storedHidden, setHidden] = useStoredState<string[]>(storageKeys.chartHidden(storageKey), hiddenByDefault)
   // A single series can't be turned off, and if every series is off (the series changed since), all of them show.
@@ -79,7 +83,7 @@ export function ColumnChart({
   const [open, setOpen] = useState<number | null>(null)
 
   return (
-    <figure className="relative grid content-start gap-4 rounded-xl border bg-card p-4">
+    <figure id={id} className={cn('relative grid content-start gap-4 rounded-xl border bg-card p-4', className)}>
       <figcaption className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div>
           <h2 className="text-sm font-medium">{title}</h2>

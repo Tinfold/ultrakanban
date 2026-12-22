@@ -1,7 +1,7 @@
 import { type BoardDetail, QUESTION_TAG, type Ticket } from '@shared/domain'
 
 /** Whether a ticket is tagged as a question, answered without a pull request. */
-const isQuestion = (detail: BoardDetail, ticket: Ticket) =>
+export const isQuestion = (detail: BoardDetail, ticket: Ticket) =>
   detail.tags.some((tag) => ticket.tagIds.includes(tag.id) && tag.name.toLowerCase() === QUESTION_TAG)
 
 /**

@@ -219,7 +219,7 @@ export const PULL_REQUEST_STATES = ['unknown', 'open', 'draft', 'merged', 'close
 /** `unknown` until GitHub has been checked (or when it can't be reached). */
 export type PullRequestState = (typeof PULL_REQUEST_STATES)[number]
 
-const CHECK_STATUSES = ['pending', 'passing', 'failing'] as const
+export const CHECK_STATUSES = ['pending', 'passing', 'failing'] as const
 /**
  * The combined status of the checks on the pull request's head commit: its check runs (GitHub Actions and other GitHub
  * apps) and its commit statuses (older CI integrations) together. `failing` once any of them didn't pass, otherwise
@@ -538,7 +538,7 @@ export interface MergeRun {
 }
 
 /** Screenshots and screen recordings, which the board shows inline. SVG is excluded because it can carry scripts. */
-const MEDIA_ATTACHMENT_TYPES = [
+export const MEDIA_ATTACHMENT_TYPES = [
   'image/png',
   'image/jpeg',
   'image/gif',
@@ -555,7 +555,7 @@ export const isMediaAttachment = (type: string): type is MediaAttachmentType =>
 /** Largest attachment an agent (an `<agent>/<model>/<effort>` name, see `parseWorkerName`) can upload. */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 /** Largest attachment a person (any other `X-Actor`, e.g. `me` from the UI) can upload. */
-const MAX_PERSON_ATTACHMENT_BYTES = 1024 * 1024 * 1024
+export const MAX_PERSON_ATTACHMENT_BYTES = 1024 * 1024 * 1024
 
 /** Largest attachment `actor` can upload: agents are held to `MAX_ATTACHMENT_BYTES`, people get more. */
 export const maxAttachmentBytes = (actor: string) =>
@@ -1630,7 +1630,7 @@ export type AttachmentCleanup = AttachmentBytes
 /** How an activity entry counts in the overview's timeline. */
 export type OverviewEventKind = 'created' | 'completed' | 'comment' | 'update'
 
-interface OverviewEvent {
+export interface OverviewEvent {
   at: string
   kind: OverviewEventKind
   actor: string
@@ -1741,7 +1741,7 @@ export interface Overview {
  * for it in the app (`requested`), the supervisor picks it up (`running`), moves the checkout to origin's default
  * branch, rebuilds and restarts the board, and reports how it went (`done` or `failed`).
  */
-const APP_UPDATE_STATES = ['idle', 'requested', 'running', 'done', 'failed'] as const
+export const APP_UPDATE_STATES = ['idle', 'requested', 'running', 'done', 'failed'] as const
 export type AppUpdateState = (typeof APP_UPDATE_STATES)[number]
 
 export interface AppUpdate {
@@ -1829,6 +1829,9 @@ export interface ClaudeUsageReserve {
    */
   usageCredits: boolean
 }
+
+/** What an agent run on the API key may spend when the setting doesn't say (`AgentApiKey.runBudgetUsd`), in dollars. */
+export const DEFAULT_API_KEY_RUN_BUDGET_USD = 5
 
 /**
  * What agents do once Claude usage runs out, one setting for the whole Claude account like the usage reserve: wait
@@ -1918,7 +1921,7 @@ export type AgentLoginKind = (typeof AGENT_LOGIN_KINDS)[number]
  * `requested`, then `waiting` once it shows what to do (GitHub's one-time code, or Claude's sign-in link, whose code is
  * pasted back on the page), `checking` while it finishes, then `done` or `failed`.
  */
-const AGENT_LOGIN_STATES = ['requested', 'waiting', 'checking', 'done', 'failed'] as const
+export const AGENT_LOGIN_STATES = ['requested', 'waiting', 'checking', 'done', 'failed'] as const
 export type AgentLoginState = (typeof AGENT_LOGIN_STATES)[number]
 
 export interface AgentLogin {

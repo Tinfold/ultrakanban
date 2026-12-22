@@ -1,6 +1,7 @@
 import {
   type AgentEffort,
   BACKLOG_COLUMN,
+  CANCELLED_COLUMN,
   type BoardDetail,
   type BoardSummary,
   type TicketSize,
@@ -8,7 +9,7 @@ import {
 import type { CreateBoardInput, UpdateBoardInput } from '../../shared/schemas.ts'
 import { newId, now, sql, touchBoard, updateRow } from '../db.ts'
 import { badRequest, notFound } from '../errors.ts'
-import { cancelledColumnsSql, createColumn, listColumns, resolveColumn } from './columns.ts'
+import { createColumn, listColumns, resolveColumn } from './columns.ts'
 import { listEpics } from './epics.ts'
 import { listTags } from './tags.ts'
 import { listTickets, WAITING_SINCE } from './tickets.ts'
@@ -54,7 +55,7 @@ interface BoardRow {
 /** Whether the ticket `t` of the board `b` is still open: not in the done column or the cancelled one. */
 const OPEN_TICKET = `
   t.column_id IS NOT b.done_column_id
-  AND t.column_id NOT IN ${cancelledColumnsSql('b.id')}`
+  AND t.column_id NOT IN (SELECT id FROM columns WHERE board_id = b.id AND lower(name) = '${CANCELLED_COLUMN}')`
 
 const SELECT_BOARDS = `
   SELECT b.*, (SELECT count(*) FROM tickets t WHERE t.board_id = b.id AND ${OPEN_TICKET}) AS ticket_count,
@@ -140,8 +141,60 @@ export function createBoard(input: CreateBoardInput): BoardSummary {
     timestamp,
   )
   for (const name of input.columns ?? []) createColumn(id, { name })
-  const { name: _name, description: _description, columns: _columns, ...settings } = input
-  return updateBoard(id, settings)
+  const {
+    reviewColumn,
+    doneColumn,
+    githubRepo,
+    localRepoPath,
+    agentEnabled,
+    agentName,
+    agentModel,
+    agentEffort,
+    agentConcurrency,
+    agentMaxTurns,
+    agentMaxBuildGb,
+    agentConflictConcurrency,
+    agentConflictModel,
+    agentConflictEffort,
+    agentCiModel,
+    agentCiEffort,
+    agentBacklog,
+    agentAllSkills,
+    agentDocker,
+    autoMerge,
+    ignoreBillingFailures,
+    deleteMergedBranches,
+    archiveDoneDays,
+    approvalSize,
+    notifyUrl,
+  } = input
+  return updateBoard(id, {
+    reviewColumn,
+    doneColumn,
+    githubRepo,
+    localRepoPath,
+    agentEnabled,
+    agentName,
+    agentModel,
+    agentEffort,
+    agentConcurrency,
+    agentMaxTurns,
+    agentMaxBuildGb,
+    agentConflictConcurrency,
+    agentConflictModel,
+    agentConflictEffort,
+    agentCiModel,
+    agentCiEffort,
+    agentBacklog,
+    agentAllSkills,
+    agentDocker,
+    autoMerge,
+    ignoreBillingFailures,
+    deleteMergedBranches,
+    archiveDoneDays,
+    approvalSize,
+    notifyUrl,
+  })
 }
 
 export function updateBoard(id: string, input: UpdateBoardInput): BoardSummary {
@@ -158,7 +211,7 @@ export function updateBoard(id: string, input: UpdateBoardInput): BoardSummary {
     // A board has a GitHub repository or a local one, not both: setting one clears the other.
     github_repo: input.localRepoPath ? null : input.githubRepo,
     local_repo_path: input.githubRepo ? null : input.localRepoPath,
-    agent_enabled: input.agentEnabled,
+    agent_enabled: input.agentEnabled === undefined ? undefined : Number(input.agentEnabled),
     agent_name: input.agentName,
     agent_model: input.agentModel,
     agent_effort: input.agentEffort,
@@ -170,12 +223,13 @@ export function updateBoard(id: string, input: UpdateBoardInput): BoardSummary {
     agent_conflict_effort: input.agentConflictEffort,
     agent_ci_model: input.agentCiModel,
     agent_ci_effort: input.agentCiEffort,
-    agent_backlog: input.agentBacklog,
-    agent_all_skills: input.agentAllSkills,
-    agent_docker: input.agentDocker,
-    auto_merge: input.autoMerge,
-    ignore_billing_failures: input.ignoreBillingFailures,
-    delete_merged_branches: input.deleteMergedBranches,
+    agent_backlog: input.agentBacklog === undefined ? undefined : Number(input.agentBacklog),
+    agent_all_skills: input.agentAllSkills === undefined ? undefined : Number(input.agentAllSkills),
+    agent_docker: input.agentDocker === undefined ? undefined : Number(input.agentDocker),
+    auto_merge: input.autoMerge === undefined ? undefined : Number(input.autoMerge),
+    ignore_billing_failures:
+      input.ignoreBillingFailures === undefined ? undefined : Number(input.ignoreBillingFailures),
+    delete_merged_branches: input.deleteMergedBranches === undefined ? undefined : Number(input.deleteMergedBranches),
     archive_done_days: input.archiveDoneDays,
     approval_size: input.approvalSize,
     notify_url: input.notifyUrl,

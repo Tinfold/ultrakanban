@@ -1,4 +1,3 @@
-import { RelativeTime } from '@/components/common/RelativeTime'
 import {
   FileDiffIcon,
   GitMergeIcon,
@@ -15,6 +14,7 @@ import { Conversation } from '@/components/pull-request/Conversation'
 import { FilesChanged } from '@/components/pull-request/FilesChanged'
 import { Button } from '@/components/ui/button'
 import { useLocalPullRequest, useLocalPullRequestDiff } from '@/hooks/queries'
+import { formatDateTime, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const STATES = {
@@ -108,7 +108,10 @@ export function PullRequestPage({ boardId, number, tab }: { boardId: string; num
                 <Branch name={pullRequest.base} />
               </span>
               <span>
-                · opened <RelativeTime iso={pullRequest.createdAt} />
+                · opened{' '}
+                <time dateTime={pullRequest.createdAt} title={formatDateTime(pullRequest.createdAt)}>
+                  {formatRelative(pullRequest.createdAt)}
+                </time>
               </span>
               {pullRequest.ticketId && (
                 <Link

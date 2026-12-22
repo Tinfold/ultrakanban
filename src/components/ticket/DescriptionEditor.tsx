@@ -36,6 +36,8 @@ interface DescriptionEditorProps {
   onSync?: (markdown: string) => void
   /** Whether the editor's text has edits that aren't saved yet: changes to `value` don't replace them meanwhile. */
   hasUnsavedEdits?: () => boolean
+  placeholder?: string
+  autoFocus?: boolean
   className?: string
 }
 
@@ -46,6 +48,8 @@ export function DescriptionEditor({
   onBlur,
   onSync,
   hasUnsavedEdits,
+  placeholder = 'Add a description…',
+  autoFocus,
   className,
 }: DescriptionEditorProps) {
   const editor = useEditor({
@@ -58,12 +62,12 @@ export function DescriptionEditor({
       TaskList,
       TaskItem.configure({ nested: true }),
       ChecklistShortcut,
-      Placeholder.configure({ placeholder: 'Add a description…' }),
+      Placeholder.configure({ placeholder }),
       Markdown,
     ],
     content: value,
     contentType: 'markdown',
-    autofocus: false,
+    autofocus: autoFocus ? 'end' : false,
     shouldRerenderOnTransaction: false,
     editorProps: { attributes: { class: 'prose-ticket min-h-28 px-3 py-2.5 text-base outline-none md:text-sm' } },
     onUpdate: ({ editor }) => onChange(editor.getMarkdown()),

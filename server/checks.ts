@@ -54,7 +54,7 @@ const clip = (text: string | null) => {
  * runs without one yet (see `fetchCommitChecks`). `failingCount` counts them all, and `pending` says whether any is
  * still running, even when one already failed.
  */
-function combineChecks(runs: GitHubCheckRun[], statuses: GitHubCommitStatus[]) {
+export function combineChecks(runs: GitHubCheckRun[], statuses: GitHubCommitStatus[]) {
   const latest = new Map<string, GitHubCheckRun>()
   for (const run of runs) {
     const other = latest.get(run.name)

@@ -94,9 +94,12 @@ const notifyUrl = z
 /** Skips the merged-pull-request requirement of the board's done column. Meant for humans, not agents. */
 const force = z.boolean().optional()
 
-/** The board settings that creating and updating a board take alike. */
-const boardSettings = {
+export const createBoardSchema = z.object({
+  name,
   description: z.string().max(5000).optional(),
+  columns: z.array(name).max(50).optional(),
+  reviewColumn: ref.optional(),
+  doneColumn: ref.optional(),
   githubRepo: githubRepo.optional(),
   localRepoPath: localRepoPath.optional(),
   agentEnabled: z.boolean().optional(),
@@ -120,21 +123,36 @@ const boardSettings = {
   archiveDoneDays: archiveDoneDays.optional(),
   approvalSize: ticketSize.nullable().optional(),
   notifyUrl: notifyUrl.optional(),
-}
-
-export const createBoardSchema = z.object({
-  name,
-  columns: z.array(name).max(50).optional(),
-  reviewColumn: ref.optional(),
-  doneColumn: ref.optional(),
-  ...boardSettings,
 })
 
 export const updateBoardSchema = z.object({
   name: name.optional(),
+  description: z.string().max(5000).optional(),
   reviewColumn: ref.nullable().optional(),
   doneColumn: ref.nullable().optional(),
-  ...boardSettings,
+  githubRepo: githubRepo.optional(),
+  localRepoPath: localRepoPath.optional(),
+  agentEnabled: z.boolean().optional(),
+  agentName: agentName.optional(),
+  agentModel: agentModel.optional(),
+  agentEffort: agentEffort.optional(),
+  agentConcurrency: agentConcurrency.optional(),
+  agentMaxTurns: agentMaxTurns.optional(),
+  agentMaxBuildGb: agentMaxBuildGb.optional(),
+  agentConflictConcurrency: agentConflictConcurrency.optional(),
+  agentConflictModel: agentModel.optional(),
+  agentConflictEffort: agentEffort.optional(),
+  agentCiModel: agentModel.optional(),
+  agentCiEffort: agentEffort.optional(),
+  agentBacklog: z.boolean().optional(),
+  agentAllSkills: z.boolean().optional(),
+  agentDocker: z.boolean().optional(),
+  autoMerge: z.boolean().optional(),
+  ignoreBillingFailures: z.boolean().optional(),
+  deleteMergedBranches: z.boolean().optional(),
+  archiveDoneDays: archiveDoneDays.optional(),
+  approvalSize: ticketSize.nullable().optional(),
+  notifyUrl: notifyUrl.optional(),
 })
 
 /** Creates a repository on GitHub and links it to the board. */
@@ -195,9 +213,10 @@ export const updateEpicSchema = z.object({
   color: color.optional(),
 })
 
-/** The fields that creating and updating a ticket take alike. */
-const ticketFields = {
+export const createTicketSchema = z.object({
+  title: name,
   description: z.string().max(100_000).optional(),
+  column: ref.optional(),
   priority: priority.optional(),
   tags: z.array(ref).max(50).optional(),
   assignee: name.nullable().optional(),
@@ -208,12 +227,6 @@ const ticketFields = {
   noAutoMerge: z.boolean().optional(),
   agentUltracode: z.boolean().optional(),
   pullRequest: pullRequestUrl.nullable().optional(),
-}
-
-export const createTicketSchema = z.object({
-  title: name,
-  column: ref.optional(),
-  ...ticketFields,
   position: position.optional(),
   /** The ticket it is a sub-ticket of: its id or number (`12` or `#12`). */
   parent: ref.nullable().optional(),
@@ -227,7 +240,17 @@ export const createSubticketSchema = createTicketSchema.omit({ parent: true })
 
 export const updateTicketSchema = z.object({
   title: name.optional(),
-  ...ticketFields,
+  description: z.string().max(100_000).optional(),
+  priority: priority.optional(),
+  tags: z.array(ref).max(50).optional(),
+  assignee: name.nullable().optional(),
+  dueDate: isoDate.optional(),
+  agentEffort: agentEffort.optional(),
+  agentModel: agentModel.optional(),
+  agentDocker: z.boolean().nullable().optional(),
+  noAutoMerge: z.boolean().optional(),
+  agentUltracode: z.boolean().optional(),
+  pullRequest: pullRequestUrl.nullable().optional(),
   /** Makes it a sub-ticket of another ticket (its id or number), or with `null` a ticket of its own again. */
   parent: ref.nullable().optional(),
   /** Puts it in an epic (its id or title; an unknown title creates the epic), or with `null` takes it out of one. */
@@ -834,6 +857,7 @@ export type UpdateTagInput = z.input<typeof updateTagSchema>
 export type CreateEpicInput = z.input<typeof createEpicSchema>
 export type UpdateEpicInput = z.input<typeof updateEpicSchema>
 export type CreateTicketInput = z.input<typeof createTicketSchema>
+export type CreateSubticketInput = z.input<typeof createSubticketSchema>
 export type UpdateTicketInput = z.input<typeof updateTicketSchema>
 export type CheckItemInput = z.input<typeof checkItemSchema>
 export type MoveTicketInput = z.input<typeof moveTicketSchema>
@@ -855,6 +879,9 @@ export type ReportAgentServicesInput = z.input<typeof reportAgentServicesSchema>
 export type PostPlanInput = z.input<typeof postPlanSchema>
 export type ApprovePlanInput = z.input<typeof approvePlanSchema>
 export type ClaimNextInput = z.input<typeof claimNextSchema>
+export type MergeRunInput = z.input<typeof mergeRunSchema>
+export type MergeTicketInput = z.input<typeof mergeTicketSchema>
+export type OpenLocalPullRequestInput = z.input<typeof openLocalPullRequestSchema>
 export type LocalPullRequestCommentInput = z.output<typeof localPullRequestCommentSchema>
 export type ListTicketsQuery = z.output<typeof listTicketsQuerySchema>
 export type ListActivityQuery = z.output<typeof listActivityQuerySchema>

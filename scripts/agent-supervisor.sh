@@ -63,13 +63,6 @@ INSTALLED=(bin/agent-loop.sh:scripts/agent-loop.sh bin/agent-board.sh:scripts/ag
 UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 UNITS=(ultrakanban-agent.service ultrakanban-agent@.service app-ultrakanban.slice)
 
-# The checkout's default branch, as origin has it (main when it doesn't say).
-default_branch() {
-  local branch
-  branch=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || branch=origin/main
-  echo "${branch#origin/}"
-}
-
 # Copies the installed files, and the systemd units when they are installed, from the checkout's default branch when it
 # has moved since they were installed. A changed slice takes effect at once. Each agent loop's unit restarts itself with
 # a changed ultrakanban-agent@.service between runs (see agent-board.sh); a changed ultrakanban-agent.service takes
@@ -78,7 +71,8 @@ update_scripts() {
   local checkout installed branch commit entry target tmp unit part updated= units= missing= unit_dir= entries
   [[ -n $systemd && -f $UNIT_DIR/ultrakanban-agent.service ]] && unit_dir=$UNIT_DIR
   { read -r checkout && read -r installed; } 2>/dev/null <"$AGENT_HOME/installed-from" || return 0
-  branch=$(default_branch "$checkout")
+  branch=$(git -C "$checkout" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || branch=origin/main
+  branch=${branch#origin/}
   commit=$(git -C "$checkout" rev-parse --verify --quiet "$branch^{commit}" 2>/dev/null) || return 0
   # Every part of the agent loop on the branch (agent-loop.sh stops when one is missing), but not their tests.
   entries=("${INSTALLED[@]}")
@@ -132,13 +126,11 @@ update_scripts() {
   fi
 }
 
-# Sends JSON to the board as the supervisor: `send <path under /api> <json, or @- for stdin> [method]`. Prints the answer.
-send() {
-  curl -sf -X "${3:-POST}" "$KANBAN/api$1" -H 'Content-Type: application/json' -H 'X-Actor: agent-supervisor' -d "$2"
-}
-
 # Posts to the board's update status (see reportAppUpdateSchema): `report <json>`. Prints the status it answers with.
-report() { send /system/update/status "$1"; }
+report() {
+  curl -sf -X POST "$KANBAN/api/system/update/status" -H 'Content-Type: application/json' \
+    -H 'X-Actor: agent-supervisor' -d "$1"
+}
 
 # The checkout's version and commit, and how far its default branch is behind and ahead of origin, as report fields.
 checkout_state() {
@@ -157,7 +149,8 @@ interrupted=1
 check_in() {
   local checkout branch fields status
   { read -r checkout; } 2>/dev/null <"$AGENT_HOME/installed-from" || return 0
-  branch=$(default_branch "$checkout")
+  branch=$(git -C "$checkout" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || branch=origin/main
+  branch=${branch#origin/}
   if [[ -z $last_fetch ]] || ((SECONDS - last_fetch >= UPDATE_FETCH_SECONDS)); then
     GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$checkout" fetch --quiet origin "$branch" 2>/dev/null
     last_fetch=$SECONDS
@@ -296,7 +289,8 @@ report_claude_usage() {
     body=$(jq -nc --arg plan "$plan" '{plan: ($plan | select(. != "")),
       error: "Claude didn\u0027t answer with the usage; the claude login may have expired. Running claude refreshes it."}')
   fi
-  send /system/claude-usage "$body" >/dev/null || echo "couldn't report Claude usage to $KANBAN"
+  curl -sf -X POST "$KANBAN/api/system/claude-usage" -H 'Content-Type: application/json' \
+    -H 'X-Actor: agent-supervisor' -d "$body" >/dev/null || echo "couldn't report Claude usage to $KANBAN"
 }
 
 last_disk=
@@ -321,7 +315,8 @@ report_disk_usage() {
         END { if (total != "") printf "%s\t%.0f\t%.0f\t%.0f\n", board, repo * 1024, worktrees * 1024, (total - repo - worktrees) * 1024 }'
     done | jq -Rnc '{boards: [inputs | split("\t") | {boardId: .[0], repo: (.[1] | tonumber),
       worktrees: (.[2] | tonumber), state: (.[3] | tonumber)}]}' |
-      send /system/disk-usage @- >/dev/null || echo "couldn't report the agents' disk usage to $KANBAN"
+      curl -sf -X POST "$KANBAN/api/system/disk-usage" -H 'Content-Type: application/json' \
+        -H 'X-Actor: agent-supervisor' -d @- >/dev/null || echo "couldn't report the agents' disk usage to $KANBAN"
   ) &
   disk_pid=$!
 }
@@ -360,7 +355,8 @@ report_agents() {
       {runsIn: $runsIn, githubLogin: ($github | orNull), claudeAccount: ($claude | orNull), gitIdentity: ($git | orNull),
        apiKey: $apiKey}')
   fi
-  state=$(send /system/agents "$agents_fields" | jq -r '.login.state // empty' 2>/dev/null) ||
+  state=$(curl -sf -X POST "$KANBAN/api/system/agents" -H 'Content-Type: application/json' \
+    -H 'X-Actor: agent-supervisor' -d "$agents_fields" | jq -r '.login.state // empty' 2>/dev/null) ||
     echo "couldn't check in with $KANBAN for its Setup page"
   if [[ $state == requested ]]; then
     start_login
@@ -393,7 +389,8 @@ login_died() {
 # Posts to the login's status (see reportAgentLoginSchema): `login_report <json>`. Fails when the login is over or was
 # cancelled.
 login_report() {
-  send /system/agents/login/status "$1"
+  curl -sf -X POST "$KANBAN/api/system/agents/login/status" -H 'Content-Type: application/json' \
+    -H 'X-Actor: agent-supervisor' -d "$1"
 }
 
 # Runs `gh auth login` or `claude auth login` (`run_login <github|claude> <requestedAt>`) where the agents run, for the
@@ -520,7 +517,8 @@ after_github_login() {
   fi
   if [[ $(curl -sf "$KANBAN/api/system/setup" | jq -r '.github.auth // empty') == "" ]]; then
     # The token goes to curl on stdin, not on its command line.
-    gh auth token | jq -Rc '{token: .}' | send /system/github-token @- PUT >/dev/null &&
+    gh auth token | jq -Rc '{token: .}' | curl -sf -X PUT "$KANBAN/api/system/github-token" \
+      -H 'Content-Type: application/json' -H 'X-Actor: agent-supervisor' -d @- >/dev/null &&
       echo "gave the board the GitHub token"
   fi
 }
@@ -553,7 +551,7 @@ wait_poll() {
 # switching them on with restart also stops and starts the ones that are.
 paused= changed_at= seen_switch=
 reconcile() {
-  local boards response services wanted= id repo agent model effort concurrency settings state now= restart=
+  local boards response services wanted= id repo agent model effort concurrency settings unit state units now= restart=
   boards=$(curl -sf "$KANBAN/api/boards") || { echo "can't reach $KANBAN; leaving the loops as they are"; return; }
   response=$(curl -s -w '\n%{http_code}' "$KANBAN/api/system/agents/services")
   case ${response##*$'\n'} in
@@ -579,6 +577,7 @@ reconcile() {
 
   while IFS=$'\t' read -r id repo agent model effort concurrency conflicts; do
     [[ -n $id ]] || continue
+    unit="ultrakanban-agent@$id.service"
     # The conflict loops only when set, so that boards which leave them at the default keep the settings they had.
     settings="$repo $agent/$model/$effort x$concurrency${conflicts:++$conflicts}"
     if [[ $(cat "$AGENT_HOME/boards/$id/settings" 2>/dev/null) != "$settings" ]]; then
@@ -650,7 +649,8 @@ report_services() {
   # The ids go in as lines, not arguments: one starting with "-" (board ids can) would be taken for an option.
   printf '%s\n' ${running[@]+"${running[@]}"} | jq -Rnc --arg handledAt "$changed_at" \
     '{running: [inputs | select(. != "")], handledAt: (if $handledAt == "" then null else $handledAt end)}' |
-    send /system/agents/services/status @- >/dev/null || echo "couldn't report the running loops to $KANBAN"
+    curl -sf -X POST "$KANBAN/api/system/agents/services/status" -H 'Content-Type: application/json' \
+      -H 'X-Actor: agent-supervisor' -d @- >/dev/null || echo "couldn't report the running loops to $KANBAN"
 }
 
 # The containers the board's runs used (see use_docker in agent-loop/run.sh): a run stopped along with its loop leaves

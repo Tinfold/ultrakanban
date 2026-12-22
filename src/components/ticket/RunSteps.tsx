@@ -1,4 +1,3 @@
-import { plural } from '@/lib/format'
 import { ChevronsDownUpIcon, ChevronsUpDownIcon, XIcon } from 'lucide-react'
 import { type ReactNode, useMemo, useState } from 'react'
 import type { RunRecord } from '@shared/domain'
@@ -82,7 +81,7 @@ export function RunSteps({ run }: { run: Pick<RunRecord, 'steps' | 'omittedSteps
     <div className="grid gap-1.5">
       <div className="flex min-w-0 items-center gap-2">
         <p className="mr-auto font-medium text-muted-foreground">
-          {plural(total, 'tool call')}
+          {total} {total === 1 ? 'tool call' : 'tool calls'}
           {filtering && <>, {shown.length} shown</>}
         </p>
         {steps.length > 1 && (
@@ -113,7 +112,7 @@ export function RunSteps({ run }: { run: Pick<RunRecord, 'steps' | 'omittedSteps
           {errors > 0 && (
             <Chip pressed={filter.errorsOnly} onClick={() => update({ errorsOnly: !filter.errorsOnly })}>
               <XIcon className="size-3 text-red-600 dark:text-red-400" />
-              {plural(errors, 'error')}
+              {errors} {errors === 1 ? 'error' : 'errors'}
             </Chip>
           )}
           {tools.length > 1 &&

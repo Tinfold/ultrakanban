@@ -36,16 +36,10 @@ claim_unlock() {
 # Where loops sharing STATE_DIR keep the time no run may start before, when Claude usage ran out.
 PAUSE_FILE=$STATE_DIR/paused-until
 
-# The time (epoch seconds) a file of STATE_DIR holds, or 0 when it is missing or holds something else.
-read_until() {
-  local value
-  value=$(cat "$1" 2>/dev/null)
-  [[ $value =~ ^[0-9]+$ ]] && echo "$value" || echo 0
-}
-
 # Whether Claude usage ran out (in this loop or another one) and hasn't reset yet. Sets paused_until.
 paused() {
-  paused_until=$(read_until "$PAUSE_FILE")
+  paused_until=$(cat "$PAUSE_FILE" 2>/dev/null)
+  [[ $paused_until =~ ^[0-9]+$ ]] || paused_until=0
   ((paused_until > $(date +%s)))
 }
 
@@ -108,7 +102,8 @@ model_paused() {
   local alias
   model_paused_until=0
   alias=$(model_alias "$1") || return 1
-  model_paused_until=$(read_until "$(model_pause_file "$alias")")
+  model_paused_until=$(cat "$(model_pause_file "$alias")" 2>/dev/null)
+  [[ $model_paused_until =~ ^[0-9]+$ ]] || model_paused_until=0
   ((model_paused_until > $(date +%s)))
 }
 
@@ -166,8 +161,8 @@ limit_model() {
 use_api_key() {
   local until settings
   api_key_budget=
-  until=$(read_until "$API_KEY_FILE")
-  ((until > $(date +%s))) || return 1
+  until=$(cat "$API_KEY_FILE" 2>/dev/null)
+  [[ $until =~ ^[0-9]+$ ]] && ((until > $(date +%s))) || return 1
   usage_back "$API_KEY_FILE" && return 1
   if [[ -n ${AGENT_API_KEY:-} ]] && settings=$(get /system/claude-usage) &&
     api_key_budget=$(jq -er '.apiKey | select(.usable) | [.runBudgetUsd, if .monthlyBudgetUsd == null then empty
@@ -210,19 +205,6 @@ post() {
     -H 'Content-Type: application/json' -H "X-Actor: ${3:-$worker}" -d "$2"
 }
 
-# A heartbeat's body: what the run is doing (run_step), the tokens it has used so far (run_tokens) and, when given, its
-# tool calls so far (JSON {steps, omittedSteps}).
-heartbeat_body() {
-  jq -nc --arg step "${run_step:-}" --arg tokens "${run_tokens:-}" --arg steps "${1:-}" '
-    (if $step == "" then {} else {step: $step} end) + (if $tokens == "" then {} else {tokens: ($tokens | tonumber)} end)
-    + (if $steps == "" then {} else $steps | fromjson end)'
-}
-
-# Sets stop_requested_by to who asked for the run to stop, from a heartbeat's response (see post): empty when no one did.
-stop_request_from() {
-  stop_requested_by=$(jq -r '.stopRequested.by // empty' <<<"${1%$'\n'*}" 2>/dev/null) || stop_requested_by=
-}
-
 # Tells the board the agent is working on a ticket right now, what the run is doing (run_step), how many tokens it
 # has used so far (run_tokens) and its tool calls so far (run_steps, JSON {steps, omittedSteps}), so the ticket shows
 # the run. Sets stop_requested_by to who asked for the run to stop (empty when no one did): the board answers with it,
@@ -231,14 +213,16 @@ stop_request_from() {
 heartbeat() {
   local body response steps=${run_steps:-}
   while :; do
-    body=$(heartbeat_body "$steps")
+    body=$(jq -nc --arg step "${run_step:-}" --arg tokens "${run_tokens:-}" --arg steps "$steps" '
+      (if $step == "" then {} else {step: $step} end) + (if $tokens == "" then {} else {tokens: ($tokens | tonumber)} end)
+      + (if $steps == "" then {} else $steps | fromjson end)')
     response=$(post "/tickets/$1/heartbeat" "$body")
     [[ ${response##*$'\n'} != 400 || -z $steps ]] && break
     steps=
   done
   heartbeat_failed=
   [[ ${response##*$'\n'} == 200 && $steps == "${run_steps:-}" ]] || heartbeat_failed=1
-  stop_request_from "$response"
+  stop_requested_by=$(jq -r '.stopRequested.by // empty' <<<"${response%$'\n'*}" 2>/dev/null) || stop_requested_by=
 }
 
 # Tells the board the run on a ticket has ended.

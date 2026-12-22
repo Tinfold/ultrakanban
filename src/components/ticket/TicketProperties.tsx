@@ -28,7 +28,6 @@ import {
   formatCost,
   formatDueDate,
   formatTokens,
-  plural,
   ultracodeLabel,
 } from '@/lib/format'
 import { PRIORITY_LABELS } from '@/lib/priority'
@@ -241,7 +240,10 @@ export function TicketProperties({ ticket }: { ticket: Ticket }) {
                 · {formatCost(ticket.usage.costUsd)} <span className="text-muted-foreground">est.</span>
               </span>
             )}
-            <span className="text-muted-foreground"> over {plural(ticket.usage.runs, 'run')}</span>
+            <span className="text-muted-foreground">
+              {' '}
+              over {ticket.usage.runs} {ticket.usage.runs === 1 ? 'run' : 'runs'}
+            </span>
           </p>
         </Property>
       )}

@@ -21,20 +21,21 @@ interface EpicDialogProps {
   onOpenChange: (open: boolean) => void
   /** The epic to edit; a new one is created when not given. */
   epic?: Epic
+  onCreated?: (epic: Epic) => void
 }
 
 /** Creates an epic or edits one's title, color and description. */
-export function EpicDialog({ open, onOpenChange, epic }: EpicDialogProps) {
+export function EpicDialog({ open, onOpenChange, epic, onCreated }: EpicDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
-        {open && <EpicForm epic={epic} onDone={() => onOpenChange(false)} />}
+        {open && <EpicForm epic={epic} onDone={() => onOpenChange(false)} onCreated={onCreated} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function EpicForm({ epic, onDone }: { epic?: Epic; onDone: () => void }) {
+function EpicForm({ epic, onDone, onCreated }: { epic?: Epic; onDone: () => void; onCreated?: (epic: Epic) => void }) {
   const { actions } = useBoardContext()
   const [title, setTitle] = useState(epic?.title ?? '')
   const [description, setDescription] = useState(epic?.description ?? '')
@@ -46,10 +47,18 @@ function EpicForm({ epic, onDone }: { epic?: Epic; onDone: () => void }) {
     if (!title.trim() || saving) return
     setSaving(true)
     const fields = { title: title.trim(), description, color: color ?? colorForName(title.trim()) }
-    const saved = epic ? await actions.updateEpic(epic.id, fields) : await actions.createEpic(fields)
-    setSaving(false)
-    // An edit always closes; a new epic only once it is created.
-    if (epic || saved) onDone()
+    if (epic) {
+      await actions.updateEpic(epic.id, fields)
+      setSaving(false)
+      onDone()
+    } else {
+      const created = await actions.createEpic(fields)
+      setSaving(false)
+      if (created) {
+        onCreated?.(created)
+        onDone()
+      }
+    }
   }
 
   return (

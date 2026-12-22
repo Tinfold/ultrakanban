@@ -8,10 +8,9 @@ import {
   SignalHighIcon,
   TagIcon,
   Trash2Icon,
-  type LucideIcon,
   XIcon,
 } from 'lucide-react'
-import { type ComponentProps, useState } from 'react'
+import { useState } from 'react'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { ColorDot } from '@/components/common/TagChip'
@@ -30,20 +29,6 @@ import { PRIORITIES_DESC, PRIORITY_LABELS } from '@/lib/priority'
 import { requiresMergedPullRequest } from '@/lib/workflow'
 import { EffortPicker, ModelPicker } from '@/components/ticket/pickers'
 import { useBoardContext } from './board-context'
-
-/** A button of the bar: its icon, and its label on wider screens. */
-function BarButton({
-  icon: Icon,
-  label,
-  ...props
-}: ComponentProps<typeof Button> & { icon: LucideIcon; label: string }) {
-  return (
-    <Button variant="ghost" size="sm" aria-label={label} {...props}>
-      <Icon />
-      <span className="hidden sm:inline">{label}</span>
-    </Button>
-  )
-}
 
 interface BulkActionBarProps {
   /** The selected tickets, in board order. */
@@ -95,7 +80,10 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <BarButton icon={ArrowRightIcon} label="Move" disabled={none} />
+          <Button variant="ghost" size="sm" disabled={none} aria-label="Move">
+            <ArrowRightIcon />
+            <span className="hidden sm:inline">Move</span>
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" side="top" className="w-48">
           <DropdownMenuLabel>Move to</DropdownMenuLabel>
@@ -109,7 +97,10 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
       </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <BarButton icon={SignalHighIcon} label="Priority" disabled={none} />
+          <Button variant="ghost" size="sm" disabled={none} aria-label="Priority">
+            <SignalHighIcon />
+            <span className="hidden sm:inline">Priority</span>
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" side="top" className="w-44">
           <DropdownMenuLabel>Set priority</DropdownMenuLabel>
@@ -123,7 +114,10 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
       </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <BarButton icon={TagIcon} label="Tags" disabled={none || detail.tags.length === 0} />
+          <Button variant="ghost" size="sm" disabled={none || detail.tags.length === 0} aria-label="Tags">
+            <TagIcon />
+            <span className="hidden sm:inline">Tags</span>
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" side="top" className="max-h-72 w-52 overflow-y-auto">
           <DropdownMenuLabel>Add or remove tags</DropdownMenuLabel>
@@ -154,7 +148,10 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
       </DropdownMenu>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <BarButton icon={LayersIcon} label="Epic" disabled={none || detail.epics.length === 0} />
+          <Button variant="ghost" size="sm" disabled={none || detail.epics.length === 0} aria-label="Epic">
+            <LayersIcon />
+            <span className="hidden sm:inline">Epic</span>
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" side="top" className="max-h-72 w-56 overflow-y-auto">
           <DropdownMenuLabel>Put in epic</DropdownMenuLabel>
@@ -175,23 +172,33 @@ export function BulkActionBar({ ticketIds, visibleCount, onSelectAll, onClear }:
       {detail.board.agentEnabled && (
         <>
           <ModelPicker value={sharedModel} onChange={(agentModel) => change({ agentModel })}>
-            <BarButton icon={CpuIcon} label="Model" disabled={none} />
+            <Button variant="ghost" size="sm" disabled={none} aria-label="Model">
+              <CpuIcon />
+              <span className="hidden sm:inline">Model</span>
+            </Button>
           </ModelPicker>
           <EffortPicker value={sharedEffort} onChange={(agentEffort) => change({ agentEffort })}>
-            <BarButton icon={GaugeIcon} label="Effort" disabled={none} />
+            <Button variant="ghost" size="sm" disabled={none} aria-label="Effort">
+              <GaugeIcon />
+              <span className="hidden sm:inline">Effort</span>
+            </Button>
           </EffortPicker>
         </>
       )}
-      <BarButton
-        icon={Trash2Icon}
-        label="Delete"
+      <Button
+        variant="ghost"
+        size="sm"
         disabled={none}
         className="text-destructive hover:text-destructive"
+        aria-label="Delete"
         onClick={() => {
           actions.bulkDeleteTickets(ticketIds)
           onClear()
         }}
-      />
+      >
+        <Trash2Icon />
+        <span className="hidden sm:inline">Delete</span>
+      </Button>
       <Button variant="ghost" size="icon-sm" aria-label="Stop selecting" title="Stop selecting (Esc)" onClick={onClear}>
         <XIcon />
       </Button>
