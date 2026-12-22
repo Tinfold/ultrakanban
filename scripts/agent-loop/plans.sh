@@ -214,7 +214,9 @@ feedback since it."
 
 Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     fi
-    write_state "plan-$id" "$(jq -nc --arg s "$session" '{session: $s}')"
+    # The session's last totals stay, for what this run adds to them (session_usage).
+    write_state "plan-$id" "$(jq -c --arg s "$session" \
+      '{session: $s} + ({sessionTotals} | with_entries(select(.value != null)))' <<<"$(read_state "plan-$id")")"
     run=$(new_session_id)
     run_scope "$run" "plan-$id"
     started=$(date +%s)
@@ -246,6 +248,7 @@ Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     claude_result=$(jq -r 'if .result then .result.result // empty else .output // [] | join("\n") end' <<<"$summary")
     if usage=$(jq -c '.result // empty' <<<"$summary" | jq -ce --arg agent "$worker" --argjson apiKey false \
       "$USAGE" 2>/dev/null); then
+      usage=$(session_usage "plan-$id" "$session" "$usage")
       response=$(post "/plans/$id/usage" "$usage")
       [[ ${response##*$'\n'} == 201 ]] || log "can't record the token usage of the run on plan $id: ${response%$'\n'*}"
     fi
