@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the USAGE_ADDED jq program with sample input: bash scripts/agent-loop/usage-test.sh
+# Tests the USAGE_ADDED jq program and session_usage with sample input: bash scripts/agent-loop/usage-test.sh
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 USAGE_ADDED=$(sed -n "/^read -r -d '' USAGE_ADDED <<'JQ'$/,/^JQ$/p" "$here/run.sh" | sed '1d;$d')
@@ -39,5 +39,25 @@ opus=$(model opus 15 25 35 45 null)
 unknown='{"agent":"a","inputTokens":15,"outputTokens":25,"cacheReadTokens":35,"cacheWriteTokens":45,"costUsd":null,"durationMs":7,"apiKey":false,"models":['$opus']}'
 out=$(added "$unknown" "$first")
 check "no cost stays no cost" "$(jq -c '[.inputTokens, .costUsd, .models[0].costUsd]' <<<"$out")" '[5,null,null]'
+
+# session_usage keeps each session's last totals in the state, for tickets and plans alike.
+eval "$(sed -n '/^session_usage() {$/,/^}$/p' "$here/run.sh")"
+eval "$(sed -n '/^read_state() {$/,/^}$/p;/^write_state() {$/,/^}$/p;/^update_state() {$/,/^}$/p' "$here/board.sh")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+state_file() { echo "$tmp/$1.json"; }
+input() { jq -c .inputTokens; }
+
+write_state plan-p '{"session":"s1","done":true}'
+check "the first run of a session counts in full" "$(session_usage plan-p s1 "$first" | input)" 10
+# What handle_plans does to the state before each run.
+session=s1 id=p
+eval "$(sed -n '/^    write_state "plan-\$id"/,/<<<.*)"$/p' "$here/plans.sh")"
+check "a plan's next run starts from its session and totals" \
+  "$(jq -c '[.session, .done, .sessionTotals.s1.inputTokens]' "$tmp/plan-p.json")" '["s1",null,10]'
+check "a plan's resumed run counts what it added" "$(session_usage plan-p s1 "$second" | input)" 6
+check "and so does the one after it" "$(session_usage plan-p s1 "$second" | input)" 0
+check "another session counts in full" "$(session_usage plan-p s2 "$second" | input)" 16
+check "the state keeps the rest" "$(jq -c .session "$tmp/plan-p.json")" '"s1"'
 
 exit $((fails > 0))

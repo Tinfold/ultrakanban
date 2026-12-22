@@ -860,9 +860,9 @@ Agents report the tokens each run used on a ticket, and the [overview](#overview
 day. `scripts/agent-loop.sh` reports every `claude -p` run it starts that leaves a result (from the result at the end of
 its `--output-format stream-json` output, all models the run called, subagents included); other agents can report
 theirs the same way. Report what the run added: claude's result counts the whole session, so for a resumed run the loop
-subtracts the totals of the session's last run, which it keeps in the ticket's state. Runs that weren't on a ticket (an assistant
-answering a question, say) are reported to the board instead, and count toward the agent's and the board's totals just
-the same, with `ticketId: null`. Every ticket carries its runs' totals in `usage`.
+subtracts the totals of the session's last run, which it keeps in the ticket's (or plan's) state. Runs that weren't on a
+ticket (an assistant answering a question, say) are reported to the board instead, and count toward the agent's and the
+board's totals just the same, with `ticketId: null`. Every ticket carries its runs' totals in `usage`.
 
 A run can also say how its tokens split between the models it called (`models`, one entry per model, from
 `claude -p`'s `modelUsage`; the agent loop sends it), so the overview can show token usage by model. The overview

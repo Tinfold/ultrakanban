@@ -172,6 +172,16 @@ if $before == null or went_down($before) or any(.models[]; went_down(earlier)) t
 else less($before) | .models |= map(less(earlier) | select(. as $model | any(counts[]; $model[.] > 0))) end
 JQ
 
+# Prints what a run added to its session, from USAGE's output for the run (see USAGE_ADDED), and keeps that as the
+# session's last totals in the state of what it works on: session_usage KEY SESSION TOTALS.
+session_usage() {
+  local before
+  before=$(read_state "$1" | jq -c --arg session "$2" '.sessionTotals[$session] // null')
+  jq -c --argjson before "${before:-null}" "$USAGE_ADDED" <<<"$3" || printf '%s\n' "$3"
+  update_state "$1" '($v | fromjson) as $last | .sessionTotals += {($last.session): $last.totals}' \
+    "$(jq -nc --arg session "$2" --argjson totals "$3" '{session: $session, totals: $totals}')"
+}
+
 # When Claude usage resets, from claude's limit message: "... resets 2:50pm (America/New_York)", "... resets Oct 3,
 # 9am (...)", or seconds since the epoch after a "|". Prints it in seconds since the epoch, a minute late to be safe,
 # or RETRY_SECONDS from now if the message doesn't say or says something that can't be right.
@@ -608,10 +618,7 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
   printf '%s\n' "$claude_result"
   if totals=$(jq -c '.result // empty' <<<"$summary" | jq -ce --arg agent "$worker" \
     --argjson apiKey "$([[ -n $api_key_budget ]] && echo true || echo false)" "$USAGE" 2>/dev/null); then
-    usage=$(jq -c --argjson before "$(read_state "$id" | jq -c --arg session "${2:-}" '.sessionTotals[$session] // null')" \
-      "$USAGE_ADDED" <<<"$totals") || usage=$totals
-    update_state "$id" '($v | fromjson) as $last | .sessionTotals += {($last.session): $last.totals}' \
-      "$(jq -nc --arg session "${2:-}" --argjson totals "$totals" '{session: $session, totals: $totals}')"
+    usage=$(session_usage "$id" "${2:-}" "$totals")
     response=$(post "/tickets/$id/usage" "$usage")
     [[ ${response##*$'\n'} == 201 ]] || log "can't record the token usage of the run on $id: ${response%$'\n'*}"
   else
