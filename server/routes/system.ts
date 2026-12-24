@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { SetupStatus } from '../../shared/domain.ts'
 import {
   agentLoginCodeSchema,
+  reportAgentApiKeySchema,
   reportAgentHostSchema,
   reportAgentLoginSchema,
   reportAppUpdateSchema,
@@ -9,6 +10,7 @@ import {
   reportAgentServicesSchema,
   reportDiskUsageSchema,
   requestAgentLoginSchema,
+  saveAgentApiKeySchema,
   setAgentServicesSchema,
   setGitHubTokenSchema,
   setAgentApiKeySchema,
@@ -16,8 +18,14 @@ import {
 } from '../../shared/schemas.ts'
 import type { AppServices } from '../app.ts'
 import { now, transaction } from '../db.ts'
-import { gitHubFailure } from '../errors.ts'
+import { badRequest, gitHubFailure } from '../errors.ts'
 import { actorOf, readJson } from '../http.ts'
+import {
+  getAgentApiKeyChange,
+  reportAgentApiKeyChange,
+  requestAgentApiKeyChange,
+  takeAgentApiKeyChange,
+} from '../store/agent-api-key.ts'
 import { getAgentServices, reportAgentServices, setAgentsPaused } from '../store/agent-services.ts'
 import { cancelAppUpdate, getAppUpdate, reportAppUpdate, requestAppUpdate } from '../store/app-update.ts'
 import { getClaudeUsage, reportClaudeUsage, setAgentApiKey, setUsageReserve } from '../store/claude-usage.ts'
@@ -119,6 +127,29 @@ export const systemRoutes = ({ pullRequests: { github } }: AppServices) => {
         const input = await readJson(c, reportAgentLoginSchema)
         return c.json(transaction(() => reportAgentLogin(input)))
       })
+
+      // The agents' own API key, on its way to where they run (see `AgentApiKeyChange`); no answer to the page has it.
+      .put('/agents/api-key', async (c) => {
+        const { key } = await readJson(c, saveAgentApiKeySchema)
+        requestAgentApiKeyChange(key)
+        return c.json(getAgentHost(), 202)
+      })
+      .delete('/agents/api-key', (c) => {
+        requestAgentApiKeyChange(null)
+        return c.json(getAgentHost(), 202)
+      })
+      .get('/agents/api-key', (c) => c.json(getAgentApiKeyChange()))
+      // For the supervisor: the change with its key, which only the first to ask gets, and how it went. Only as JSON,
+      // which another website can't send from someone's browser without asking first, so it can't use up the key.
+      .post('/agents/api-key/take', (c) => {
+        if (!c.req.header('Content-Type')?.startsWith('application/json')) {
+          throw badRequest('Ask with Content-Type: application/json')
+        }
+        return c.json(takeAgentApiKeyChange())
+      })
+      .post('/agents/api-key/status', async (c) =>
+        c.json(reportAgentApiKeyChange(await readJson(c, reportAgentApiKeySchema))),
+      )
 
       .get('/agents/services', (c) => c.json(getAgentServices()))
       .put('/agents/services', async (c) => {

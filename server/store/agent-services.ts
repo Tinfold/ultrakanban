@@ -18,7 +18,7 @@ export function getAgentServices(): AgentServices {
      FROM setup WHERE id = 1`,
   )!
   const wanted = sql.all<{ id: string }>(
-    'SELECT id FROM boards WHERE agent_enabled = 1 AND github_repo IS NOT NULL ORDER BY id',
+    'SELECT id FROM boards WHERE agent_enabled = 1 AND coalesce(github_repo, local_repo_path) IS NOT NULL ORDER BY id',
   )
   const claimErrors = sql.all<AgentClaimError>(
     `SELECT id AS boardId, claim_error AS message, claim_error_at AS since FROM boards

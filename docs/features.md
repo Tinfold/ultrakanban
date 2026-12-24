@@ -65,13 +65,16 @@
   new tickets once the week or the session is used that far, shown on the overview's usage bars
 - **Costs**: what agent runs cost (estimated) shows on cards, in the ticket, per board and agent on the overview, and
   per completed ticket
+- **Archived boards**: a board no agent ran on for 31 days moves to **Archived** in the board switcher, out of the way but
+  with everything on it still there; an agent's run brings it back. Archive or unarchive one yourself from its menu
 - **Archiving**: archived tickets are listed in a compact **Archived** lane next to the done column, which folds to a
-  strip, so the done column and the board agents read stay small. Drag a ticket into the lane to archive it and back
-  out to unarchive it, use the ticket's menu or a bulk change, or have tickets archived once they have been done for a number
-  of days: 31 by default, set per board (empty means never). Search and filters apply to the lane too
-- **Overview**: a dashboard across all boards (`/overview`): which agents are working on what right now, the
-  tickets and plans that need your attention, time worked, tokens used and tickets completed per agent, activity, work time and token usage per day (by type and by model, e.g. Opus or Haiku), per-board counts
-  and a cross-board feed; stale or duplicate agents can be cleared from it
+  strip, so the done column and the board agents read stay small. Drag a ticket into the lane to archive it and back out
+  to unarchive it, use the ticket's menu or a bulk change, or have tickets archived once they have been done for a
+  number of days: 31 by default, set per board (empty means never). Search and filters apply to the lane too
+- **Overview**: a dashboard across all boards (`/overview`): which agents are working on what right now, the tickets and
+  plans that need your attention, time worked, tokens used and tickets completed per agent, activity, work time and
+  token usage per day (by type and by model, e.g. Opus or Haiku), per-board counts and a cross-board feed; stale or
+  duplicate agents can be cleared from it
 - **Bulk changes**: select several tickets (ctrl/⌘-click, shift-click for a range, or the Select button, which makes
   a tap select on phones) to move, tag, set the priority of, archive or delete them together
 - **Live**: changes made by agents or other tabs show up right away (server-sent events)

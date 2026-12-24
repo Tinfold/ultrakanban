@@ -1,4 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query'
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   BotIcon,
   DownloadIcon,
   HardDriveIcon,
@@ -20,6 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { queryKeys } from '@/hooks/queries'
 import { useBoardTransfer } from '@/hooks/use-board-transfer'
 import { api, errorMessage } from '@/lib/api'
 import { AgentApiDialog } from './AgentApiDialog'
@@ -27,17 +31,34 @@ import { BoardSettingsDialog } from './BoardSettingsDialog'
 import { DiskUsageDialog } from './DiskUsageDialog'
 import { TagManagerDialog } from './TagManagerDialog'
 
-type OpenDialog = 'settings' | 'tags' | 'api' | 'disk' | 'delete' | null
+type OpenDialog = 'settings' | 'tags' | 'api' | 'disk' | 'archive' | 'delete' | null
 
 export function BoardMenu() {
   const { detail } = useBoardContext()
   const { exportBoard } = useBoardTransfer()
   const [, navigate] = useLocation()
+  const queryClient = useQueryClient()
   const [dialog, setDialog] = useState<OpenDialog>(null)
   const dialogProps = (name: Exclude<OpenDialog, null>) => ({
     open: dialog === name,
     onOpenChange: (open: boolean) => setDialog(open ? name : null),
   })
+
+  const setArchived = async (archived: boolean) => {
+    try {
+      await api.updateBoard(detail.board.id, { archived })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.board(detail.board.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.boards })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.agentServices })
+      toast.success(
+        archived
+          ? `Archived “${detail.board.name}”. It’s under Archived in the board switcher.`
+          : `“${detail.board.name}” is back in the board list`,
+      )
+    } catch (error) {
+      toast.error(errorMessage(error))
+    }
+  }
 
   const deleteBoard = async () => {
     try {
@@ -79,6 +100,19 @@ export function BoardMenu() {
             Export to file
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          {detail.board.archived ? (
+            <DropdownMenuItem onSelect={() => void setArchived(false)}>
+              <ArchiveRestoreIcon />
+              Unarchive board
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              onSelect={() => (detail.board.agentEnabled ? setDialog('archive') : void setArchived(true))}
+            >
+              <ArchiveIcon />
+              Archive board
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem variant="destructive" onSelect={() => setDialog('delete')}>
             <Trash2Icon />
             Delete board
@@ -90,6 +124,13 @@ export function BoardMenu() {
       <TagManagerDialog {...dialogProps('tags')} />
       <AgentApiDialog {...dialogProps('api')} />
       <DiskUsageDialog {...dialogProps('disk')} />
+      <ConfirmDialog
+        {...dialogProps('archive')}
+        title={`Archive “${detail.board.name}”?`}
+        description="Its agent is switched off, which stops any run in progress. Nothing is deleted: the board moves to Archived in the board switcher, and you can unarchive it any time."
+        confirmLabel="Archive board"
+        onConfirm={() => void setArchived(true)}
+      />
       <ConfirmDialog
         {...dialogProps('delete')}
         title={`Delete “${detail.board.name}”?`}

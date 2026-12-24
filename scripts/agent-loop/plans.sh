@@ -217,7 +217,7 @@ Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     (
       export ULTRAKANBAN_RUN=$run
       if [[ -n $scratch ]]; then export TMPDIR=$scratch; fi
-      unset AGENT_API_KEY
+      unset AGENT_API_KEY AGENT_API_KEY_FILE
       exec ${scope_args[@]+"${scope_args[@]}"} timeout --foreground -k "${TICKET_KILL_AFTER:-30}" "$TICKET_TIMEOUT" \
         ${docker_args[@]+"${docker_args[@]}"} claude -p ${run_args[@]+"${run_args[@]}"} \
         ${skill_args[@]+"${skill_args[@]}"} --model "$model" --effort "$effort" \

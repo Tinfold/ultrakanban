@@ -2,6 +2,9 @@ import { z } from 'zod'
 import {
   ACTIVITY_TYPES,
   AGENT_EFFORTS,
+  AGENT_API_KEY_HINT,
+  AGENT_API_KEY_PATTERN,
+  AGENT_API_KEY_SOURCES,
   AGENT_LOGIN_KINDS,
   AGENT_MAX_CONCURRENCY,
   COLORS,
@@ -137,6 +140,8 @@ export const updateBoardSchema = z.object({
   name: name.optional(),
   reviewColumn: ref.nullable().optional(),
   doneColumn: ref.nullable().optional(),
+  /** Archives the board, switching its agent off, or unarchives it (see `BoardSummary.archived`). */
+  archived: z.boolean().optional(),
   ...boardSettings,
 })
 
@@ -468,8 +473,20 @@ export const reportAgentHostSchema = z.object({
   githubLogin: z.string().trim().max(100).nullable().optional(),
   claudeAccount: z.string().trim().max(300).nullable().optional(),
   gitIdentity: z.string().trim().max(300).nullable().optional(),
-  /** Whether the agents have an API key (`AGENT_API_KEY`); never the key itself. */
+  /** Whether the agents have an API key, and where it is from; never the key itself. */
   apiKey: z.boolean().optional(),
+  apiKeySource: z.enum(AGENT_API_KEY_SOURCES).nullable().optional(),
+})
+
+/** An API key for the agents (see `AgentApiKeyChange`). */
+export const saveAgentApiKeySchema = z.object({
+  key: z.string().trim().max(500).regex(AGENT_API_KEY_PATTERN, AGENT_API_KEY_HINT),
+})
+
+/** The agent supervisor reporting how saving or removing the API key it took went. */
+export const reportAgentApiKeySchema = z.object({
+  state: z.enum(['done', 'failed']),
+  message: z.string().trim().max(1000).nullable().optional(),
 })
 
 /** Switching every board's agents off or on again (see `AgentServices`). */
@@ -904,6 +921,7 @@ export type SetUsageReserveInput = z.input<typeof setUsageReserveSchema>
 export type SetAgentApiKeyInput = z.input<typeof setAgentApiKeySchema>
 export type ReportDiskUsageInput = z.input<typeof reportDiskUsageSchema>
 export type AttachmentCleanupInput = z.input<typeof attachmentCleanupSchema>
+export type ReportAgentApiKeyInput = z.input<typeof reportAgentApiKeySchema>
 export type ReportAgentHostInput = z.input<typeof reportAgentHostSchema>
 export type ReportAgentLoginInput = z.input<typeof reportAgentLoginSchema>
 export type ReportAgentServicesInput = z.input<typeof reportAgentServicesSchema>

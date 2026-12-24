@@ -58,6 +58,13 @@ export const AGENT_DEFAULTS = {
 } as const
 /** Days after which a new board archives the tickets in its done column (`archiveDoneDays`). */
 export const DEFAULT_ARCHIVE_DONE_DAYS = 31
+
+/** What a Claude Console API key looks like (see `AgentApiKeyChange`), and what to say of anything else. */
+export const AGENT_API_KEY_PATTERN = /^sk-ant-[A-Za-z0-9_-]+$/
+export const AGENT_API_KEY_HINT = 'Not a Claude Console API key: those start with sk-ant-'
+
+/** Days without an agent run after which a board is archived (see `BoardSummary.archived`). */
+export const ARCHIVE_BOARD_DAYS = 31
 /** Most runs a board's agent can work at once; each one needs its own git worktree and counts against Claude usage. */
 export const AGENT_MAX_CONCURRENCY = 8
 
@@ -687,6 +694,17 @@ export interface BoardSummary {
    * /boards/:id/agent-cleanup`); each loop does it before its next run, or at once when idle. Null if never asked.
    */
   agentCleanupRequestedAt: string | null
+  /**
+   * Whether the board is archived, which only moves it out of the way in the board switcher: someone archived it (which
+   * switches its agent off), or no agent ran on it for `ARCHIVE_BOARD_DAYS`, counted from its last run, or from when it
+   * was created or last unarchived if that is later. Switching its agent on unarchives it; an agent's run does only when
+   * it was archived for its age.
+   */
+  archived: boolean
+  /** When an agent last ran on it, on a ticket or a plan (now, about, while one runs); null if none ever has. */
+  lastAgentRunAt: string | null
+  /** Agent runs going on now, on its tickets and plans. */
+  runningCount: number
   /** Open tickets: all but those in the done column or the cancelled one (see `CANCELLED_COLUMN`). */
   ticketCount: number
   /**
@@ -2013,6 +2031,21 @@ export interface AgentLogin {
   updatedAt: string
 }
 
+export const AGENT_API_KEY_SOURCES = ['app', 'env'] as const
+export type AgentApiKeySource = (typeof AGENT_API_KEY_SOURCES)[number]
+
+/**
+ * Saving or removing the agents' API key in the app. The board passes a key on without keeping it: it holds it in memory
+ * until the agent supervisor takes it, once, checks it with Anthropic and saves it where the agents run.
+ */
+export interface AgentApiKeyChange {
+  action: 'save' | 'remove'
+  /** `requested`: waits for the supervisor; `applying`: it took it; then `done`, or `failed` (`message` says why). */
+  state: 'requested' | 'applying' | 'done' | 'failed'
+  message: string | null
+  requestedAt: string
+}
+
 /** The agent supervisor (`scripts/agent-supervisor.sh`) and the logins the agents have, as it last checked in. */
 export interface AgentHost {
   /** When it last checked in; null if it never has. */
@@ -2025,8 +2058,12 @@ export interface AgentHost {
   claudeAccount: string | null
   /** git's commit name and email, as `Name <email>`; null when not set, so commits would fail. */
   gitIdentity: string | null
-  /** Whether they have an API key to go on with once Claude usage runs out (`AGENT_API_KEY`, see `AgentApiKey`). */
+  /** Whether they have an API key to go on with once Claude usage runs out (see `AgentApiKey`). */
   apiKey: boolean
+  /** Where that key is from: saved in the app, which goes first, or `AGENT_API_KEY` in their environment. */
+  apiKeySource: AgentApiKeySource | null
+  /** The latest key saved or removed in the app since the server started, and how that went. */
+  apiKeyChange: AgentApiKeyChange | null
   /** The latest login asked for, if any. */
   login: AgentLogin | null
 }

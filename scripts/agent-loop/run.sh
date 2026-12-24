@@ -587,7 +587,7 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
     if [[ -n $scratch ]]; then export TMPDIR=$scratch; fi
     # The agents' API key reaches only a run that goes on it, as claude's own.
     if [[ -n $api_key_budget ]]; then export ANTHROPIC_API_KEY=$AGENT_API_KEY; fi
-    unset AGENT_API_KEY
+    unset AGENT_API_KEY AGENT_API_KEY_FILE
     exec ${scope_args[@]+"${scope_args[@]}"} timeout --foreground -k "${TICKET_KILL_AFTER:-30}" "$TICKET_TIMEOUT" ${docker_args[@]+"${docker_args[@]}"} claude -p ${run_args[@]+"${run_args[@]}"} \
       ${skill_args[@]+"${skill_args[@]}"} ${budget_args[@]+"${budget_args[@]}"} ${max_turns:+--max-turns "$max_turns"} --model "$model" --effort "$effort" \
       --output-format stream-json --verbose "$@"
@@ -808,7 +808,7 @@ to have this one worked sooner, set it to another model."
     return 0
   fi
   if [[ -z $api_key_budget && $code != 124 ]] && limit=$(grep -iE -m1 "$USAGE_LIMIT_PATTERN" <<<"$claude_result") &&
-    [[ -n ${AGENT_API_KEY:-} ]] && get /system/claude-usage | jq -e '.apiKey.usable' >/dev/null 2>&1; then
+    has_api_key && get /system/claude-usage | jq -e '.apiKey.usable' >/dev/null 2>&1; then
     # Out of Claude usage, but the board lets runs go on the agents' API key: no pause, and not the ticket's fault.
     # Runs on every ticket go on the key until the limit resets (see use_api_key), starting with this one's next run,
     # which resumes this one where it left off.

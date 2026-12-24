@@ -30,6 +30,9 @@
 # containers their runs used) and starts none, until they are switched on again. It checks for that every few seconds,
 # and reports which loops run after each poll, which the header shows.
 #
+# And it saves the agents' API key for when Claude usage runs out (see AgentApiKey in shared/domain.ts) when someone enters
+# it in the app: in AGENT_HOME/api-key, which only this user can read. The board only passes it on.
+#
 # And every DISK_USAGE_SECONDS it measures the disk space each board's agent folder takes (its clone, worktrees and loop
 # state, in AGENT_HOME/boards/<board>), and reports it to the board for the overview.
 #
@@ -326,6 +329,58 @@ report_disk_usage() {
   disk_pid=$!
 }
 
+# The API key saved in the app, which the loops use before the AGENT_API_KEY they were started with (see agent-board.sh).
+API_KEY_PATH=$AGENT_HOME/api-key
+# Whether the agents have an API key, and where it is from, as fields of the check-in; never the key itself.
+api_key_fields() {
+  if [[ -s $API_KEY_PATH ]]; then
+    echo '{"apiKey":true,"apiKeySource":"app"}'
+  elif [[ -n ${AGENT_API_KEY:-} ]]; then
+    echo '{"apiKey":true,"apiKeySource":"env"}'
+  else
+    echo '{"apiKey":false,"apiKeySource":null}'
+  fi
+}
+
+# Saves or removes the API key as asked in the app, if asked (see AgentApiKeyChange), and reports how it went. The board
+# hands the key out once. A key Anthropic turns down isn't saved; one it couldn't check is, with a note that says so.
+change_api_key() {
+  local change key status= message= note= tmp=
+  [[ $(curl -sf "$KANBAN/api/system/agents/api-key" | jq -r '.state // empty' 2>/dev/null) == requested ]] || return 0
+  change=$(send /system/agents/api-key/take '{}') || return 0
+  if [[ $(jq -r .action <<<"$change") == remove ]]; then
+    rm -f "$API_KEY_PATH" || message="Couldn't remove $API_KEY_PATH."
+  else
+    key=$(jq -r '.key // empty' <<<"$change")
+    if [[ ! $key =~ ^sk-ant-[A-Za-z0-9_-]+$ ]]; then
+      message="That isn't a Claude Console API key."
+    else
+      # The key goes to curl on stdin, not on its command line, where other users could read it.
+      status=$(printf 'header = "x-api-key: %s"\n' "$key" | curl -s --max-time 20 -K - -o /dev/null -w '%{http_code}' \
+        -H 'anthropic-version: 2023-06-01' https://api.anthropic.com/v1/models)
+      if [[ $status == 401 || $status == 403 ]]; then
+        message="Anthropic turned the key down. Check that you copied all of it and that it hasn't been deleted."
+      # mktemp makes a file only this user can read or write.
+      elif ! { mkdir -p "$AGENT_HOME" && tmp=$(mktemp "$API_KEY_PATH.XXXXXX") && printf '%s\n' "$key" >"$tmp" &&
+        mv -f "$tmp" "$API_KEY_PATH"; }; then
+        [[ -z $tmp ]] || rm -f "$tmp"
+        message="Couldn't write $API_KEY_PATH."
+      elif [[ $status != 200 ]]; then
+        note="It is saved, but Anthropic couldn't be asked whether it works${status:+ (HTTP $status)}."
+      fi
+    fi
+  fi
+  echo "API key: ${message:-$(jq -r .action <<<"$change")d, as asked in the app}${note:+. $note}"
+  # Checked in first, so the app knows of the key by the time it hears that it was saved.
+  if [[ -n $agents_fields ]]; then
+    agents_fields=$(jq -c --argjson key "$(api_key_fields)" '. + $key' <<<"$agents_fields")
+    send /system/agents "$agents_fields" >/dev/null
+  fi
+  send /system/agents/api-key/status "$(jq -nc --arg message "$message" --arg note "$note" \
+    'if $message == "" then {state: "done", message: (if $note == "" then null else $note end)} else {state: "failed", message: $message} end')" >/dev/null ||
+    echo "couldn't tell $KANBAN how changing the API key went"
+}
+
 runs_in=machine
 [[ -z ${ULTRAKANBAN_AGENTS_CONTAINER:-} ]] || runs_in=container
 last_agents=
@@ -353,12 +408,11 @@ report_agents() {
     email=$(git config --global user.email)
     [[ -n $name && -n $email ]] && identity="$name <$email>"
     # `if` needs its `else`: jq 1.6 (the agents container's, Debian's and Ubuntu 22.04's) doesn't compile one without.
-    # Whether the agents have an API key for when Claude usage runs out (AGENT_API_KEY); never the key itself.
     agents_fields=$(jq -nc --arg runsIn "$runs_in" --arg github "$github" --arg claude "$claude" --arg git "$identity" \
-      --argjson apiKey "$([[ -n ${AGENT_API_KEY:-} ]] && echo true || echo false)" '
+      --argjson apiKey "$(api_key_fields)" '
       def orNull: if . == "" then null else . end;
-      {runsIn: $runsIn, githubLogin: ($github | orNull), claudeAccount: ($claude | orNull), gitIdentity: ($git | orNull),
-       apiKey: $apiKey}')
+      {runsIn: $runsIn, githubLogin: ($github | orNull), claudeAccount: ($claude | orNull), gitIdentity: ($git | orNull)}
+        + $apiKey')
   fi
   state=$(send /system/agents "$agents_fields" | jq -r '.login.state // empty' 2>/dev/null) ||
     echo "couldn't check in with $KANBAN for its Setup page"
@@ -533,6 +587,7 @@ wait_poll() {
     sleep 3 &
     wait $!
     ((waited += 3))
+    change_api_key
     if [[ -n $login_pid ]]; then
       kill -0 "$login_pid" 2>/dev/null && continue
       wait "$login_pid" 2>/dev/null
@@ -545,17 +600,20 @@ wait_poll() {
     # Switched off or on in the header meanwhile: see to it now rather than at the next poll.
     switched=$(curl -sf "$KANBAN/api/system/agents/services") || continue
     [[ $(jq -r '.changedAt // ""' <<<"$switched" 2>/dev/null) == "$changed_at" ]] || return 0
+    # So is one board's agent, in the header or its settings.
+    [[ $(jq -c '.wanted // []' <<<"$switched" 2>/dev/null) == "$seen_wanted" ]] || return 0
   done
 }
 
 # Whether every board's agents are switched off in the header, and when it was last switched there, as reconcile last
 # found. Switching them on while they are on starts the loops that aren't running now, rather than after their wait;
 # switching them on with restart also stops and starts the ones that are.
-paused= changed_at= seen_switch=
+paused= changed_at= seen_switch= seen_wanted=
 reconcile() {
   local boards response services wanted= id repo agent model effort concurrency settings state now= restart=
-  boards=$(curl -sf "$KANBAN/api/boards") || { echo "can't reach $KANBAN; leaving the loops as they are"; return; }
+  # The switch first: a board switched on or off between the two is seen to again after the wait, not missed.
   response=$(curl -s -w '\n%{http_code}' "$KANBAN/api/system/agents/services")
+  boards=$(curl -sf "$KANBAN/api/boards") || { echo "can't reach $KANBAN; leaving the loops as they are"; return; }
   case ${response##*$'\n'} in
     200)
       services=${response%$'\n'*}
@@ -563,6 +621,7 @@ reconcile() {
       [[ -n $seen_switch && $(jq -r '.changedAt // ""' <<<"$services") != "$changed_at" ]] && now=1
       [[ -n $now && $(jq -r '.restart // false' <<<"$services") == true ]] && restart=1
       changed_at=$(jq -r '.changedAt // ""' <<<"$services") seen_switch=1
+      seen_wanted=$(jq -c '.wanted // []' <<<"$services")
       ;;
     # A board older than the switch: its agents are on.
     404) paused=false ;;
@@ -743,6 +802,7 @@ while true; do
   report_claude_usage
   report_disk_usage
   report_agents
+  change_api_key
   update_scripts
   reconcile
   report_services

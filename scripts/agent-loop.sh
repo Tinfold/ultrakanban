@@ -213,6 +213,7 @@
 #   AGENT_API_KEY       a Claude API key (Claude Console) runs go on once Claude usage runs out, when the board allows
 #                       it (Overview → Claude usage, "When usage runs out"): passed to those runs only, as
 #                       ANTHROPIC_API_KEY, with the board's spending cap (--max-budget-usd). Never sent to the board
+#   AGENT_API_KEY_FILE  file with the API key saved in the app, which goes before AGENT_API_KEY; agent-board.sh sets it
 #   STATE_DIR           where watermarks are kept (default: $XDG_STATE_HOME/ultrakanban-agent-loop/BOARD-AGENT)
 #   AGENT_LOOP_CLEAN    1 when running in a dedicated clone: before each run the loop fetches, discards local
 #                       changes and checks out the default branch (or the pull request's branch for feedback runs).
@@ -272,8 +273,8 @@ PLAN_EFFORT=${PLAN_EFFORT:-high}
 INFRA_PATTERN='billing|spending limit|payments have failed|account is locked|account has been locked'
 INFRA_PATTERN+='|was not started|minutes quota|exceeded .*(minutes|quota)'
 # What claude prints when the account is out of Claude usage, e.g. "You've hit your session limit · resets 2:50pm
-# (America/New_York)".
-USAGE_LIMIT_PATTERN="hit your [a-z -]*limit|usage limit|limit reached|out of (extra )?usage"
+# (America/New_York)" or "You've hit your 5-hour limit · resets 5:20am (America/New_York)".
+USAGE_LIMIT_PATTERN="hit your [a-z0-9 -]*limit|usage limit|limit reached|out of (extra )?usage"
 # What claude prints when a run on the API key (AGENT_API_KEY) is out of API credits.
 API_CREDIT_PATTERN="credit balance is too low|insufficient credit"
 STATE_DIR=${STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ultrakanban-agent-loop/$BOARD-${AGENT//\//_}}

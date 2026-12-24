@@ -147,7 +147,7 @@ fixing merge conflicts"
 # so a ticket added to an idle board is picked up soon.
 export IDLE_SECONDS=${IDLE_SECONDS:-60}
 export KANBAN BOARD AGENT=$agent MODEL=$model EFFORT=$effort STATE_DIR=$dir/state AGENT_LOOP_CLEAN=1 \
-  CLAIM_LIMIT=$concurrency \
+  CLAIM_LIMIT=$concurrency AGENT_API_KEY_FILE=$AGENT_HOME/api-key \
   WATCH_FILES="$here/agent-loop.sh:$(printf '%s:' "$here"/agent-loop/*.sh)$here/agent-board.sh:$installed_skill"
 # The unit file too, so the loops stop for the unit to be restarted.
 [[ -z $unit_file ]] || WATCH_FILES+=":$unit_file"

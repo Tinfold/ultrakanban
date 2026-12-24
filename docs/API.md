@@ -570,6 +570,9 @@ interface BoardSummary {
   approvalSize: 'S' | 'M' | 'L' | null // smallest estimate at which the agent waits for approval of its plan (never when null)
   notifyUrl: string | null // where to notify people when a ticket needs them: ntfy, Discord or webhook URL (see Boards)
   agentCleanupRequestedAt: string | null // when someone last asked its agent to clear its build output (see Disk usage)
+  archived: boolean // archived by hand, or no agent ran on it for 31 days (see below)
+  lastAgentRunAt: string | null // when an agent last ran on it; null if none ever has
+  runningCount: number // agent runs going on now, on its tickets and plans
   ticketCount: number // open tickets: all but those in the done column or the one named Cancelled (any case)
   waitingCount: number // open tickets whose agent waits for a person: approval of its plan, or an answer to its comment
   reviewCount: number // tickets in the review column
@@ -625,6 +628,12 @@ agent's Claude, GitHub and git settings, instead of directly on the host; a tick
 A ticket with `agentUltracode` on is worked with Claude Code's `ultracode` setting on (the loop passes `--settings
 '{"ultracode":true}'`): its runs orchestrate multi-agent workflows for the work, which is more thorough but uses many
 times the tokens. Runs only to fix merge conflicts or failing CI never use it.
+
+`PATCH` with `{ archived: true }` archives a board, which switches its agent off (`400` with `agentEnabled: true`), and
+`{ archived: false }` unarchives it. A board no agent ran on for 31 days is `archived` too, counted from its last run, or
+from when it was created or last unarchived if that is later. Archiving only moves a board out of the way in the app's
+board switcher: `GET /boards` still lists it and everything on it works. An agent's run on a board archived for its
+age, or switching its agent on, brings it back.
 
 A board created without `archiveDoneDays` gets 31; `null` means never. With it set, tickets that have been
 in the board's done column for longer than that many days are
@@ -744,10 +753,10 @@ and end the run.
 | POST   | `/tickets/:ticketId/children`          | same as `POST /boards/:boardId/tickets`, without `parent`                                                                                                                                                                                                                                                                                                                                                     | `Ticket`: a sub-ticket of this one, on its board (`201`)                                                                                                                                                                                                                                                                                             |
 
 `GET /tickets/:ticketId/activity` lists everything that happened to the ticket, oldest first. `?type=comment` (repeat
-`type` for several: `created`, `updated`, `checked`, `moved`, `claimed`, `released`, `archived`, `unarchived`, `repeated`,
-`comment`, `plan`, `approved`, `stopped`, `attachment`, `pull_request`) lists only those, and `?afterId=<id>` only entries newer than that one
-(activity ids only grow), so an agent can fetch the comments it hasn't seen yet with
-`?afterId=<the last id it read>&type=comment`.
+`type` for several: `created`, `updated`, `checked`, `moved`, `claimed`, `released`, `archived`, `unarchived`,
+`repeated`, `comment`, `plan`, `approved`, `stopped`, `attachment`, `pull_request`) lists only those, and
+`?afterId=<id>` only entries newer than that one (activity ids only grow), so an agent can fetch the comments it hasn't
+seen yet with `?afterId=<the last id it read>&type=comment`.
 
 ### Plans and approval
 
@@ -1330,7 +1339,7 @@ login (from Claude's usage endpoint, what `/usage` in claude shows). `GET /syste
   // what agents do once usage runs out: wait, or go on on their API key (see below)
   apiKey: {
     enabled: boolean // go on on the key rather than wait
-    available: boolean // the agents last checked in with a key (AGENT_API_KEY); never the key itself
+    available: boolean // the agents last checked in with a key (see Setup); never the key itself
     runBudgetUsd: number // most a run on the key may spend (claude -p --max-budget-usd); default 5
     monthlyBudgetUsd: number | null // most runs on the key may spend in a calendar month (UTC); null for no cap
     spentThisMonthUsd: number // what runs on the key reported spending this calendar month (UTC)
@@ -1367,13 +1376,13 @@ claiming new tickets stops. Tickets agents already hold still get runs for their
 Claude's own limits stop those runs when the session or the week runs out.
 
 **The agents' API key** lets agents go on once usage runs out instead of waiting for it to reset: a Claude Console key
-in the agents' environment (`AGENT_API_KEY`), which the board never sees, and whose runs are billed to its API credits.
-`PUT /system/claude-usage/api-key` with `{ "enabled": true, "runBudgetUsd": 5, "monthlyBudgetUsd": 100 }` (dollars,
-more than 0; `monthlyBudgetUsd: null` for no monthly cap; one left out stays as it is) answers with the usage above.
-While `apiKey.usable`, a limit at 100% no longer holds back `claim-next` (a reserve still does), and the agent loop
-retries a run that hits the usage limit on the key and runs on it until the limit resets, each run with
-`--max-budget-usd` of `runBudgetUsd` or what is left of the month's, if less. It reports those runs' usage and records
-with `apiKey: true`, and `spentThisMonthUsd` adds up their cost.
+saved in the app (see [Setup](#setup)) or in the agents' environment (`AGENT_API_KEY`), which the board doesn't keep,
+and whose runs are billed to its API credits. `PUT /system/claude-usage/api-key` with `{ "enabled": true,
+"runBudgetUsd": 5, "monthlyBudgetUsd": 100 }` (dollars, more than 0; `monthlyBudgetUsd: null` for no monthly cap; one
+left out stays as it is) answers with the usage above. While `apiKey.usable`, a limit at 100% no longer holds back
+`claim-next` (a reserve still does), and the agent loop retries a run that hits the usage limit on the key and runs on
+it until the limit resets, each run with `--max-budget-usd` of `runBudgetUsd` or what is left of the month's, if less.
+It reports those runs' usage and records with `apiKey: true`, and `spentThisMonthUsd` adds up their cost.
 
 ## Disk usage
 
@@ -1426,7 +1435,10 @@ supervisor runs where the agents run. `GET /system/setup` returns:
     githubLogin: string | null // gh's account
     claudeAccount: string | null // claude's account email, "token" for CLAUDE_CODE_OAUTH_TOKEN
     gitIdentity: string | null // git's commit name and email
-    apiKey: boolean // whether they have an API key for when Claude usage runs out (AGENT_API_KEY)
+    apiKey: boolean // whether they have an API key for when Claude usage runs out
+    apiKeySource: "app" | "env" | null // saved in the app, which goes first, or AGENT_API_KEY in their environment
+    // the last key saved or removed in the app since the server started, and how that went
+    apiKeyChange: { action: "save" | "remove", state: "requested" | "applying" | "done" | "failed", message: string | null, requestedAt: string } | null
     login: {
       kind: 'github' | 'claude'
       state: 'requested' | 'waiting' | 'checking' | 'done' | 'failed'
@@ -1446,13 +1458,23 @@ supervisor runs where the agents run. `GET /system/setup` returns:
 down), keeps it in the database and uses it from then on; the API never sends it back. `DELETE /system/github-token`
 removes it. Both answer with the setup.
 
+`PUT /system/agents/api-key` (202) with `{ key }`, a Claude Console key (`sk-ant-…`), gives the agents an API key for when
+Claude usage runs out, and `DELETE /system/agents/api-key` (202) removes it. The board only passes it on: it holds the
+key in memory until the supervisor takes it, for 5 minutes at most, and no other answer has it. The supervisor looks
+for a change with `GET /system/agents/api-key`, takes it with `POST /system/agents/api-key/take` (its `action` and
+`key`; `409 api_key_not_requested` when none waits, so only the first to ask gets it; it has to be asked with
+`Content-Type: application/json`), checks the key with Anthropic, saves it in a file only its user can read unless
+Anthropic turned it down, and reports with `POST /system/agents/api-key/status` and
+`{ state: "done" | "failed", message? }`; `done` has a message when Anthropic couldn't be asked about the key. The API
+has no logins, so whoever can reach the board could take the key in the seconds it waits.
+
 `POST /system/agents/login` (202) with `{ kind: "github" | "claude" }` asks the supervisor to log the agents in
 (`409 login_in_progress` while one runs; a login stops after 15 minutes, counted from this request, and then shows as
 `failed`). `POST /system/agents/login/code` with `{ code }` passes the code from Claude's sign-in page to it
 (`409 login_not_waiting` unless a Claude login waits for one). `DELETE /system/agents/login` cancels it.
 
 The supervisor checks in with `POST /system/agents` and `{ runsIn, githubLogin?, claudeAccount?, gitIdentity?, apiKey? }`
-(`apiKey`: whether the agents have `AGENT_API_KEY`, never the key itself),
+(`apiKey` and `apiKeySource`: whether the agents have an API key and where from, never the key itself),
 reads the login with `GET /system/agents/login` (with the pasted `code`), and reports on it with
 `POST /system/agents/login/status` and `{ state, url?, userCode?, message? }`: `waiting` takes the request and says
 what to show, `checking` takes the code, `done` and `failed` end it (`409 login_not_requested` when there is no login

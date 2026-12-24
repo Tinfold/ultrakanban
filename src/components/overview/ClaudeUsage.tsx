@@ -11,9 +11,11 @@ import {
   isSessionLimit,
   reserveFor,
 } from '@shared/domain'
+import { AgentApiKeyForm } from '@/components/app/AgentApiKeyForm'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { queryKeys } from '@/hooks/queries'
+import { queryKeys, useSetup } from '@/hooks/queries'
+import { agentsOnline } from '@/lib/agents-switch'
 import { api, errorMessage } from '@/lib/api'
 import { formatCost, formatDateTime, formatDuration, formatMoney, formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -398,8 +400,9 @@ function DollarInput({
  * What agents do once Claude usage runs out (see `AgentApiKey`): wait for it to reset, or go on on their API key, within
  * a cap per run and per month, and what runs on the key spent this month.
  */
-function ApiKeySetting({ usage }: { usage: ClaudeUsageData }) {
+function ApiKeySetting({ usage, now }: { usage: ClaudeUsageData; now: number }) {
   const [saving, change] = useUsageSetting(api.setAgentApiKey)
+  const { data: setup, dataUpdatedAt } = useSetup()
   const { enabled, available, runBudgetUsd, monthlyBudgetUsd, spentThisMonthUsd } = usage.apiKey
   const capReached = monthlyBudgetUsd !== null && spentThisMonthUsd >= monthlyBudgetUsd
 
@@ -407,8 +410,7 @@ function ApiKeySetting({ usage }: { usage: ClaudeUsageData }) {
   if (!enabled) {
     note = 'Agents wait for the limit to reset. Tickets they hold get their runs then.'
   } else if (!available) {
-    note =
-      'The agents have no API key, so they wait for the limit to reset: set AGENT_API_KEY in their environment (see docs/agents.md).'
+    note = 'The agents have no API key, so they wait for the limit to reset. Save one here:'
   } else {
     note =
       `A run that hits the limit is retried on the API key, and runs go on it until the limit resets, each spending at ` +
@@ -457,6 +459,13 @@ function ApiKeySetting({ usage }: { usage: ClaudeUsageData }) {
         )}
       </div>
       <p className="text-xs text-muted-foreground">{note}</p>
+      {enabled && setup && (
+        <AgentApiKeyForm
+          agents={setup.agents}
+          // The page's clock can be off from the server's, so this goes by how old the answer was when it came.
+          online={agentsOnline(setup.agents, Date.parse(setup.serverTime) + Math.max(0, now - dataUpdatedAt))}
+        />
+      )}
       {(enabled || spentThisMonthUsd > 0) && (
         <p className={cn('text-xs', capReached ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
           Billed to the API key this month: {formatCost(spentThisMonthUsd)}
@@ -589,7 +598,7 @@ export function ClaudeUsage({ usage, now }: { usage: ClaudeUsageData; now: numbe
           Limits
         </legend>
         <UsageReserve usage={usage} now={now} />
-        <ApiKeySetting usage={usage} />
+        <ApiKeySetting usage={usage} now={now} />
       </fieldset>
     </div>
   )

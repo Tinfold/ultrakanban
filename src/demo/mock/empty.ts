@@ -133,6 +133,8 @@ export function defaultSetup(): SetupStatus {
       claudeAccount: 'dev@example.com',
       gitIdentity: 'Octo Cat <dev@example.com>',
       apiKey: false,
+      apiKeySource: null,
+      apiKeyChange: null,
       login: null,
     },
     serverTime: at,

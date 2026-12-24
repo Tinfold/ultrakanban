@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, mock, test } from 'node:test'
 import type { AgentHost, SetupStatus } from '../shared/domain.ts'
+import { AGENT_API_KEY_TIMEOUT_MS } from './store/agent-api-key.ts'
 import { AGENT_LOGIN_TIMEOUT_MS, type SupervisorAgentLogin } from './store/setup.ts'
-import { call, github } from './test-app.ts'
+import { app, call, github } from './test-app.ts'
 
 describe('Setup', () => {
   const setup = async () => (await call<SetupStatus>('GET', '/system/setup')).body
@@ -121,5 +122,83 @@ describe('Setup', () => {
     } finally {
       mock.timers.reset()
     }
+  })
+
+  describe('the agents’ API key', () => {
+    const path = '/system/agents/api-key'
+    const take = () => call<{ action: string; key: string | null }>('POST', `${path}/take`, {}, 'agent-supervisor')
+    const done = (body: Record<string, unknown>) => call('POST', `${path}/status`, body, 'agent-supervisor')
+    const change = async () => (await setup()).agents.apiKeyChange
+
+    test('is passed to the supervisor once, and in no other answer', async () => {
+      assert.equal((await take()).status, 409)
+      const key = 'sk-ant-api03-secret_Key-1'
+      const asked = await call<AgentHost>('PUT', path, { key: ` ${key} ` })
+      assert.equal(asked.status, 202)
+      assert.equal(asked.body.apiKeyChange?.state, 'requested')
+      const answers = [asked.body, await setup(), (await call('GET', path)).body, (await checkIn()).body]
+      assert.ok(!JSON.stringify(answers).includes('secret_Key'))
+
+      const taken = await take()
+      assert.deepEqual([taken.body.action, taken.body.key], ['save', key])
+      assert.equal((await take()).status, 409)
+      assert.equal((await change())?.state, 'applying')
+
+      await checkIn({ runsIn: 'machine', apiKey: true, apiKeySource: 'app' })
+      assert.equal((await done({ state: 'done' })).status, 200)
+      const { agents } = await setup()
+      assert.deepEqual([agents.apiKey, agents.apiKeySource, agents.apiKeyChange?.state], [true, 'app', 'done'])
+      assert.equal((await done({ state: 'done' })).status, 409)
+    })
+
+    test('is removed, and says why a change failed', async () => {
+      assert.equal((await call('DELETE', path)).status, 202)
+      const taken = await take()
+      assert.deepEqual([taken.body.action, taken.body.key], ['remove', null])
+      await done({ state: 'failed', message: 'No space left' })
+      assert.deepEqual([(await change())?.state, (await change())?.message], ['failed', 'No space left'])
+    })
+
+    test('is dropped when no supervisor takes it', async () => {
+      mock.timers.enable({ apis: ['setTimeout'] })
+      try {
+        await call('PUT', path, { key: 'sk-ant-late' })
+        mock.timers.tick(AGENT_API_KEY_TIMEOUT_MS)
+      } finally {
+        mock.timers.reset()
+      }
+      assert.equal((await change())?.state, 'failed')
+      assert.equal((await take()).status, 409)
+    })
+
+    test('has as long again once the supervisor took it', async () => {
+      mock.timers.enable({ apis: ['setTimeout'] })
+      try {
+        await call('PUT', path, { key: 'sk-ant-slow' })
+        mock.timers.tick(AGENT_API_KEY_TIMEOUT_MS - 1000)
+        await take()
+        mock.timers.tick(AGENT_API_KEY_TIMEOUT_MS - 1000)
+        assert.equal((await done({ state: 'done', message: 'Not checked' })).status, 200)
+      } finally {
+        mock.timers.reset()
+      }
+      assert.deepEqual([(await change())?.state, (await change())?.message], ['done', 'Not checked'])
+    })
+
+    test('can’t be used up by another website', async () => {
+      await call('PUT', path, { key: 'sk-ant-kept' })
+      const headers = { 'Content-Type': 'text/plain', Origin: 'https://example.com' }
+      assert.equal((await app.request(`/api${path}/take`, { method: 'POST', headers })).status, 400)
+      assert.equal((await take()).body.key, 'sk-ant-kept')
+      await done({ state: 'done' })
+    })
+
+    test('has to look like one, and an older supervisor’s is its environment’s', async () => {
+      for (const key of ['', 'ghp_token', 'sk-ant-"\nurl = "http://x"']) {
+        assert.equal((await call('PUT', path, { key })).status, 400)
+      }
+      assert.equal((await checkIn({ runsIn: 'machine', apiKey: true })).body.apiKeySource, 'env')
+      assert.equal((await checkIn({ runsIn: 'machine', apiKeySource: 'app' })).body.apiKeySource, null)
+    })
   })
 })

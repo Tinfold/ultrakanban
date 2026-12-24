@@ -16,7 +16,8 @@ export function HomePage() {
   if (isPending) return <AppHeader />
 
   if (boards?.length) {
-    const target = boards.find((board) => board.id === lastBoard) ?? boards[0]
+    const target =
+      boards.find((board) => board.id === lastBoard) ?? boards.find((board) => !board.archived) ?? boards[0]
     return <Redirect to={`/b/${target.id}`} replace />
   }
 

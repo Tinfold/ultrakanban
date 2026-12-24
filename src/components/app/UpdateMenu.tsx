@@ -1,4 +1,4 @@
-import { CircleArrowUpIcon, Loader2Icon } from 'lucide-react'
+import { CheckIcon, CircleArrowUpIcon, Loader2Icon } from 'lucide-react'
 import { useState } from 'react'
 import type { AppUpdate } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
@@ -8,6 +8,7 @@ import { queryKeys, useAppUpdate } from '@/hooks/queries'
 import { useNow } from '@/hooks/use-now'
 import { useSend } from '@/hooks/use-send'
 import { api } from '@/lib/api'
+import { isUpToDate } from '@/lib/app-update'
 import { formatRelative, plural } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -62,6 +63,7 @@ export function UpdateMenu() {
   const ahead = update.ahead ?? 0
   // The board runs an older build than the checkout, e.g. its container wasn't recreated after a rebuild.
   const stale = !!update.runningCommit && !!update.commit && update.runningCommit !== update.commit
+  const upToDate = !offline && isUpToDate(update)
   // Finished since this page loaded, so it runs the old build until reloaded.
   const reload = update.state === 'done' && !!update.finishedAt && update.finishedAt > loadedAt
 
@@ -84,11 +86,17 @@ export function UpdateMenu() {
         <div className="grid gap-1">
           <p className="text-sm font-medium">Update ultrakanban</p>
           {update.version && <p className="truncate font-mono text-xs text-muted-foreground">{update.version}</p>}
-          {update.behind !== null && (
+          {update.behind !== null && !upToDate && (
             <p className="text-xs text-muted-foreground">
-              {behind > 0 ? `${plural(behind, 'new commit')} to update to.` : 'Up to date.'}
+              {behind > 0 ? `${plural(behind, 'new commit')} to update to.` : 'No new commits.'}
               {ahead > 0 &&
                 ` The checkout has ${plural(ahead, 'commit')} of its own, which the update keeps on a backup branch.`}
+            </p>
+          )}
+          {upToDate && (
+            <p className="text-xs text-muted-foreground">
+              New commits are looked for every 15 minutes. Rebuild anyway looks right away, then rebuilds and restarts
+              the board.
             </p>
           )}
           {stale && !reload && (
@@ -114,6 +122,16 @@ export function UpdateMenu() {
             <Button size="sm" variant="outline" disabled={sending} onClick={() => send(api.cancelAppUpdate)}>
               Cancel update
             </Button>
+          ) : upToDate ? (
+            <>
+              <Button size="sm" variant="ghost" disabled={sending} onClick={() => setConfirming(true)}>
+                Rebuild anyway
+              </Button>
+              <Button size="sm" variant="secondary" disabled>
+                <CheckIcon />
+                Up to date
+              </Button>
+            </>
           ) : (
             <Button size="sm" disabled={busy || sending} onClick={() => setConfirming(true)}>
               Update & restart
