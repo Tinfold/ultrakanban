@@ -19,7 +19,7 @@ import {
 } from '../../shared/domain.ts'
 import { now, sql, transaction } from '../db.ts'
 import { getBoard } from './boards.ts'
-import { decidedTickets, round, suggestAgent } from './suggestions.ts'
+import { LATEST_WORK, decidedTickets, round, suggestAgent } from './suggestions.ts'
 import { getTicket } from './tickets.ts'
 
 interface RouteRow {
@@ -171,12 +171,12 @@ function addBoard(boardId: string, totals: Record<RoutedSource, SourceTotals>) {
   const agent = board.agentName ?? AGENT_DEFAULTS.name
   const finished = new Map(decidedTickets(boardId).map((row) => [row.id, !!row.finished]))
 
-  // Each decided ticket's cost over all its runs, and the tokens of each agent name that worked it.
+  // Each decided ticket's cost over its runs (see `LATEST_WORK`), and the tokens of each agent name that worked it.
   const costs = new Map<string, Cost>()
   const workers = new Map<string, Map<string, number>>()
   for (const row of sql.all<UsageRow>(
     `SELECT ticket_id, agent, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd
-     FROM token_usage WHERE board_id = ? AND ticket_id IS NOT NULL`,
+     FROM token_usage WHERE board_id = ? AND ticket_id IS NOT NULL AND ${LATEST_WORK}`,
     boardId,
   )) {
     if (!finished.has(row.ticket_id)) continue

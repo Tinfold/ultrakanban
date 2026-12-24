@@ -1,4 +1,4 @@
-import { ArchiveIcon, CircleOffIcon, LayersIcon, ListFilterIcon, UserRoundXIcon, XIcon } from 'lucide-react'
+import { ArchiveIcon, CircleOffIcon, LayersIcon, ListFilterIcon, RepeatIcon, UserRoundXIcon, XIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { ColorDot } from '@/components/common/TagChip'
@@ -199,6 +199,14 @@ export function FilterMenu({ filter, onChange, archivedCount, showArchived, onSh
           >
             {(size) => size ?? 'No estimate'}
           </FilterSub>
+          <DropdownMenuCheckboxItem
+            checked={!!filter.repeating}
+            onSelect={keepOpen}
+            onCheckedChange={(checked) => onChange({ ...filter, repeating: checked === true })}
+          >
+            <RepeatIcon className="text-muted-foreground" />
+            Repeating
+          </DropdownMenuCheckboxItem>
           {archivedCount > 0 && (
             <>
               <DropdownMenuSeparator />

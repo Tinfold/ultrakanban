@@ -658,9 +658,10 @@ new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } 
 #   run's), marked `fixedElsewhere` so that its next run is told (resumed_prompt). A fix run that didn't end is
 #   resumed like any other, whatever the next run is for, and stays a fix run (its session's `fix`).
 # A new session gets the whole prompt: the intro, the board's description, the task and the ticket's checklist steps
-# that aren't checked yet (unless the seventh argument is 0). A resumed one already has all that but the task, so it
-# gets only the task, after a line saying what it continues (resumed_prompt). If the session can't be resumed (claude
-# says "No conversation found", e.g. its history was cleared), the run is started again at once as a new session.
+# that aren't checked yet (unless the seventh argument is 0), and for a repeating ticket what a repeat run is
+# (repeat_note). A resumed one already has all that but the task, so it gets only the task, after a line saying what
+# it continues (resumed_prompt). If the session can't be resumed (claude says "No conversation found", e.g. its
+# history was cleared), the run is started again at once as a new session.
 # Either way, the unfinished work in the checkout is put back first (save_work, restore_work).
 #
 # A run a person stopped (POST /tickets/:id/stop) keeps its session too, with why it stopped, and its work. The ticket
@@ -722,9 +723,11 @@ $task$notes"
       else
         start=--session-id
         session=$(new_session_id)
+        ticket=$(get "/tickets/$id") || { sleep 3 && ticket=$(get "/tickets/$id"); } ||
+          log "can't read ticket $id; if this is a repeat run, its prompt won't say so"
         prompt="$(intro)
 
-$task$( ((steps)) && unchecked_steps "$id")$notes"
+$task$(repeat_note "$ticket")$( ((steps)) && unchecked_steps "$id")$notes"
       fi
       update_state "$id" '.session = ($v | fromjson) | del(.stopped) | .runStart = (now | floor)' \
         "$(jq -nc --arg id "$session" --arg checkout "$PWD" --arg worker "$worker" --argjson fix "$fix" \

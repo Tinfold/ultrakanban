@@ -900,6 +900,7 @@ export function applyPlan(id: string, actor: string, input: z.output<typeof appl
         parent: parent ?? null,
         agentModel: ticket.agentModel,
         agentEffort: ticket.agentEffort as AgentEffort | null,
+        repeat: ticket.repeat,
       },
       actor,
     )

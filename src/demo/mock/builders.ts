@@ -137,6 +137,7 @@ export function ticket(overrides: Partial<Ticket> = {}): Ticket {
     agentDocker: null,
     noAutoMerge: false,
     agentUltracode: false,
+    repeat: null,
     tagIds: [],
     pullRequest: null,
     position: 0,

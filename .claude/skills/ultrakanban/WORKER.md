@@ -28,6 +28,9 @@ curl -s $KANBAN/api/tickets/$TICKET            # title, description, tags, pull 
 curl -s $KANBAN/api/tickets/$TICKET/activity   # comments and history, oldest first
 ```
 
+A ticket with `repeat` set and `repeat.runs` above 0 is a new run of a repeating ticket: its activity before the latest
+`repeated` entry is from earlier runs. That is background, not work done for this run.
+
 ## Post your plan and size estimate
 
 Before the work: a short markdown plan and a size: `S` small, `M` a few files, `L` large or with open questions.
@@ -65,6 +68,10 @@ curl -s -X POST $KANBAN/api/tickets/$TICKET/review -H 'Content-Type: application
 
 Re-read the ticket first to be sure it is still yours. A ticket tagged `question` needs an answer, not a change:
 submit it with the answer as the comment and no `pullRequest`.
+
+A repeating ticket is worked again each run, from the current default branch, on a new branch with a new name and a new
+pull request. With nothing to change, or research as the result, submit it with no `pullRequest` and a `comment` on what
+you checked, what you found and did not find, and why.
 
 ## Review feedback
 

@@ -38,6 +38,8 @@ export interface TicketFilter {
   efforts?: (AgentEffort | null)[]
   /** Size estimates; `null` matches tickets without one. Missing from older saved preferences. */
   estimates?: (TicketSize | null)[]
+  /** Only tickets that repeat. Missing from older saved preferences. */
+  repeating?: boolean
 }
 
 export interface ViewPrefs {
@@ -61,7 +63,8 @@ export const activeFilterCount = (filter: TicketFilter) =>
   (filter.epicIds?.length ?? 0) +
   (filter.models?.length ?? 0) +
   (filter.efforts?.length ?? 0) +
-  (filter.estimates?.length ?? 0)
+  (filter.estimates?.length ?? 0) +
+  (filter.repeating ? 1 : 0)
 
 function matchesQuery(ticket: Ticket, query: string, tagsById: Map<string, Tag>) {
   const needle = query
@@ -96,6 +99,7 @@ export function filterTickets(
       (!filter.models?.length || filter.models.includes(ticket.agentModel)) &&
       (!filter.efforts?.length || filter.efforts.includes(ticket.agentEffort)) &&
       (!filter.estimates?.length || filter.estimates.includes(ticket.estimate)) &&
+      (!filter.repeating || ticket.repeat !== null) &&
       matchesQuery(ticket, query, tagsById),
   )
 }

@@ -11,7 +11,9 @@ import type {
   TokenUsage,
 } from '../shared/domain.ts'
 import { creationOrder, planWaves, proposalChanges, proposalProblems, withoutTickets } from '../shared/plans.ts'
+import { localTimeZone } from '../shared/repeat.ts'
 import type { PostPlanRevisionInput } from '../shared/schemas.ts'
+import { sql } from './db.ts'
 import { addTicket, boardId, call, notifications, useBoard } from './test-app.ts'
 
 const AGENT = 'claude'
@@ -160,6 +162,7 @@ describe('plan mode', () => {
       estimate: null,
       agentModel: null,
       agentEffort: null,
+      repeat: null,
     })
     // It waits for a person now, not an agent.
     assert.equal(errorCode(await claimNext()), 'no_plan_available')
@@ -356,6 +359,97 @@ describe('plan mode', () => {
     await call('POST', `/tickets/${t3.id}/move`, { column: 'Cancelled' })
     await call('POST', `/tickets/${t1.id}/move`, { column: 'Done', force: true })
     assert.deepEqual((await getPlan(plan)).progress, { done: 1, total: 3 })
+  })
+
+  const monthly = {
+    schedule: { kind: 'cron' as const, expression: '0 9 1 * *' },
+    timeZone: 'Europe/Berlin',
+    end: { after: 6 },
+  }
+
+  test('approving a repeating ticket creates it with its schedule', async () => {
+    const plan = await createPlan({ targetColumn: 'Todo' })
+    await claimNext()
+    const posted = await revise(plan, {
+      proposal: proposal({
+        tickets: [
+          { key: 'T1', title: 'Update dependencies', repeat: monthly },
+          { key: 'T2', title: 'Check links', repeat: { schedule: { kind: 'interval', every: 2, unit: 'weeks' } } },
+          { key: 'T3', title: 'Once' },
+        ],
+      }),
+    })
+    assert.equal(posted.status, 201)
+    const applied = (await call<PlanDetail>('POST', `/plans/${plan.id}/approve`, {}, PERSON)).body
+    const { body: board } = await call<BoardDetail>('GET', `/boards/${boardId}`)
+    const [t1, t2, t3] = applied.tickets.map((t) => board.tickets.find((x) => x.id === t.ticketId)!)
+    assert.deepEqual(t1.repeat, { ...monthly, runs: 0, nextAt: null })
+    assert.deepEqual(t2.repeat?.schedule, { kind: 'interval', every: 2, unit: 'weeks' })
+    assert.equal(t2.repeat?.timeZone, localTimeZone())
+    assert.equal(t2.repeat?.end, null)
+    assert.equal(t3.repeat, null)
+    const repeating = board.tags.find((tag) => tag.name === 'repeating')!
+    assert.deepEqual(
+      [t1, t2, t3].map((t) => t.tagIds.includes(repeating.id)),
+      [true, true, false],
+    )
+  })
+
+  test('a repeating ticket with an invalid schedule is turned down', async () => {
+    const plan = await createPlan()
+    await claimNext()
+    for (const repeat of [
+      { schedule: { kind: 'cron', expression: 'monthly' } },
+      { schedule: { kind: 'interval', every: 0, unit: 'weeks' } },
+      { ...monthly, timeZone: 'Mars/Olympus' },
+      { ...monthly, end: { on: 'soon' } },
+    ]) {
+      const response = await revise(plan, {
+        proposal: proposal({ tickets: [{ key: 'T1', title: 'A', repeat: repeat as never }] }),
+      })
+      assert.equal(response.status, 400, JSON.stringify(repeat))
+    }
+    assert.equal((await getPlan(plan)).revision, 0)
+  })
+
+  test('a repeating ticket with a parent or sub-tickets is turned down', async () => {
+    const plan = await createPlan()
+    await claimNext()
+    for (const [tickets, problem] of [
+      [
+        [
+          { key: 'T1', title: 'A' },
+          { key: 'T2', title: 'B', parent: 'T1', repeat: monthly },
+        ],
+        /T2 repeats, so it can't be a sub-ticket/,
+      ],
+      [
+        [
+          { key: 'T1', title: 'A', repeat: monthly },
+          { key: 'T2', title: 'B', parent: 'T1' },
+        ],
+        /T1 repeats, so it can't have sub-tickets.*T2/,
+      ],
+    ] as const) {
+      const response = await revise(plan, { proposal: proposal({ tickets: [...tickets] }) })
+      assert.equal(errorCode(response), 'invalid_proposal')
+      const { problems } = (response.body as ApiErrorBody).error.details as { problems: string[] }
+      assert.equal(problems.length, 1)
+      assert.match(problems[0], problem)
+    }
+  })
+
+  test('a revision stored before plans had repeating tickets can still be read and approved', async () => {
+    const plan = await drafted()
+    const stored = (await getPlan(plan)).revisions[0].proposal
+    for (const ticket of stored.tickets) delete ticket.repeat
+    sql.run('UPDATE plan_revisions SET proposal = ? WHERE plan_id = ?', JSON.stringify(stored), plan.id)
+    assert.ok(!('repeat' in (await getPlan(plan)).revisions[0].proposal.tickets[0]))
+
+    const response = await call<PlanDetail>('POST', `/plans/${plan.id}/approve`, {}, PERSON)
+    assert.equal(response.status, 200)
+    const { body: board } = await call<BoardDetail>('GET', `/boards/${boardId}`)
+    assert.ok(board.tickets.every((ticket) => ticket.repeat === null))
   })
 
   test('approving can leave tickets out, dropping references to them and epics left empty', async () => {
@@ -612,5 +706,17 @@ describe('plan helpers', () => {
       removed: ['B'],
       changed: [{ key: 'A', fields: ['title'] }],
     })
+  })
+
+  test('changes between proposals include repeat, where left out is the same as null', () => {
+    const proposed = (...tickets: never[]) => ({ epics: [], tags: [], questions: [], tickets })
+    const schedule = { kind: 'interval', every: 1, unit: 'weeks' }
+    const before = proposed(ticket('A'), ticket('B', { repeat: { schedule } }), ticket('C'))
+    const after = proposed(
+      ticket('A', { repeat: null }),
+      ticket('B', { repeat: { schedule, end: null } }),
+      ticket('C', { repeat: { schedule } }),
+    )
+    assert.deepEqual(proposalChanges(before, after).changed, [{ key: 'C', fields: ['repeat'] }])
   })
 })

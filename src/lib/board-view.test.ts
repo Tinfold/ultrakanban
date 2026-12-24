@@ -25,6 +25,33 @@ describe('model, effort and estimate filters', () => {
   })
 })
 
+describe('repeating filter', () => {
+  const repeat = {
+    schedule: { kind: 'interval', every: 1, unit: 'days' },
+    timeZone: 'UTC',
+    end: null,
+    runs: 0,
+  } as const
+  const tickets = [
+    ticket({ number: 1, repeat: { ...repeat, nextAt: null } }),
+    ticket({ number: 2, repeat: null }),
+    ticket({ number: 3, repeat: { ...repeat, end: { after: 1 }, runs: 1, nextAt: null } }),
+  ]
+  const run = (filter: object) =>
+    filterTickets(tickets, { ...DEFAULT_VIEW.filter, ...filter }, '', new Map()).map((t) => t.number)
+  test('leaves only tickets that repeat, ended ones included', () => {
+    assert.deepEqual(run({ repeating: true }), [1, 3])
+  })
+  test('is off when false or missing, as in saved preferences without it', () => {
+    assert.deepEqual(run({ repeating: false }), [1, 2, 3])
+    assert.deepEqual(run({}), [1, 2, 3])
+  })
+  test('counts as one filter', () => {
+    assert.equal(activeFilterCount({ ...DEFAULT_VIEW.filter, repeating: true }), 1)
+    assert.equal(activeFilterCount(DEFAULT_VIEW.filter), 0)
+  })
+})
+
 describe('outsideAgent', () => {
   const board = { agentEnabled: true, agentName: null }
   const progress = { name: 'In Progress' }

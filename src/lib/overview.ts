@@ -268,6 +268,8 @@ export function activityVerb(entry: OverviewActivity) {
       return entry.actor === entry.data.assignee ? 'released' : `unassigned ${entry.data.assignee} from`
     case 'archived':
       return 'archived'
+    case 'repeated':
+      return 'sent back to repeat'
     case 'comment':
       return 'commented on'
     case 'plan':
@@ -322,6 +324,7 @@ const EVENT_NOUNS: Record<OverviewActivity['type'], [string, string]> = {
   claimed: ['assignment', 'assignments'],
   released: ['unassignment', 'unassignments'],
   archived: ['archiving', 'archivings'],
+  repeated: ['repeat', 'repeats'],
   comment: ['comment', 'comments'],
   plan: ['plan', 'plans'],
   approved: ['plan approval', 'plan approvals'],

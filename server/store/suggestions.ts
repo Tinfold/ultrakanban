@@ -122,7 +122,15 @@ export function decidedTickets(boardId: string): PastTicketRow[] {
   )
 }
 
-/** A decided ticket with the setting that did most of its work, and what all its runs cost. */
+/**
+ * The runs in `token_usage` that count towards how a ticket went: all of an ordinary one's, and of a repeating one only
+ * those since it was last sent back. Adding up every repeat would make its setting look dearer with each.
+ */
+export const LATEST_WORK = `NOT EXISTS (SELECT 1 FROM tickets t JOIN activity a ON a.ticket_id = t.id
+  WHERE t.id = token_usage.ticket_id AND t.repeat_runs > 0 AND a.type = 'repeated'
+    AND a.created_at > token_usage.created_at)`
+
+/** A decided ticket with the setting that did most of its work, and what its runs cost (see `LATEST_WORK`). */
 interface PastTicket {
   ticket: SimilarTicket
   /** Its runs' tokens weighted by kind (see `TOKEN_WEIGHTS`). */
@@ -150,7 +158,7 @@ function workedTickets(boardId: string, agent?: string): WorkedTicket[] {
        sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens,
        sum(input_tokens * ? + output_tokens * ? + cache_read_tokens * ? + cache_write_tokens * ?) AS weighted_tokens,
        sum(cost_usd) AS cost_usd
-     FROM token_usage WHERE board_id = ? AND ticket_id IS NOT NULL GROUP BY ticket_id, agent`,
+     FROM token_usage WHERE board_id = ? AND ticket_id IS NOT NULL AND ${LATEST_WORK} GROUP BY ticket_id, agent`,
     TOKEN_WEIGHTS.inputTokens,
     TOKEN_WEIGHTS.outputTokens,
     TOKEN_WEIGHTS.cacheReadTokens,

@@ -335,6 +335,26 @@ claim_from() {
     '{agent: $agent, column: $column, moveTo: $moveTo} + if $skip == [] then {} else {skipModels: $skip} end')"
 }
 
+# What a new session is told about a repeating ticket that was sent back (repeat.runs above 0), from the ticket's JSON:
+# without it, the history of earlier runs looks like this run's work, and the ticket like it is already done. Prints
+# nothing for any other ticket. A linked pull request is this run's own, as sending the ticket back unlinks the last one.
+repeat_note() {
+  local runs pr_url
+  runs=$(jq -r '.repeat.runs // 0' <<<"$1") && ((runs > 0)) || return 0
+  pr_url=$(jq -r '.pullRequest.url // empty' <<<"$1")
+  printf '%s' "
+This is a new run of a repeating ticket, which the board sends back from the done column to be worked again. In its \
+activity, everything before the latest \`repeated\` entry is from earlier runs: useful as background, but none of it is \
+this run's work, so it doesn't make the ticket done."
+  if [[ -n $pr_url ]]; then
+    printf '%s' " The linked pull request, $pr_url, is this run's own."
+  else
+    printf '%s' " Do the work again from the current default branch, on a new branch with a new name and with a new pull \
+request. If there is nothing to change, or the result is research rather than a code change, submit it for review \
+without a pull request, with a comment on what you checked, what you found and did not find, and why."
+  fi
+}
+
 # Claims the next ticket from the todo column (then the backlog column, if the board allows it) and works it.
 # Returns 1 if there was nothing to claim, or if CLAIM_LIMIT claimed tickets are still waiting for their first run
 # to finish: those are worked (or retried) first, rather than claiming ticket after ticket while runs keep failing.
@@ -425,6 +445,13 @@ review comments first (see the skill), and address what they ask for that isn't 
     fi
   fi
   write_state "$id" "$(jq -c '. + {claim: true}' <<<"$snapshot")"
+  # A repeat run starts clean: the new state has no session, and no unfinished work from an earlier run is put back.
+  # handle_feedback drops that work once it sees the ticket in the done column or unassigned, but the ticket may have
+  # come back before it did (e.g. the board couldn't be read that round).
+  if [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]] && jq -e '(.repeat.runs // 0) > 0' <<<"$ticket" >/dev/null; then
+    save_work
+    git update-ref -d "refs/ultrakanban/work/$id" 2>/dev/null
+  fi
   claim_unlock
   run_step="Working the ticket"
   if board | jq -e '.board.approvalSize == null' >/dev/null 2>&1; then

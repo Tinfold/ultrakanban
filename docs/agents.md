@@ -53,7 +53,8 @@ agent draft it, comment on it and have it revise it as often as you like:
 
 1. The agent loop picks the plan up between its tickets' feedback and claiming a new ticket (`PLANS=1`, the default),
    and runs claude on it at `PLAN_EFFORT` (`high` by default) with the plan's model or the board's. The run reads the
-   repository but changes nothing in it, and posts the plan's first revision: a markdown write-up and a proposal.
+   repository but changes nothing in it, and posts the plan's first revision: a markdown write-up and a proposal. A
+   goal that calls for recurring work can get [repeating tickets](#repeating-tickets), created with their schedule.
 2. On the plan's page, comment on any block of the write-up (the + beside it, or select text) or on any proposed
    ticket. Comments are drafts until you **Send feedback**; then the agent answers each one, in its thread, in a new
    revision. Runs on a plan carry on one claude session, so a revision doesn't explore the repository all over again.
@@ -64,6 +65,54 @@ The board backs off a plan whose runs fail (2, 4, then 8 minutes) and after thre
 Stopping a run (the plan's Stop button) leaves the plan to you rather than starting it again. A board whose agent is
 off leaves its plans waiting: the plan's page can copy a prompt that has Claude Code draft it with the skill's
 "Plans" section.
+
+### Repeating tickets
+
+A repeating ticket is one piece of work done again and again, such as a dependency update or research that goes stale.
+Once it is in the done column and its time comes, the board sends it back to `Todo`, and the agent works it like any
+other ticket. It has the `repeating` tag, which the board adds and removes with the setting.
+
+**Set one up** with the **Repeat** property, in the ticket or the new ticket form:
+
+- **Repeat every** so many minutes, hours, days, weeks or months,
+- **On set days**: one or more weekdays, or every day, at a time, or
+- **Cron expression**: five fields (minute, hour, day of month, month, day of week).
+
+Set days and cron expressions are read in a time zone: your browser's for a new setting. **Ends** says when it stops:
+never, after a number of repeats, or on a date. Over the API it is the ticket's `repeat` field, where `timeZone`
+defaults to the server's (see [Repeating tickets](API.md#repeating-tickets)). A repeating ticket can't have
+sub-tickets or be one.
+
+**When it runs.** Only from the done column. An interval counts from when the ticket got there. Set days and cron
+expressions run at the next set time after that, so a time that passes while the ticket is still being worked or
+reviewed is skipped, not made up later. Changing the schedule counts from the change. **Run now** sends a ticket in the
+done column back at once, and counts as a repeat.
+
+**What is reset:** the assignee, the pull request link, the size estimate and plan approval, and the checklist's ticks.
+The title, description, comments, attachments and history stay, old plans and pull request links among them. The agent
+starts a new claude session, on a new branch from the current default branch, and is told that the history is from
+earlier runs.
+
+**Each run needs finishing** before the next can be scheduled: merge its pull request, or let the board's auto-merge do
+it. A run with nothing to change, or whose result is research, is submitted for review without a pull request, with a
+comment on what was checked, what was found and not found, and why: move it to Done yourself once you've read it.
+
+Two examples:
+
+- **Dependency update every Monday at 9:00:** on set days, Monday at 09:00 (the cron expression `0 9 * * 1`):
+
+  ```sh
+  curl -X POST localhost:4317/api/boards/$BOARD/tickets -H 'Content-Type: application/json' -d '{"title":"Update dependencies",
+    "column":"Todo","repeat":{"schedule":{"kind":"cron","expression":"0 9 * * 1"},"timeZone":"Europe/Berlin"}}'
+  ```
+
+- **Research refreshed every two weeks:** an interval of 2 weeks, counted from when you move the last report to Done:
+
+  ```sh
+  curl -X POST localhost:4317/api/boards/$BOARD/tickets -H 'Content-Type: application/json' -d '{"title":"Compare the hosting prices",
+    "description":"Report what changed since the last run as a comment.","column":"Todo",
+    "repeat":{"schedule":{"kind":"interval","every":2,"unit":"weeks"}}}'
+  ```
 
 ### Agents other than Claude Code
 

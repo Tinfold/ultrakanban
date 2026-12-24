@@ -17,11 +17,13 @@ import type { Color, PlanDetail, PlanProposal, PlanTicket } from '@shared/domain
 import { BOARD_TICKET_REF, planEpicKey, planWaves } from '@shared/plans'
 import { Markdown } from '@/components/common/Markdown'
 import { PriorityIcon } from '@/components/common/PriorityIcon'
+import { RepeatBadge } from '@/components/common/RepeatBadge'
 import { ColorDot } from '@/components/common/TagChip'
 import { Button } from '@/components/ui/button'
 import { swatch } from '@/lib/colors'
 import { formatModel } from '@/lib/format'
 import type { Thread } from '@/lib/plan-doc'
+import { formatEnd } from '@/lib/repeat'
 import { cn } from '@/lib/utils'
 import { useBoardContext } from '../board/board-context'
 import { CommentComposer, PlanThreadView } from './PlanThreads'
@@ -249,6 +251,7 @@ function TicketRow({
                 {[ticket.agentModel && formatModel(ticket.agentModel), ticket.agentEffort].filter(Boolean).join(' · ')}
               </span>
             )}
+            {ticket.repeat && <PlanRepeat repeat={ticket.repeat} />}
             {ticket.parent && (
               <span className="flex items-center gap-1">
                 <CornerLeftUpIcon className="size-3" />
@@ -318,6 +321,18 @@ function TicketRow({
         </div>
       )}
     </li>
+  )
+}
+
+/** When a proposed ticket repeats: the badge it will have, with its end and time zone spelled out. */
+function PlanRepeat({ repeat }: { repeat: NonNullable<PlanTicket['repeat']> }) {
+  const { schedule, timeZone, end = null } = repeat
+  const details = [formatEnd(end), timeZone ?? "server's time zone"].filter(Boolean).join(' · ')
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <RepeatBadge schedule={schedule} end={end} />
+      <span>{details}</span>
+    </span>
   )
 }
 
