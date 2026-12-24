@@ -303,6 +303,8 @@ export const bulkTicketsSchema = z
     /** The model and effort the board's agent works them with; `null` follows the board's setting. */
     agentModel: agentModel.optional(),
     agentEffort: agentEffort.optional(),
+    /** Archives or unarchives them (see `Ticket.archived`), after any move. */
+    archived: z.boolean().optional(),
     delete: z.literal(true).optional(),
   })
   .refine(
@@ -314,8 +316,12 @@ export const bulkTicketsSchema = z
       input.epic !== undefined ||
       input.agentModel !== undefined ||
       input.agentEffort !== undefined ||
+      input.archived !== undefined ||
       input.delete,
-    { message: 'Say what to do: moveTo, priority, addTags, removeTags, epic, agentModel, agentEffort or delete' },
+    {
+      message:
+        'Say what to do: moveTo, priority, addTags, removeTags, epic, agentModel, agentEffort, archived or delete',
+    },
   )
   .refine(
     (input) =>
@@ -327,10 +333,13 @@ export const bulkTicketsSchema = z
         input.removeTags ||
         input.epic !== undefined ||
         input.agentModel !== undefined ||
-        input.agentEffort !== undefined
+        input.agentEffort !== undefined ||
+        input.archived !== undefined
       ),
     { message: 'delete cannot be combined with other changes' },
   )
+
+export const archiveTicketSchema = z.object({ ifVersion: version.optional() })
 
 export const submitForReviewSchema = z.object({
   agent: name,
@@ -850,6 +859,7 @@ export const boardExportSchema = z.object({
         .extend({ runs: z.int().min(0).default(0) })
         .nullable()
         .default(null),
+      archived: z.boolean().default(false),
       pullRequest: z
         .object({
           // Local pull requests live on the board they were opened on, and aren't exported (see exportBoard).

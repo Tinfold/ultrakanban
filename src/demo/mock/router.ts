@@ -154,6 +154,7 @@ function exportBoard(world: DemoWorld, id: string): BoardExport {
       noAutoMerge: ticket.noAutoMerge,
       agentUltracode: ticket.agentUltracode,
       repeat: ticket.repeat,
+      archived: ticket.archived,
       pullRequest:
         ticket.pullRequest && !parseLocalPullRequestUrl(ticket.pullRequest.url)
           ? { url: ticket.pullRequest.url, state: ticket.pullRequest.state, title: ticket.pullRequest.title }

@@ -270,6 +270,8 @@ export function activityVerb(entry: OverviewActivity) {
       return 'archived'
     case 'repeated':
       return 'sent back to repeat'
+    case 'unarchived':
+      return 'unarchived'
     case 'comment':
       return 'commented on'
     case 'plan':
@@ -325,6 +327,7 @@ const EVENT_NOUNS: Record<OverviewActivity['type'], [string, string]> = {
   released: ['unassignment', 'unassignments'],
   archived: ['archiving', 'archivings'],
   repeated: ['repeat', 'repeats'],
+  unarchived: ['unarchiving', 'unarchivings'],
   comment: ['comment', 'comments'],
   plan: ['plan', 'plans'],
   approved: ['plan approval', 'plan approvals'],

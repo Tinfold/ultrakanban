@@ -93,7 +93,9 @@ function describe(entry: Exclude<Activity, { type: 'comment' | 'plan' | 'attachm
     case 'released':
       return entry.actor === entry.data.assignee ? <>released this</> : <>unassigned {entry.data.assignee}</>
     case 'archived':
-      return <>archived this with the rest of {entry.data.column}</>
+      return entry.data.single ? <>archived this</> : <>archived this with the rest of {entry.data.column}</>
+    case 'unarchived':
+      return <>unarchived this</>
     case 'repeated':
       return <>sent this back to run again (run {entry.data.run})</>
     case 'approved':

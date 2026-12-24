@@ -103,7 +103,7 @@ const query = (params: Record<string, string | undefined>) => {
 
 export const api = {
   listBoards: () => request<BoardSummary[]>('GET', '/boards'),
-  // Archived tickets too: the board hides them unless asked, and search finds them.
+  // Archived tickets too: the board shows them in a lane of their own.
   getBoard: (boardId: string) => request<BoardDetail>('GET', `/boards/${boardId}?archived=true`),
   createBoard: (input: CreateBoardInput) => request<BoardSummary>('POST', '/boards', input),
   updateBoard: (boardId: string, input: UpdateBoardInput) =>

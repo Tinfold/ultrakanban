@@ -112,6 +112,7 @@ interface TicketRow {
   version: number
   moved_at: string
   archived_at: string | null
+  unarchived_at: string | null
   created_at: string
   updated_at: string
   archive_days: number | null
@@ -285,7 +286,9 @@ const toTicket = (row: TicketRow): Ticket => ({
   movedAt: row.moved_at,
   archived:
     row.archived_at !== null ||
-    (row.archive_days !== null && Date.parse(row.moved_at) < Date.now() - row.archive_days * DAY_MS),
+    // `unarchived_at` is cleared when the ticket moves, so when set it is the later of the two.
+    (row.archive_days !== null &&
+      Date.parse(row.unarchived_at ?? row.moved_at) < Date.now() - row.archive_days * DAY_MS),
   autoMergeWait: autoMergeWaitOf(row),
   parentId: row.parent_id,
   subtickets: row.subtickets_total ? { done: row.subtickets_done, total: row.subtickets_total } : null,
@@ -522,7 +525,7 @@ function place(ticket: Ticket, columnId: string, position?: number) {
   ids.splice(position ?? ids.length, 0, ticket.id)
   if (columnId !== ticket.columnId) {
     sql.run(
-      'UPDATE tickets SET column_id = ?, moved_at = ?, archived_at = NULL WHERE id = ?',
+      'UPDATE tickets SET column_id = ?, moved_at = ?, archived_at = NULL, unarchived_at = NULL WHERE id = ?',
       columnId,
       now(),
       ticket.id,
@@ -905,6 +908,28 @@ export function archiveColumnTickets(columnId: string, actor: string): Ticket[] 
 }
 
 /**
+ * Archives or unarchives one ticket (see `Ticket.archived`), which stays in its column; nothing changes or is logged if
+ * it already is that way. Unarchiving restarts the days towards archiving by age.
+ */
+export function setTicketArchived(id: string, archived: boolean, actor: string, ifVersion?: number): Ticket {
+  const ticket = getTicket(id)
+  assertVersion(ticket, ifVersion)
+  if (ticket.archived === archived) return ticket
+  touchBoard(ticket.boardId)
+  const column = getColumn(ticket.columnId).name
+  if (archived) {
+    sql.run('UPDATE tickets SET archived_at = ? WHERE id = ?', now(), id)
+    logActivity(id, actor, 'archived', { column, single: true })
+  } else {
+    sql.run('UPDATE tickets SET archived_at = NULL, unarchived_at = ? WHERE id = ?', now(), id)
+    logActivity(id, actor, 'unarchived', { column })
+    wakeForClaimable(ticket.boardId, column, ticket.assignee)
+  }
+  bumpVersion(id)
+  return getTicket(id)
+}
+
+/**
  * Applies the same change to several tickets of a board, in one go (the caller's transaction): all of them change, or
  * none if one can't (e.g. a ticket without a merged pull request moving into the done column, unless `force`).
  * Returns the changed tickets in the order given, or none when they were deleted.
@@ -929,6 +954,8 @@ export function bulkUpdateTickets(boardId: string, input: BulkTicketsInput, acto
     if (target && target.id !== ticket.columnId) {
       moveTicket(ticket.id, { column: target.id, force: input.force }, actor)
     }
+    // After the move, which unarchives.
+    if (input.archived !== undefined) setTicketArchived(ticket.id, input.archived, actor)
     return getTicket(ticket.id)
   })
 }

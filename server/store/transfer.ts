@@ -5,7 +5,7 @@ import { createBoard, getBoardDetail, updateBoard } from './boards.ts'
 import { createColumn } from './columns.ts'
 import { createEpic } from './epics.ts'
 import { createTag } from './tags.ts'
-import { createTicket, setPullRequestStatus, setRepeatRuns, updateTicket } from './tickets.ts'
+import { createTicket, setPullRequestStatus, setRepeatRuns, setTicketArchived, updateTicket } from './tickets.ts'
 
 export function exportBoard(id: string): BoardExport {
   const { board, columns, tags, epics, tickets } = getBoardDetail(id, { archived: true })
@@ -43,6 +43,7 @@ export function exportBoard(id: string): BoardExport {
         end: ticket.repeat.end,
         runs: ticket.repeat.runs,
       },
+      archived: ticket.archived,
       // A local pull request lives on this board only (see LocalPullRequest), so it isn't exported.
       pullRequest:
         ticket.pullRequest && !parseLocalPullRequestUrl(ticket.pullRequest.url)
@@ -64,7 +65,7 @@ export function importBoard(data: BoardExport, actor: string): BoardSummary {
   for (const tag of data.tags) createTag(board.id, tag)
   const epicIds = data.epics.map((epic) => createEpic(board.id, epic).id)
   const ids: string[] = []
-  for (const { comments, pullRequest, parent: _parent, epic, ...ticket } of data.tickets) {
+  for (const { comments, pullRequest, archived, parent: _parent, epic, ...ticket } of data.tickets) {
     const epicId = epic === null ? null : (epicIds[epic] ?? null)
     const { id } = createTicket(board.id, { ...ticket, pullRequest: pullRequest?.url, epic: epicId }, actor)
     ids.push(id)
@@ -73,6 +74,7 @@ export function importBoard(data: BoardExport, actor: string): BoardSummary {
     }
     if (ticket.repeat) setRepeatRuns(id, ticket.repeat.runs)
     for (const comment of comments) logActivity(id, comment.actor, 'comment', { body: comment.body }, comment.createdAt)
+    if (archived) setTicketArchived(id, true, actor)
   }
   data.tickets.forEach(({ parent }, i) => {
     if (parent !== null && ids[parent] && parent !== i) updateTicket(ids[i], { parent: ids[parent] }, actor)

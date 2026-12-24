@@ -3,6 +3,7 @@ import {
   BACKLOG_COLUMN,
   type BoardDetail,
   type BoardSummary,
+  DEFAULT_ARCHIVE_DONE_DAYS,
   type TicketSize,
 } from '../../shared/domain.ts'
 import type { CreateBoardInput, UpdateBoardInput } from '../../shared/schemas.ts'
@@ -57,12 +58,12 @@ const OPEN_TICKET = `
   AND t.column_id NOT IN ${cancelledColumnsSql('b.id')}`
 
 const SELECT_BOARDS = `
-  SELECT b.*, (SELECT count(*) FROM tickets t WHERE t.board_id = b.id AND ${OPEN_TICKET}) AS ticket_count,
+  SELECT b.*, (SELECT count(*) FROM tickets t WHERE t.board_id = b.id AND t.archived_at IS NULL AND ${OPEN_TICKET}) AS ticket_count,
     (SELECT count(*) FROM tickets t
-     WHERE t.board_id = b.id AND ${OPEN_TICKET} AND (t.approval = 'pending' OR ${WAITING_SINCE} IS NOT NULL))
+     WHERE t.board_id = b.id AND t.archived_at IS NULL AND ${OPEN_TICKET} AND (t.approval = 'pending' OR ${WAITING_SINCE} IS NOT NULL))
       AS waiting_count,
-    (SELECT count(*) FROM tickets WHERE column_id = b.review_column_id) AS review_count,
-    (SELECT count(*) FROM tickets WHERE column_id IN
+    (SELECT count(*) FROM tickets WHERE column_id = b.review_column_id AND archived_at IS NULL) AS review_count,
+    (SELECT count(*) FROM tickets WHERE archived_at IS NULL AND column_id IN
       (SELECT id FROM columns WHERE board_id = b.id AND lower(name) = '${BACKLOG_COLUMN}')) AS backlog_count
   FROM boards b`
 
@@ -140,8 +141,14 @@ export function createBoard(input: CreateBoardInput): BoardSummary {
     timestamp,
   )
   for (const name of input.columns ?? []) createColumn(id, { name })
-  const { name: _name, description: _description, columns: _columns, ...settings } = input
-  return updateBoard(id, settings)
+  const {
+    name: _name,
+    description: _description,
+    columns: _columns,
+    archiveDoneDays = DEFAULT_ARCHIVE_DONE_DAYS,
+    ...settings
+  } = input
+  return updateBoard(id, { ...settings, archiveDoneDays })
 }
 
 export function updateBoard(id: string, input: UpdateBoardInput): BoardSummary {

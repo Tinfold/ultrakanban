@@ -38,6 +38,8 @@ export function subscribeStorage(listener: () => void) {
 
 export const storageKeys = {
   actor: 'ultrakanban:actor',
+  /** Whether the board's archived lane is folded to a strip. */
+  archivedLaneFolded: (boardId: string) => `ultrakanban:archived-lane-folded:${boardId}`,
   /** Labels of the series a chart's legend turned off. */
   chartHidden: (chart: string) => `ultrakanban:chart-hidden:${chart}`,
   lastBoard: 'ultrakanban:last-board',

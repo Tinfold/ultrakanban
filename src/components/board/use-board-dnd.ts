@@ -16,6 +16,7 @@ import {
 } from '@dnd-kit/core'
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { ARCHIVED_LANE } from '@/lib/board-view'
 import { useBoardContext } from './board-context'
 
 type Grouping = Record<string, string[]>
@@ -41,15 +42,35 @@ const PAGE_DWELL = 350
 const PAGE_INTERVAL = 800
 
 const snaps = (element: Element) => getComputedStyle(element).scrollSnapType !== 'none'
-const columnStep = (scroller: HTMLElement) =>
-  (scroller.firstElementChild as HTMLElement).offsetWidth + parseFloat(getComputedStyle(scroller).columnGap)
+const centerOf = (element: Element) => {
+  const { left, width } = element.getBoundingClientRect()
+  return left + width / 2
+}
+
+/** What the board snaps to: its columns and lanes other than folded ones, and which of them is on screen. */
+function pagesOf(scroller: HTMLElement) {
+  const pages = [...scroller.children].filter((element) => getComputedStyle(element).scrollSnapAlign !== 'none')
+  const center = centerOf(scroller)
+  const distances = pages.map((page) => Math.abs(centerOf(page) - center))
+  return { pages, current: distances.indexOf(Math.min(...distances)) }
+}
+
+/** The column (or archived lane) on screen; undefined for the plans lane and "Add column", which take no tickets. */
+function laneOnScreen(scroller: HTMLElement) {
+  const { pages, current } = pagesOf(scroller)
+  return (pages[current] as HTMLElement | undefined)?.dataset.laneId
+}
 
 /**
  * On phones the board shows one column at a time and snaps between them. dnd-kit's auto-scroll would race past
  * several columns as soon as the pointer nears the edge, so there, holding a dragged item at the edge turns the board
  * one column at a time instead.
  */
-function useColumnPaging(scrollerRef: RefObject<HTMLElement | null>, dragging: boolean) {
+function useColumnPaging(
+  scrollerRef: RefObject<HTMLElement | null>,
+  dragging: boolean,
+  touchedRef: RefObject<EventTarget | null>,
+) {
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!dragging || !scroller || !snaps(scroller)) return
@@ -70,16 +91,21 @@ function useColumnPaging(scrollerRef: RefObject<HTMLElement | null>, dragging: b
       enteredAt ||= now
       if (now - enteredAt < PAGE_DWELL || now - pagedAt < PAGE_INTERVAL) return
       pagedAt = now
-      scroller.scrollBy({ left: direction * columnStep(scroller), behavior: 'smooth' })
+      const { pages, current } = pagesOf(scroller)
+      const next = pages[current + direction]
+      if (next) scroller.scrollBy({ left: centerOf(next) - centerOf(scroller), behavior: 'smooth' })
     }, 50)
-    window.addEventListener('touchmove', track, { passive: true })
+    // Touches keep going to the element they started on, and no longer reach the window once the ticket's card is
+    // rendered anew in another column.
+    const touched = touchedRef.current ?? window
+    touched.addEventListener('touchmove', track as EventListener, { passive: true })
     window.addEventListener('mousemove', track, { passive: true })
     return () => {
       clearInterval(timer)
-      window.removeEventListener('touchmove', track)
+      touched.removeEventListener('touchmove', track as EventListener)
       window.removeEventListener('mousemove', track)
     }
-  }, [scrollerRef, dragging])
+  }, [scrollerRef, dragging, touchedRef])
 
   return { canScroll: (element: Element) => element !== scrollerRef.current || !snaps(element) }
 }
@@ -90,12 +116,15 @@ function useColumnPaging(scrollerRef: RefObject<HTMLElement | null>, dragging: b
  * (including ones hidden by filters) and committed through an optimistic action.
  */
 export function useBoardDnd(grouping: Grouping, reorderable: boolean, scrollerRef: RefObject<HTMLElement | null>) {
-  const { detail, actions, moveTicket, ticketsById } = useBoardContext()
+  const { detail, actions, dropTicket, ticketsById } = useBoardContext()
   const [active, setActive] = useState<DragItem | null>(null)
+  /** Whether the board shows one column at a time, as of when the drag started. */
+  const [paged, setPaged] = useState(false)
   const [draft, setDraftState] = useState<Grouping | null>(null)
   const draftRef = useRef<Grouping | null>(null)
   const lastOverId = useRef<UniqueIdentifier | null>(null)
-  const autoScroll = useColumnPaging(scrollerRef, active !== null)
+  const touchedRef = useRef<EventTarget | null>(null)
+  const autoScroll = useColumnPaging(scrollerRef, active !== null, touchedRef)
 
   const setDraft = (next: Grouping | null) => {
     draftRef.current = next
@@ -120,9 +149,7 @@ export function useBoardDnd(grouping: Grouping, reorderable: boolean, scrollerRe
       // On phones a ticket lands in the column on screen: next to the edges, where the board turns the page, the
       // pointer would otherwise hit the sliver of the neighbouring column.
       const scroller = scrollerRef.current
-      const onScreen =
-        scroller && snaps(scroller) ? detail.columns[Math.round(scroller.scrollLeft / columnStep(scroller))] : undefined
-      let overId = onScreen ? onScreen.id : underPointer(args)
+      let overId = scroller && snaps(scroller) ? laneOnScreen(scroller) : underPointer(args)
       if (overId == null) return lastOverId.current == null ? [] : [{ id: lastOverId.current }]
 
       const current = draftRef.current ?? grouping
@@ -135,7 +162,7 @@ export function useBoardDnd(grouping: Grouping, reorderable: boolean, scrollerRe
       lastOverId.current = overId
       return [{ id: overId }]
     },
-    [grouping, detail.columns, scrollerRef],
+    [grouping, scrollerRef],
   )
 
   const onDragStart = ({ active: dragged, activatorEvent }: DragStartEvent) => {
@@ -143,20 +170,24 @@ export function useBoardDnd(grouping: Grouping, reorderable: boolean, scrollerRe
     if (!type) return
     // A short buzz tells a long press on a phone that the ticket is now picked up.
     if ('touches' in activatorEvent) navigator.vibrate?.(10)
+    touchedRef.current = 'touches' in activatorEvent ? activatorEvent.target : null
     setActive({ type, id: String(dragged.id) })
+    setPaged(!!scrollerRef.current && snaps(scrollerRef.current))
     if (type === 'ticket') setDraft(grouping)
   }
 
   const onDragOver = ({ active: dragged, over }: DragOverEvent) => {
     const current = draftRef.current
-    if (!current || !over || typeOf(dragged) !== 'ticket') return
+    // Only a dragged ticket has a draft. Its own data is gone while the folded archived lane doesn't render it.
+    if (!current || !over) return
     const from = findColumn(current, dragged.id)
     const to = findColumn(current, over.id)
     if (!from || !to || from === to) return
 
     const id = String(dragged.id)
     const target = current[to]
-    let index = target.length
+    // The archived lane has an order of its own; at the top the ticket is in view, whatever its number.
+    let index = to === ARCHIVED_LANE ? 0 : target.length
     if (typeOf(over) === 'ticket') {
       const draggedRect = dragged.rect.current.translated
       const below = draggedRect && draggedRect.top > over.rect.top + over.rect.height / 2
@@ -185,7 +216,7 @@ export function useBoardDnd(grouping: Grouping, reorderable: boolean, scrollerRe
     if (!over) return
 
     const id = String(dragged.id)
-    if (typeOf(dragged) === 'column') {
+    if (!current) {
       const columnIds = detail.columns.map((column) => column.id)
       const to = columnIds.indexOf(String(over.id))
       if (to !== -1 && to !== columnIds.indexOf(id)) void actions.moveColumn(id, to)
@@ -193,12 +224,9 @@ export function useBoardDnd(grouping: Grouping, reorderable: boolean, scrollerRe
     }
 
     const ticket = ticketsById.get(id)
-    const columnId = current && findColumn(current, id)
-    if (!ticket || !current || !columnId) return
-    if (!reorderable) {
-      if (columnId !== ticket.columnId) moveTicket(id, columnId)
-      return
-    }
+    const columnId = findColumn(current, id)
+    if (!ticket || !columnId) return
+    if (!reorderable || columnId === ARCHIVED_LANE) return dropTicket(id, columnId)
 
     let visible = current[columnId]
     if (visible.includes(String(over.id))) {
@@ -215,11 +243,12 @@ export function useBoardDnd(grouping: Grouping, reorderable: boolean, scrollerRe
     const position = before ? siblings.indexOf(before) + 1 : after ? siblings.indexOf(after) : siblings.length
 
     const unchanged = columnId === ticket.columnId && columnOrder.indexOf(id) === position
-    if (!unchanged) moveTicket(id, columnId, position)
+    dropTicket(id, columnId, unchanged ? undefined : position)
   }
 
   return {
     active,
+    paged,
     grouping: draft ?? grouping,
     dndContextProps: {
       sensors,

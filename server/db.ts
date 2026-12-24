@@ -694,6 +694,11 @@ export const MIGRATIONS = [
   ALTER TABLE tickets ADD COLUMN repeat_runs INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tickets ADD COLUMN repeat_since TEXT;
   `,
+  `
+  -- When the ticket was last unarchived (POST /tickets/:id/unarchive): the days towards archiving by age count from
+  -- then instead of moved_at, which stays as it is. Cleared when it moves.
+  ALTER TABLE tickets ADD COLUMN unarchived_at TEXT;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'

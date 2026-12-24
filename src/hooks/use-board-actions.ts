@@ -114,7 +114,7 @@ export function useBoardActions(boardId: string) {
           () => api.deleteColumn(columnId, moveTicketsTo),
           (d) => updates.removeColumn(d, columnId, moveTicketsTo),
         ),
-      /** Archives the column's tickets: the board leaves them out until they move to another column. */
+      /** Archives the column's tickets: they go to the archived lane until they move to another column. */
       archiveColumnTickets: async (columnId: string) => {
         const archived = await run(
           () => api.archiveColumnTickets(columnId),
@@ -201,20 +201,62 @@ export function useBoardActions(boardId: string) {
       moveTicket: async (ticketId: string, columnId: string, position?: number, force?: boolean) => {
         const detail = queryClient.getQueryData<BoardDetail>(boardKey)
         const from = detail && updates.placementOf(detail, ticketId)
+        const wasArchived = !!detail?.tickets.find(({ id }) => id === ticketId)?.archived
         const move = (to: string, at?: number, forced?: boolean) =>
           run(
             () => api.moveTicket(ticketId, { column: to, position: at, force: forced }),
             (d) => updates.moveTicket(d, ticketId, to, at),
           )
+        // It was there before, so it may go back even if that is the done column. Moving it unarchived it.
+        const moveBack = ({ columnId: to, position: at }: NonNullable<typeof from>) =>
+          run(
+            async () => {
+              await api.moveTicket(ticketId, { column: to, position: at, force: true })
+              if (wasArchived) await api.bulkTickets(boardId, { tickets: [ticketId], archived: true })
+            },
+            (d) => {
+              const back = updates.moveTicket(d, ticketId, to, at)
+              return wasArchived ? updates.setArchived(back, [ticketId], true) : back
+            },
+          )
         const ticket = await move(columnId, position, force)
         if (ticket && from) {
           const column = detail.columns.find((candidate) => candidate.id === columnId)
           toast(`Moved ${ticketRef(ticket.number)}${column ? ` to ${column.name}` : ''}`, {
-            // It was there before, so it may go back even if that is the done column.
-            action: { label: 'Undo', onClick: () => void move(from.columnId, from.position, true) },
+            action: { label: 'Undo', onClick: () => void moveBack(from) },
           })
         }
         return ticket
+      },
+      /**
+       * Archives or unarchives tickets, which stay in their column, and offers to undo it. `position` is where in its
+       * column a single ticket goes.
+       */
+      setArchived: async (ticketIds: string[], archived: boolean, position?: number) => {
+        const detail = queryClient.getQueryData<BoardDetail>(boardKey)
+        // Only those that change, so undoing it leaves the others as they were.
+        const tickets = detail?.tickets.filter((t) => ticketIds.includes(t.id) && t.archived !== archived) ?? []
+        if (!detail || !tickets.length) return
+        const [first] = tickets
+        const ids = tickets.map(({ id }) => id)
+        const set = (to: boolean, at?: number) =>
+          run(
+            async () => {
+              const result = await api.bulkTickets(boardId, { tickets: ids, archived: to })
+              if (at !== undefined) await api.moveTicket(first.id, { column: first.columnId, position: at })
+              return result
+            },
+            (d) => {
+              const next = updates.setArchived(d, ids, to)
+              return at === undefined ? next : updates.moveTicket(next, first.id, first.columnId, at)
+            },
+          )
+        const from = position === undefined ? undefined : updates.placementOf(detail, first.id)?.position
+        if (!(await set(archived, position))) return
+        const what = tickets.length === 1 ? ticketRef(first.number) : plural(tickets.length, 'ticket')
+        toast(`${archived ? 'Archived' : 'Unarchived'} ${what}`, {
+          action: { label: 'Undo', onClick: () => void set(!archived, from) },
+        })
       },
       linkPullRequest: (ticketId: string, url: string | null) =>
         run(

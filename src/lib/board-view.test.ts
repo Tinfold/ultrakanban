@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import type { Ticket } from '@shared/domain'
-import { activeFilterCount, DEFAULT_VIEW, filterTickets, outsideAgent } from './board-view.ts'
+import type { BoardDetail, Ticket } from '@shared/domain'
+import {
+  activeFilterCount,
+  ARCHIVED_LANE,
+  DEFAULT_VIEW,
+  dropEffect,
+  filterTickets,
+  fittingCount,
+  groupTickets,
+  laneOrder,
+  outsideAgent,
+  type ViewPrefs,
+} from './board-view.ts'
 
 const ticket = (over: Partial<Ticket>) =>
   ({ archived: false, title: 't', description: '', tagIds: [], number: 1, assignee: null, ...over }) as Ticket
@@ -73,5 +84,64 @@ describe('outsideAgent', () => {
     assert.equal(outsideAgent(held('me'), board, { name: 'Todo' }), null)
     assert.equal(outsideAgent(held('me'), board, undefined), null)
     assert.equal(outsideAgent(held('me'), { agentEnabled: false, agentName: null }, progress), null)
+  })
+})
+
+describe('the archived lane', () => {
+  const at = (id: string, number: number, columnId: string, archived = false) =>
+    ticket({ id, number, columnId, archived, position: number, title: `Ticket ${id}` })
+  const tickets = [
+    at('a', 1, 'todo'),
+    at('b', 2, 'done', true),
+    at('c', 3, 'done'),
+    at('d', 12, 'todo', true),
+    at('e', 5, 'done', true),
+  ]
+  const detail = (doneColumnId: string | null, of = tickets, columnIds = ['todo', 'done', 'later']) =>
+    ({ board: { doneColumnId }, columns: columnIds.map((id) => ({ id })), tickets: of }) as unknown as BoardDetail
+
+  test('has the archived tickets of every column, highest number first, and their columns do not', () => {
+    for (const sort of ['manual', 'title'] as const)
+      assert.deepEqual(groupTickets(detail('done'), tickets, sort), {
+        todo: ['a'],
+        done: ['c'],
+        later: [],
+        [ARCHIVED_LANE]: ['d', 'e', 'b'],
+      })
+  })
+
+  test('is searched and filtered like the columns, whatever stored settings say about showing archived tickets', () => {
+    const stored = { ...DEFAULT_VIEW, showArchived: false } as ViewPrefs
+    const ids = (query: string) => filterTickets(tickets, stored.filter, query, new Map()).map((t) => t.id)
+    assert.deepEqual(ids(''), ['a', 'b', 'c', 'd', 'e'])
+    assert.deepEqual(ids('ticket e'), ['e'])
+  })
+
+  test('comes after the done column, or else last once there are archived tickets', () => {
+    const active = tickets.filter((t) => !t.archived)
+    assert.deepEqual(laneOrder(detail('done', active)), ['todo', 'done', ARCHIVED_LANE, 'later'])
+    assert.deepEqual(laneOrder(detail(null)), ['todo', 'done', 'later', ARCHIVED_LANE])
+    assert.deepEqual(laneOrder(detail(null, active)), ['todo', 'done', 'later'])
+    assert.deepEqual(laneOrder(detail(null, [], [])), [])
+  })
+
+  test('a drop archives, unarchives or moves', () => {
+    const [active, archived] = tickets
+    assert.equal(dropEffect(active, ARCHIVED_LANE), 'archive')
+    assert.equal(dropEffect(archived, ARCHIVED_LANE), null)
+    assert.equal(dropEffect(archived, 'done'), 'unarchive')
+    assert.equal(dropEffect(archived, 'todo'), 'move')
+    assert.equal(dropEffect(active, 'todo'), null)
+  })
+})
+
+describe('fittingCount', () => {
+  test('fits what it can, leaving room for "+N" only when something is left out', () => {
+    assert.equal(fittingCount([40, 40], 84, 4, 20), 2)
+    assert.equal(fittingCount([40, 40], 83, 4, 20), 1)
+    assert.equal(fittingCount([40, 40, 40], 84, 4, 20), 1)
+    assert.equal(fittingCount([40, 40, 40], 108, 4, 20), 2)
+    assert.equal(fittingCount([40], 30, 4, 20), 0)
+    assert.equal(fittingCount([], 0, 4, 20), 0)
   })
 })
