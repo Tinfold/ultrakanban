@@ -670,7 +670,7 @@ new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } 
 # run resumes the session with that feedback, and drops `stopped`.
 run_on_ticket() {
   local id=$1 task=$2 snapshot=$3 fingerprint=$4 ci_runs=${5:-0} branch=${6:-} steps=${7:-1} fix=${8:-0} code limit \
-    why state session start prompt notes= work= until max_turns= alias
+    why state session start prompt notes= work= until max_turns= alias ticket
   # Whether this run goes on the API key, Claude usage having run out (see use_api_key), which turns into a pause if
   # the board no longer allows that.
   use_api_key

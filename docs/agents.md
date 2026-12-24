@@ -279,7 +279,8 @@ you like, a **Cap per month**. From then on:
 
 - A run that hits the usage limit isn't paused: its next run resumes it on the key, and runs on every ticket of the
   loops sharing its state go on the key until the limit resets, or until the supervisor's report shows usage back. The
-  key reaches those runs only, as `ANTHROPIC_API_KEY` (in Docker too), never a run on the plan.
+  loop passes the key to those runs only, as `ANTHROPIC_API_KEY` (in Docker too), never to a run on the plan. The saved
+  file is no secret from the others though: agents outside Docker run as your user, so any of their runs can read it.
 - Each run on the key gets `claude -p --max-budget-usd` with the run's cap, or what is left of the month's if that is
   less. A run that reaches it fails, with a note saying so, and is retried like any failed run.
 - `claim-next` doesn't refuse for a used-up limit while the key is usable (switched on, the agents have one, and the

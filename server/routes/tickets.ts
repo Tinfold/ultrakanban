@@ -187,11 +187,11 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
     .post('/:ticketId/repeat', (c) => c.json(transaction(() => repeatTicket(c.req.param('ticketId'), actorOf(c)))))
     // Their bodies are optional: they only carry ifVersion.
     .post('/:ticketId/archive', async (c) => {
-      const { ifVersion } = (await c.req.text()) ? await readJson(c, archiveTicketSchema) : {}
+      const { ifVersion } = await readOptionalJson(c, archiveTicketSchema)
       return c.json(transaction(() => setTicketArchived(c.req.param('ticketId'), true, actorOf(c), ifVersion)))
     })
     .post('/:ticketId/unarchive', async (c) => {
-      const { ifVersion } = (await c.req.text()) ? await readJson(c, archiveTicketSchema) : {}
+      const { ifVersion } = await readOptionalJson(c, archiveTicketSchema)
       return c.json(transaction(() => setTicketArchived(c.req.param('ticketId'), false, actorOf(c), ifVersion)))
     })
     .post('/:ticketId/claim', async (c) => {
