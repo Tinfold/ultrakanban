@@ -43,6 +43,7 @@ interface BoardRow {
   ignore_billing_failures: number
   delete_merged_branches: number
   archive_done_days: number | null
+  auto_archive: number
   approval_size: TicketSize | null
   notify_url: string | null
   agent_cleanup_requested_at: string | null
@@ -93,8 +94,9 @@ const SELECT_BOARDS = `
   FROM boards b`
 
 /** See `BoardSummary.archived`. Timestamps are all ISO strings in UTC, so they compare as text. */
-function isArchived({ archived_at, unarchived_at, last_run_at, created_at }: BoardRow) {
+function isArchived({ archived_at, auto_archive, unarchived_at, last_run_at, created_at }: BoardRow) {
   if (archived_at) return true
+  if (!auto_archive) return false
   const activeAt = [last_run_at, unarchived_at ?? '', created_at].sort().at(-1)!
   return Date.parse(activeAt) < Date.now() - ARCHIVE_BOARD_DAYS * DAY_MS
 }
@@ -126,6 +128,7 @@ const toBoard = (row: BoardRow): BoardSummary => ({
   ignoreBillingFailures: row.ignore_billing_failures === 1,
   deleteMergedBranches: row.delete_merged_branches === 1,
   archiveDoneDays: row.archive_done_days,
+  autoArchive: row.auto_archive === 1,
   approvalSize: row.approval_size,
   notifyUrl: row.notify_url,
   agentCleanupRequestedAt: row.agent_cleanup_requested_at,
@@ -224,6 +227,7 @@ export function updateBoard(id: string, input: UpdateBoardInput): BoardSummary {
     ignore_billing_failures: input.ignoreBillingFailures,
     delete_merged_branches: input.deleteMergedBranches,
     archive_done_days: input.archiveDoneDays,
+    auto_archive: input.autoArchive,
     approval_size: input.approvalSize,
     notify_url: input.notifyUrl,
   })

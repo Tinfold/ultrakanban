@@ -136,6 +136,8 @@ function exportBoard(world: DemoWorld, id: string): BoardExport {
       description: board.description,
       reviewColumn: columnName(board.reviewColumnId),
       doneColumn: columnName(board.doneColumnId),
+      archiveDoneDays: board.archiveDoneDays,
+      autoArchive: board.autoArchive,
     },
     columns: columns.map(({ name, color, wipLimit }) => ({ name, color, wipLimit })),
     tags: tags.map(({ name, color }) => ({ name, color })),

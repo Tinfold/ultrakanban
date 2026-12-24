@@ -41,6 +41,7 @@ export type BoardPatch = Partial<
     | 'ignoreBillingFailures'
     | 'deleteMergedBranches'
     | 'archiveDoneDays'
+    | 'autoArchive'
     | 'approvalSize'
     | 'notifyUrl'
   >

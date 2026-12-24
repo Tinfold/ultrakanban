@@ -76,6 +76,20 @@ describe('archived boards', () => {
     assert.equal((await read(id)).archived, true)
   })
 
+  test('are never archived for their age with autoArchive off, only by hand', async () => {
+    const { id } = await create()
+    const board = await read(id)
+    assert.deepEqual([board.autoArchive, board.archived], [true, true])
+    // Off brings one back that was archived for its age, and on again archives it.
+    assert.equal((await patch(id, { autoArchive: false })).body.archived, false)
+    assert.equal((await read(id)).archived, false)
+    assert.equal((await patch(id, { autoArchive: true })).body.archived, true)
+    await patch(id, { autoArchive: false })
+    assert.equal((await patch(id, { archived: true })).body.archived, true)
+    const { body: created } = await call<BoardSummary>('POST', '/boards', { name: 'Kept', autoArchive: false })
+    assert.equal(created.autoArchive, false)
+  })
+
   test('with a local repository, agents are wanted like any other', async () => {
     const { id } = await create(0)
     await patch(id, { localRepoPath: '/tmp/no-such-repository', agentEnabled: true })

@@ -710,6 +710,10 @@ export const MIGRATIONS = [
   ALTER TABLE setup ADD COLUMN agents_api_key_source TEXT;
   UPDATE setup SET agents_api_key_source = 'env' WHERE agents_api_key = 1;
   `,
+  `
+  -- Whether the board is archived for having had no agent run for a while; archiving it by hand always works.
+  ALTER TABLE boards ADD COLUMN auto_archive INTEGER NOT NULL DEFAULT 1;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'

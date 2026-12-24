@@ -76,6 +76,7 @@ export function board(overrides: Partial<BoardSummary> = {}): BoardSummary {
     ignoreBillingFailures: false,
     deleteMergedBranches: false,
     archiveDoneDays: DEFAULT_ARCHIVE_DONE_DAYS,
+    autoArchive: true,
     approvalSize: null,
     notifyUrl: null,
     agentCleanupRequestedAt: null,

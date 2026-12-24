@@ -66,7 +66,8 @@
 - **Costs**: what agent runs cost (estimated) shows on cards, in the ticket, per board and agent on the overview, and
   per completed ticket
 - **Archived boards**: a board no agent ran on for 31 days moves to **Archived** in the board switcher, out of the way but
-  with everything on it still there; an agent's run brings it back. Archive or unarchive one yourself from its menu
+  with everything on it still there; an agent's run brings it back. Archive or unarchive one yourself from its menu,
+  or switch this off in a board's settings to always keep it in the list
 - **Archiving**: archived tickets are listed in a compact **Archived** lane next to the done column, which folds to a
   strip, so the done column and the board agents read stay small. Drag a ticket into the lane to archive it and back out
   to unarchive it, use the ticket's menu or a bulk change, or have tickets archived once they have been done for a

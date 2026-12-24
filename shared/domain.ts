@@ -679,6 +679,8 @@ export interface BoardSummary {
    * asked for, but still found by the ticket list and search. Never archived when not set.
    */
   archiveDoneDays: number | null
+  /** Whether the board is archived once no agent ran on it for `ARCHIVE_BOARD_DAYS` (see `archived`); on by default. */
+  autoArchive: boolean
   /**
    * Smallest size estimate (see `TICKET_SIZES`) at which the agent waits for a person to approve its plan before it
    * works a ticket, e.g. `L` holds only large tickets and `S` every one. Never waits when not set.
@@ -696,9 +698,9 @@ export interface BoardSummary {
   agentCleanupRequestedAt: string | null
   /**
    * Whether the board is archived, which only moves it out of the way in the board switcher: someone archived it (which
-   * switches its agent off), or no agent ran on it for `ARCHIVE_BOARD_DAYS`, counted from its last run, or from when it
-   * was created or last unarchived if that is later. Switching its agent on unarchives it; an agent's run does only when
-   * it was archived for its age.
+   * switches its agent off), or `autoArchive` is on and no agent ran on it for `ARCHIVE_BOARD_DAYS`, counted from its
+   * last run, or from when it was created or last unarchived if that is later. Switching its agent on unarchives it;
+   * an agent's run does only when it was archived for its age.
    */
   archived: boolean
   /** When an agent last ran on it, on a ticket or a plan (now, about, while one runs); null if none ever has. */

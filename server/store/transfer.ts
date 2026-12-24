@@ -20,6 +20,8 @@ export function exportBoard(id: string): BoardExport {
       description: board.description,
       reviewColumn: board.reviewColumnId ? columnName.get(board.reviewColumnId)! : null,
       doneColumn: board.doneColumnId ? columnName.get(board.doneColumnId)! : null,
+      archiveDoneDays: board.archiveDoneDays,
+      autoArchive: board.autoArchive,
     },
     columns: columns.map(({ name, color, wipLimit }) => ({ name, color, wipLimit })),
     tags: tags.map(({ name, color }) => ({ name, color })),

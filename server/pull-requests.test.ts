@@ -588,6 +588,24 @@ describe('pull request workflow', () => {
     }
   })
 
+  test('export/import keeps whether the board and its done tickets are archived', async () => {
+    const settings = ({ archiveDoneDays, autoArchive }: BoardSummary) => [archiveDoneDays, autoArchive]
+    for (const [archiveDoneDays, autoArchive] of [
+      [null, false],
+      [7, true],
+    ] as const) {
+      await call('PATCH', `/boards/${boardId}`, { archiveDoneDays, autoArchive })
+      const { body: exported } = await call<BoardExport>('GET', `/boards/${boardId}/export`)
+      const { body: imported } = await call<BoardSummary>('POST', '/boards/import', exported)
+      assert.deepEqual(settings(imported), [archiveDoneDays, autoArchive])
+    }
+    // Exports from before they had these settings.
+    const { body: exported } = await call<BoardExport>('GET', `/boards/${boardId}/export`)
+    const { archiveDoneDays: _days, autoArchive: _auto, ...board } = exported.board
+    const { body: old } = await call<BoardSummary>('POST', '/boards/import', { ...exported, board })
+    assert.deepEqual(settings(old), [null, true])
+  })
+
   test('export/import keeps the workflow and pull requests', async () => {
     const ticket = await addTicket({ title: 'A', pullRequest: PR })
     await call('POST', `/tickets/${ticket.id}/pull-request/sync`)

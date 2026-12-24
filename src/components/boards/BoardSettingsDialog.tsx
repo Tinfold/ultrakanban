@@ -35,6 +35,7 @@ import {
   AGENT_DEFAULTS,
   AGENT_EFFORTS,
   AGENT_MAX_CONCURRENCY,
+  ARCHIVE_BOARD_DAYS,
   type AgentEffort,
   agentWorkerName,
   type BoardSummary,
@@ -351,6 +352,7 @@ function BoardSettingsForm({ onClose }: { onClose: () => void }) {
       ignoreBillingFailures: data.get('ignoreBillingFailures') === 'on',
       deleteMergedBranches: data.get('deleteMergedBranches') === 'on',
       archiveDoneDays: archiveDays >= 1 ? Math.round(archiveDays) : null,
+      autoArchive: data.get('autoArchive') === 'on',
       approvalSize: approvalSize === NONE ? null : (approvalSize as TicketSize),
       notifyUrl: text('notifyUrl'),
     })
@@ -390,6 +392,15 @@ function BoardSettingsForm({ onClose }: { onClose: () => void }) {
                 follow.
               </Hint>
             </div>
+            <CheckboxField
+              name="autoArchive"
+              label="Archive this board when it goes quiet"
+              defaultChecked={detail.board.autoArchive}
+            >
+              Moves it to Archived in the board switcher after {ARCHIVE_BOARD_DAYS} days without an agent run. Nothing
+              is deleted, and an agent’s run brings it back. Turn this off to always keep it in the list, such as a
+              board only people use.
+            </CheckboxField>
           </Section>
 
           <Section

@@ -124,6 +124,7 @@ const boardSettings = {
   ignoreBillingFailures: z.boolean().optional(),
   deleteMergedBranches: z.boolean().optional(),
   archiveDoneDays: archiveDoneDays.optional(),
+  autoArchive: z.boolean().optional(),
   approvalSize: ticketSize.nullable().optional(),
   notifyUrl: notifyUrl.optional(),
 }
@@ -851,6 +852,9 @@ export const boardExportSchema = z.object({
     description: z.string().max(5000).default(''),
     reviewColumn: name.nullable().default(null),
     doneColumn: name.nullable().default(null),
+    /** Null, so never, in exports from before they had it: importing one doesn't turn archiving on. */
+    archiveDoneDays: archiveDoneDays.default(null),
+    autoArchive: z.boolean().default(true),
   }),
   columns: z.array(z.object({ name, color: color.default('gray'), wipLimit: wipLimit.default(null) })),
   tags: z.array(z.object({ name, color: color.default('gray') })),
