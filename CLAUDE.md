@@ -13,9 +13,11 @@ Kanban board with an HTTP API for coding agents. Hono + SQLite server, React + V
 - `scripts/agent-loop.sh` the agent loop's settings and main loop; the rest of it is in `scripts/agent-loop/`
   (`triage` jq, `board` helpers, `ci`, `checkout`, `run` for claude runs and the prompt, `tickets` for claiming and
   feedback). `agent-board.sh` and `agent-supervisor.sh` run the loops as services. `setup.sh` sets up a fresh clone.
+- `src/demo/` the demo video (stage, frame, kit, mock, story, audio, scenes) and `scripts/demo-video/` its render and
+  check; see `docs/demo-video.md`
 - `docs/API.md` API reference (34 KB: grep for the section you need), `README.md` install, `docs/agents.md` agent loop docs, `docs/running.md` running the board
 - `.claude/skills/ultrakanban/SKILL.md` the skill agents follow
 
 ## Checks
 
-`npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`; `bash -n` for scripts.
+`npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`; `bash -n` for scripts. The demo video: `npm run demo` (preview), `npm run demo:render`, `npm run demo:check`.

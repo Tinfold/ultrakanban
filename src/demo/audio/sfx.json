@@ -1,0 +1,16 @@
+{
+  "whoosh": { "file": "sfx/whoosh.ogg", "gain": 0.6 },
+  "slide-stone": { "file": "sfx/slide-stone.ogg", "gain": 0.7 },
+  "slide-metal": { "file": "sfx/slide-metal.ogg", "gain": 0.8 },
+  "click": { "file": "sfx/click.ogg", "gain": 0.6 },
+  "tick": { "file": "sfx/tick.ogg", "gain": 0.3 },
+  "pop": { "file": "sfx/pop.ogg", "gain": 0.5 },
+  "slam": { "file": "sfx/slam.ogg", "gain": 1 },
+  "hit": { "file": "sfx/hit.ogg", "gain": 1 },
+  "rise": { "file": "sfx/rise.ogg", "gain": 0.55 },
+  "success": { "file": "sfx/success.ogg", "gain": 0.6 },
+  "error": { "file": "sfx/error.ogg", "gain": 0.7 },
+  "notify": { "file": "sfx/notify.ogg", "gain": 0.65 },
+  "type": { "file": "sfx/type.ogg", "gain": 0.3 },
+  "switch": { "file": "sfx/switch.ogg", "gain": 0.65 }
+}
