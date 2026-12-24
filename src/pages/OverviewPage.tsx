@@ -335,7 +335,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
   let content: ReactNode = null
   let badges: Partial<Record<OverviewTab, ReactNode>> = {}
   if (overview) {
-    const { totals, agents, hiddenAgents } = overview
+    const { totals, agents, hiddenAgents, plans } = overview
     // Idle agents that aren't a board's host agent are usually old or misspelled names.
     const stale = agents.filter((agent) => agent.status === 'idle' && !agent.agentOf.length).map((agent) => agent.name)
     const completed = daily.reduce((total, day) => total + day.events.completed, 0)
@@ -348,7 +348,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
     const models = modelSeries(usage, formatModel)
     const attention = needsAttention(agents, now)
     const unclaimed = totals.open - totals.working - totals.review
-    const attentionCount = attention.waiting.length + attention.review.length + attention.stalled.length
+    const attentionCount = attention.waiting.length + plans.length + attention.review.length + attention.stalled.length
     const backlog = created === completed ? '±0' : `${created > completed ? '+' : '−'}${Math.abs(created - completed)}`
     const completions = overview.completions.filter(
       (completion) => Date.parse(completion.at) >= daily[0].start.getTime(),
@@ -389,6 +389,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
                 attentionCount
                   ? [
                       attention.waiting.length && `${attention.waiting.length} to answer`,
+                      plans.length && `${plans.length} ${plans.length === 1 ? 'plan' : 'plans'} to review`,
                       attention.review.length && `${attention.review.length} to review`,
                       attention.stalled.length && `${attention.stalled.length} stalled`,
                     ]
@@ -408,7 +409,7 @@ export function OverviewPage({ tab: tabParam }: { tab?: string }) {
             />
           </StatRow>
           <Section title="Needs attention" id={NEEDS_ATTENTION_ID}>
-            <NeedsAttention {...attention} now={now} />
+            <NeedsAttention {...attention} plans={plans} now={now} />
           </Section>
           {claudeUsage && <ClaudeUsageSummary usage={claudeUsage} now={now} href={tabHref('usage')} />}
           <Section

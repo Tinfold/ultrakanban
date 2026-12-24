@@ -30,6 +30,7 @@ import { AGENT_RUNS, DAY_MS, sql } from '../db.ts'
 import { type ActivityRow, toActivity } from './activity.ts'
 import { listBoards } from './boards.ts'
 import { agentDiskUsage, attachmentBytes } from './disk-usage.ts'
+import { listPlansInReview } from './plans.ts'
 import { settingReport } from './suggestions.ts'
 import { type TagRow, toTag } from './tags.ts'
 import { WAITING_SINCE } from './tickets.ts'
@@ -499,6 +500,7 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
     },
     agents,
     hiddenAgents,
+    plans: listPlansInReview(),
     boards: overviewBoards,
     disk: {
       measuredAt: [...agentDisk.values()].reduce<string | null>(

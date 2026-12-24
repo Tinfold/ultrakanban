@@ -59,7 +59,10 @@ export function BoardColumn({ column, ticketIds, dropTarget, reorderable, onOpen
         }}
         handleProps={{ ...attributes, ...listeners }}
       />
-      <div ref={listRef} className="flex min-h-12 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2">
+      <div
+        ref={listRef}
+        className="flex min-h-12 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2"
+      >
         <SortableContext items={ticketIds} strategy={reorderable ? verticalListSortingStrategy : staticStrategy}>
           {ticketIds.map((ticketId) => {
             const ticket = ticketsById.get(ticketId)

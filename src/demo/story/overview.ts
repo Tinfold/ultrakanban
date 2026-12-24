@@ -520,6 +520,7 @@ export function storyOverview({ days, now, iso, states, details, activity, usage
     },
     agents,
     hiddenAgents: [],
+    plans: [],
     boards,
     disk: { measuredAt, deletedBoards: 0 },
     events,

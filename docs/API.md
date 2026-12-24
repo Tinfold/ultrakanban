@@ -852,6 +852,9 @@ plan changes nothing on the board. Plans are numbered per board (`P1`, `P2`, …
 A plan goes `drafting` (its agent writes the first revision) → `review` (it waits for a person) → `revising` (feedback
 was sent; the agent writes the next revision) → `review` … until it is `applied` (approved) or `discarded`.
 
+A `title` that is only the beginning one of the form's starters gives it (`New feature:`, `Refactor`, `Fix:`,
+`Clean up`) is returned with the first line written in the `goal` added.
+
 | Method | Path                                 | Body / query                                                                                                                | Returns                                                                                                                                                                                                                                                |
 | ------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | GET    | `/boards/:boardId/plans`             | `?status=review` (repeatable)                                                                                               | `Plan[]`, newest first                                                                                                                                                                                                                                 |
@@ -1168,6 +1171,9 @@ interface Overview {
     usage: UsageTotals // tokens its runs used within the range
   }[]
   hiddenAgents: string[] // names cleared from `agents` (see below)
+  // Plans in `review` on every board, whatever the range, longest waiting first: `agent` wrote the latest revision,
+  // `since` is when it was posted and `questions` how many it asks
+  plans: { id; boardId; boardName; number; title; agent; since: string; questions: number }[]
   boards: {
     id
     name
