@@ -13,7 +13,7 @@ import type {
 import { parseChecklist, uncheckAll } from '../shared/checklist.ts'
 import { cronProblem, isTimeZone, localTimeZone, nextRepeat, nextRun } from '../shared/repeat.ts'
 import { sql } from './db.ts'
-import { sendDueTicketsBack } from './repeats.ts'
+import { sendDueTicketsBack, startRepeats } from './repeats.ts'
 import { addTicket, boardId, call, pullRequestStatuses, useBoard } from './test-app.ts'
 
 const next = (schedule: RepeatSchedule, from: string, timeZone = 'UTC') =>
@@ -300,6 +300,18 @@ describe('repeating tickets', () => {
     assert.equal((await get(id)).repeat!.nextAt, null)
     tick('2027-01-01T00:00:00Z')
     assert.equal(await columnOf(id), 'Cancelled')
+  })
+
+  test('are looked for at once and then every minute once the server starts', async () => {
+    const id = await finished()
+    mock.timers.reset()
+    mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse('2026-06-02T10:00:00Z') })
+    startRepeats()
+    assert.equal(await columnOf(id), 'Todo')
+    await move(id, 'Done')
+    mock.timers.setTime(Date.parse('2026-06-03T10:00:00Z'))
+    mock.timers.tick(60_000)
+    assert.equal(await columnOf(id), 'Todo')
   })
 
   test('go back once after the server was off for several runs', async () => {

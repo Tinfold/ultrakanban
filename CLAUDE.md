@@ -20,4 +20,4 @@ Kanban board with an HTTP API for coding agents. Hono + SQLite server, React + V
 
 ## Checks
 
-`npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`; `bash -n` for scripts. The demo video: `npm run demo` (preview), `npm run demo:render`, `npm run demo:check`.
+`npm test`, `npm run test:coverage` (fails below its thresholds), `npm run typecheck`, `npm run lint`, `npm run format:check`; `bash -n` for scripts. The demo video: `npm run demo` (preview), `npm run demo:render`, `npm run demo:check`.

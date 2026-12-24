@@ -439,7 +439,7 @@ use_ultracode() {
 # The image runs use in Docker when DOCKER_IMAGE isn't set: the tools the loop gives a run on the machine (claude,
 # git, gh, jq, curl) and Node.js. Built the first time a run needs it.
 read -r -d '' DOCKERFILE <<'DOCKERFILE'
-FROM node:22-bookworm
+FROM node:26-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends gh jq ripgrep && rm -rf /var/lib/apt/lists/* \
   && npm install -g @anthropic-ai/claude-code && npm cache clean --force
 DOCKERFILE

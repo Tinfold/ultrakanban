@@ -165,7 +165,7 @@ git's name and email from your GitHub account if you have none.
 `scripts/setup.sh --agents` does where there are no systemd user services, and `scripts/setup.sh --agents=container`
 does on Linux too) runs the supervisor and its loops in the
 `agents` container ([`deploy/agents.Dockerfile`](../deploy/agents.Dockerfile)), next to the board. It has claude, git,
-gh, jq, Node.js 22, Python 3, a C toolchain, and Playwright with Chromium (`require('playwright')` works from any
+gh, jq, Node.js 26, Python 3, a C toolchain, and Playwright with Chromium (`require('playwright')` works from any
 directory) so agents can take screenshots of UI changes; the loops run as the container's own child processes instead of
 systemd units, and its home directory (claude's and gh's logins, the boards' clones) is the `ultrakanban-agent-home`
 volume. Log it in once, on the board's Setup page:
@@ -582,7 +582,8 @@ run's checkout (at the same path), the agent's `~/.claude`, `~/.claude.json`, gh
 network (to reach the board), and nothing else of the machine. A ticket can choose otherwise in its **Agent runs in**
 property, either way. It needs Docker or Podman on the host (Podman, rootless or not, when Docker isn't installed, or
 with `DOCKER=podman`); the default image, `ultrakanban-agent` (Node.js, Claude Code, git, gh, jq), is built the first
-time a run needs it. A repository that needs more to build and test (another language, a database) needs an image of its
+time a run needs it, and kept: `docker rmi ultrakanban-agent` has the next run build it anew, with the current Claude Code
+and Node.js. A repository that needs more to build and test (another language, a database) needs an image of its
 own with Claude Code, git and gh in it: set `DOCKER_IMAGE` for the loop, and `DOCKER_ARGS` for limits such as `--memory
 8g --cpus 4`. A gh login kept in the machine's keyring reaches the container as `GH_TOKEN`, and the `ANTHROPIC_*`
 variables (see [Other models](#other-models)) reach it too.

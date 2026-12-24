@@ -7,7 +7,7 @@ import { MIGRATIONS } from './db.ts'
  * The migrations on main when this was last updated: a database on main is at `count` (its user_version), and
  * `migrate()` only runs the ones after it, so these must never change or move. Update both when main has more.
  */
-const MAIN = { count: 43, sha256: '6a1f3c8f9d231025332a15bd3c58d9a55a95b6928e22280b5cfe6f9aede77b3a' }
+const MAIN = { count: 62, sha256: '4092dedbb511c6787550a3674862444700f85f4f91ed94eeda333a528c165a18' }
 
 const hash = (migrations: string[]) => createHash('sha256').update(migrations.join('\0')).digest('hex')
 
