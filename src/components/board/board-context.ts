@@ -7,6 +7,11 @@ export interface BoardContextValue {
   actions: BoardActions
   /** Moves a ticket, asking for confirmation when it would bypass the merged pull request requirement. */
   moveTicket: (ticketId: string, columnId: string, position?: number) => void
+  /**
+   * Drops a ticket on a column, or on `ARCHIVED_LANE` to archive it. An archived ticket dropped on its own column is
+   * unarchived. `position` is the ticket's new place in the column, if that changes.
+   */
+  dropTicket: (ticketId: string, target: string, position?: number) => void
   ticketsById: Map<string, Ticket>
   columnsById: Map<string, Column>
   tagsById: Map<string, Tag>

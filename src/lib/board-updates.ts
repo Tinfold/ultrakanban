@@ -5,10 +5,13 @@ import {
   type Column,
   type Epic,
   parsePullRequestUrl,
+  type Repeat,
   type Tag,
   type Ticket,
 } from '@shared/domain'
 import { pendingDeletes } from './pending-deletes'
+import { nextRunOf, type RepeatSetting } from './repeat'
+import { isRepeatingTag } from './workflow'
 
 export type BoardPatch = Partial<
   Pick<
@@ -38,6 +41,7 @@ export type BoardPatch = Partial<
     | 'ignoreBillingFailures'
     | 'deleteMergedBranches'
     | 'archiveDoneDays'
+    | 'autoArchive'
     | 'approvalSize'
     | 'notifyUrl'
   >
@@ -58,7 +62,10 @@ export type TicketPatch = Partial<
     | 'tagIds'
     | 'epicId'
   >
->
+> & {
+  /** Set as a whole; `null` turns it off. */
+  repeat?: RepeatSetting | null
+}
 export type ColumnPatch = Partial<Pick<Column, 'name' | 'color' | 'wipLimit'>>
 export type TagPatch = Partial<Pick<Tag, 'name' | 'color'>>
 export type EpicPatch = Partial<Pick<Epic, 'title' | 'description' | 'color'>>
@@ -88,10 +95,38 @@ const patchIn = (detail: BoardDetail, key: ListKey, id: string, patch: object): 
   [key]: (detail[key] as { id: string }[]).map((item) => (item.id === id ? { ...item, ...defined(patch) } : item)),
 })
 
-export const addTicket = (detail: BoardDetail, ticket: Ticket) => appendTo(detail, 'tickets', ticket)
+/** When a ticket that enters or is in a column at `from` runs next: only the done column has a next run. */
+const nextAtIn = (detail: BoardDetail, columnId: string, repeat: Omit<Repeat, 'nextAt'>, from: Date) =>
+  columnId === detail.board.doneColumnId ? (nextRunOf(repeat, from)?.toISOString() ?? null) : null
 
-export const patchTicket = (detail: BoardDetail, ticketId: string, patch: TicketPatch) =>
-  patchIn(detail, 'tickets', ticketId, patch)
+/** What changes on a ticket when its repeat is set: the runs so far stay, and the `repeating` tag follows. */
+function repeatChange(detail: BoardDetail, ticket: Ticket, setting: RepeatSetting | null) {
+  const marker = detail.tags.find(isRepeatingTag)?.id
+  if (!setting && !ticket.repeat) return { repeat: null }
+  const tagIds = ticket.tagIds.filter((tagId) => tagId !== marker)
+  if (!setting) return { repeat: null, tagIds }
+  const current = ticket.repeat
+  const rescheduled =
+    current?.timeZone !== setting.timeZone || JSON.stringify(current.schedule) !== JSON.stringify(setting.schedule)
+  // A new schedule counts from now, a new end alone from when it did before.
+  const from = rescheduled ? new Date() : new Date(ticket.movedAt)
+  const repeat = { ...setting, runs: current?.runs ?? 0 }
+  return {
+    repeat: { ...repeat, nextAt: nextAtIn(detail, ticket.columnId, repeat, from) },
+    tagIds: marker ? [...tagIds, marker] : tagIds,
+  }
+}
+
+export const patchTicket = (detail: BoardDetail, ticketId: string, { repeat, ...patch }: TicketPatch): BoardDetail => ({
+  ...detail,
+  tickets: detail.tickets.map((ticket) => {
+    if (ticket.id !== ticketId) return ticket
+    const patched = { ...ticket, ...defined(patch) }
+    return repeat === undefined ? patched : { ...patched, ...repeatChange(detail, patched, repeat) }
+  }),
+})
+
+export const addTicket = (detail: BoardDetail, ticket: Ticket) => appendTo(detail, 'tickets', ticket)
 
 /** Marks the run working the ticket as asked to stop by `by`, unless someone already asked; nothing without a run. */
 export const requestStop = (detail: BoardDetail, ticketId: string, by: string): BoardDetail => ({
@@ -163,8 +198,21 @@ export function moveTicket(detail: BoardDetail, ticketId: string, columnId: stri
       if (!positions.has(ticket.id)) return ticket
       // Entering another column restarts the time towards archiving.
       const moved = ticket.id === ticketId && ticket.columnId !== columnId
-      return { ...ticket, columnId, position: positions.get(ticket.id)!, ...(moved && { archived: false }) }
+      const repeat = ticket.repeat && {
+        ...ticket.repeat,
+        nextAt: moved ? nextAtIn(detail, columnId, ticket.repeat, new Date()) : ticket.repeat.nextAt,
+      }
+      return { ...ticket, columnId, position: positions.get(ticket.id)!, repeat, ...(moved && { archived: false }) }
     }),
+  }
+}
+
+/** Archives or unarchives tickets, which stay in their column (see `Ticket.archived`). */
+export function setArchived(detail: BoardDetail, ticketIds: string[], archived: boolean): BoardDetail {
+  const ids = new Set(ticketIds)
+  return {
+    ...detail,
+    tickets: detail.tickets.map((ticket) => (ids.has(ticket.id) ? { ...ticket, archived } : ticket)),
   }
 }
 

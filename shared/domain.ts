@@ -56,6 +56,15 @@ export const AGENT_DEFAULTS = {
   ciModel: 'sonnet',
   ciEffort: 'medium',
 } as const
+/** Days after which a new board archives the tickets in its done column (`archiveDoneDays`). */
+export const DEFAULT_ARCHIVE_DONE_DAYS = 31
+
+/** What a Claude Console API key looks like (see `AgentApiKeyChange`), and what to say of anything else. */
+export const AGENT_API_KEY_PATTERN = /^sk-ant-[A-Za-z0-9_-]+$/
+export const AGENT_API_KEY_HINT = 'Not a Claude Console API key: those start with sk-ant-'
+
+/** Days without an agent run after which a board is archived (see `BoardSummary.archived`). */
+export const ARCHIVE_BOARD_DAYS = 31
 /** Most runs a board's agent can work at once; each one needs its own git worktree and counts against Claude usage. */
 export const AGENT_MAX_CONCURRENCY = 8
 
@@ -70,6 +79,12 @@ export const AGENT_IDLE_MINUTES = 10
  * pull request, so it can go to review and then to the done column without one.
  */
 export const QUESTION_TAG = 'question'
+
+/**
+ * Name of the tag (case-insensitive) every ticket that repeats has (see `Ticket.repeat`): the board adds and removes it
+ * as the setting changes. The tag itself doesn't make a ticket repeat: other tickets can have it like any tag.
+ */
+export const REPEATING_TAG = 'repeating'
 
 /**
  * Name of the column (case-insensitive) where tickets nobody will work on go, e.g. when their pull request was closed
@@ -664,6 +679,8 @@ export interface BoardSummary {
    * asked for, but still found by the ticket list and search. Never archived when not set.
    */
   archiveDoneDays: number | null
+  /** Whether the board is archived once no agent ran on it for `ARCHIVE_BOARD_DAYS` (see `archived`); on by default. */
+  autoArchive: boolean
   /**
    * Smallest size estimate (see `TICKET_SIZES`) at which the agent waits for a person to approve its plan before it
    * works a ticket, e.g. `L` holds only large tickets and `S` every one. Never waits when not set.
@@ -679,6 +696,17 @@ export interface BoardSummary {
    * /boards/:id/agent-cleanup`); each loop does it before its next run, or at once when idle. Null if never asked.
    */
   agentCleanupRequestedAt: string | null
+  /**
+   * Whether the board is archived, which only moves it out of the way in the board switcher: someone archived it (which
+   * switches its agent off), or `autoArchive` is on and no agent ran on it for `ARCHIVE_BOARD_DAYS`, counted from its
+   * last run, or from when it was created or last unarchived if that is later. Switching its agent on unarchives it;
+   * an agent's run does only when it was archived for its age.
+   */
+  archived: boolean
+  /** When an agent last ran on it, on a ticket or a plan (now, about, while one runs); null if none ever has. */
+  lastAgentRunAt: string | null
+  /** Agent runs going on now, on its tickets and plans. */
+  runningCount: number
   /** Open tickets: all but those in the done column or the cancelled one (see `CANCELLED_COLUMN`). */
   ticketCount: number
   /**
@@ -731,6 +759,40 @@ export interface Epic {
   updatedAt: string
 }
 
+export const REPEAT_UNITS = ['minutes', 'hours', 'days', 'weeks', 'months'] as const
+export type RepeatUnit = (typeof REPEAT_UNITS)[number]
+
+/** Most units an interval can have, and most repeats after which a repeat can end. */
+export const REPEAT_MAX = 365
+
+export type RepeatSchedule =
+  /** Counted from when the ticket entered the done column. */
+  | { kind: 'interval'; every: number; unit: RepeatUnit }
+  /** Five fields: minute, hour, day of month, month and day of week. */
+  | { kind: 'cron'; expression: string }
+
+/** After a number of repeats, or on a last day (YYYY-MM-DD, in the repeat's time zone). */
+export type RepeatEnd = { after: number } | { on: string }
+
+/**
+ * A ticket's repeat setting: once it is in the board's done column and its time comes, the board sends it back to
+ * `TODO_COLUMN` with a clean slate, for the agent to claim again.
+ */
+export interface Repeat {
+  schedule: RepeatSchedule
+  /** IANA name, e.g. `Europe/Berlin`. */
+  timeZone: string
+  /** When it stops repeating; null when it never does. The setting stays once it has ended. */
+  end: RepeatEnd | null
+  /** How many times the ticket was sent back since repeat was turned on. */
+  runs: number
+  /**
+   * When it is sent back next: the first run after it entered the done column, or after its repeat was turned on or
+   * rescheduled if that was later. Null outside the done column, and once the repeat has ended.
+   */
+  nextAt: string | null
+}
+
 export interface Ticket {
   id: string
   boardId: string
@@ -760,6 +822,8 @@ export interface Ticket {
    * workflows for the work, which costs far more usage. Runs only to fix merge conflicts or failing CI never use it.
    */
   agentUltracode: boolean
+  /** When it is sent back from the done column to be worked again; null when it doesn't repeat. */
+  repeat: Repeat | null
   tagIds: string[]
   pullRequest: PullRequest | null
   position: number
@@ -773,7 +837,8 @@ export interface Ticket {
   run: AgentRun | null
   /**
    * When its agent started waiting on a person: set while the newest comment is from its assignee, or its assignee's
-   * plan is newer than every comment and waits for approval, and it's worked (not in review or done).
+   * plan is newer than every comment and waits for approval, and it's worked (not in review or done). Comments and
+   * plans from before a repeating ticket was last sent back don't count.
    */
   waitingSince: string | null
   /** The size its agent estimated it at in its latest plan (`POST /tickets/:id/plan`); null before it posted one. */
@@ -783,8 +848,9 @@ export interface Ticket {
   /** When the ticket entered its current column. */
   movedAt: string
   /**
-   * Whether it is archived: it has been in the board's done column for longer than the board's `archiveDoneDays`, or
-   * was archived with the rest of its column (`POST /columns/:id/archive`) and hasn't moved since.
+   * Whether it is archived: it has been in the board's done column for longer than the board's `archiveDoneDays`
+   * (counted from when it was unarchived, if it was), or was archived, on its own (`POST /tickets/:id/archive`) or with
+   * the rest of its column (`POST /columns/:id/archive`), and hasn't been moved or unarchived since.
    */
   archived: boolean
   /**
@@ -1041,6 +1107,11 @@ export interface PlanTicket {
   /** The model and effort the board's agent should work it at; null follows the board. */
   agentModel: string | null
   agentEffort: AgentEffort | null
+  /**
+   * When it repeats, as `repeat` is set on a ticket (without a `timeZone`, the server's applies); null or left out (as
+   * in revisions stored before plans had it) when it doesn't.
+   */
+  repeat?: (Pick<Repeat, 'schedule'> & Partial<Pick<Repeat, 'timeZone' | 'end'>>) | null
 }
 
 /** What approving a plan creates: the structured part of a revision, which its markdown body explains. */
@@ -1182,8 +1253,14 @@ export type Activity =
   | ActivityBase<'moved', { from: string; to: string }>
   | ActivityBase<'claimed', { assignee: string }>
   | ActivityBase<'released', { assignee: string }>
-  /** Archived with the rest of `column` (`POST /columns/:id/archive`). */
-  | ActivityBase<'archived', { column: string }>
+  /** A repeating ticket was sent back to be worked again, by `schedule` or a person; `run` is `Repeat.runs` since. */
+  | ActivityBase<'repeated', { run: number }>
+  /**
+   * Archived in `column`: with the rest of it (`POST /columns/:id/archive`), or on its own when `single`
+   * (`POST /tickets/:id/archive`, or the bulk update).
+   */
+  | ActivityBase<'archived', { column: string; single?: true }>
+  | ActivityBase<'unarchived', { column: string }>
   /** `pullRequestComment`: the URL of the same comment posted on the pull request. */
   | ActivityBase<'comment', { body: string; pullRequestComment?: string }>
   | ActivityBase<'plan', { body: string; estimate: TicketSize; held: boolean }>
@@ -1203,6 +1280,8 @@ export const ACTIVITY_TYPES = [
   'claimed',
   'released',
   'archived',
+  'repeated',
+  'unarchived',
   'comment',
   'plan',
   'approved',
@@ -1529,6 +1608,22 @@ export interface OverviewTicket {
   pullRequest: Pick<PullRequest, 'url' | 'state'> | null
 }
 
+/** A plan that waits for a person to review it: to send feedback or approve it. */
+export interface OverviewPlan {
+  id: string
+  boardId: string
+  boardName: string
+  /** Board-scoped number, shown as P3. */
+  number: number
+  title: string
+  /** Who wrote its latest revision. */
+  agent: string
+  /** When its latest revision was posted. */
+  since: string
+  /** How many questions its latest revision asks. */
+  questions: number
+}
+
 export interface OverviewAgent {
   name: string
   /** `working` if any of its tickets is being worked, `review` if all of them wait for review, else `idle`. */
@@ -1714,6 +1809,8 @@ export interface Overview {
   agents: OverviewAgent[]
   /** Agents cleared from the overview that haven't done anything since; they aren't in `agents`. */
   hiddenAgents: string[]
+  /** Plans ready for review on every board, whatever the range, longest waiting first. */
+  plans: OverviewPlan[]
   boards: OverviewBoard[]
   disk: {
     /** When the agent supervisor last measured the agents' folders; null if it never has. */
@@ -1936,6 +2033,21 @@ export interface AgentLogin {
   updatedAt: string
 }
 
+export const AGENT_API_KEY_SOURCES = ['app', 'env'] as const
+export type AgentApiKeySource = (typeof AGENT_API_KEY_SOURCES)[number]
+
+/**
+ * Saving or removing the agents' API key in the app. The board passes a key on without keeping it: it holds it in memory
+ * until the agent supervisor takes it, once, checks it with Anthropic and saves it where the agents run.
+ */
+export interface AgentApiKeyChange {
+  action: 'save' | 'remove'
+  /** `requested`: waits for the supervisor; `applying`: it took it; then `done`, or `failed` (`message` says why). */
+  state: 'requested' | 'applying' | 'done' | 'failed'
+  message: string | null
+  requestedAt: string
+}
+
 /** The agent supervisor (`scripts/agent-supervisor.sh`) and the logins the agents have, as it last checked in. */
 export interface AgentHost {
   /** When it last checked in; null if it never has. */
@@ -1948,8 +2060,12 @@ export interface AgentHost {
   claudeAccount: string | null
   /** git's commit name and email, as `Name <email>`; null when not set, so commits would fail. */
   gitIdentity: string | null
-  /** Whether they have an API key to go on with once Claude usage runs out (`AGENT_API_KEY`, see `AgentApiKey`). */
+  /** Whether they have an API key to go on with once Claude usage runs out (see `AgentApiKey`). */
   apiKey: boolean
+  /** Where that key is from: saved in the app, which goes first, or `AGENT_API_KEY` in their environment. */
+  apiKeySource: AgentApiKeySource | null
+  /** The latest key saved or removed in the app since the server started, and how that went. */
+  apiKeyChange: AgentApiKeyChange | null
   /** The latest login asked for, if any. */
   login: AgentLogin | null
 }

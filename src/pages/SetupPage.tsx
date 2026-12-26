@@ -4,12 +4,14 @@ import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { Link } from 'wouter'
 import { toast } from 'sonner'
 import type { AgentHost, AgentLoginKind, SetupStatus } from '@shared/domain'
+import { AgentApiKeyForm } from '@/components/app/AgentApiKeyForm'
 import { AppHeader } from '@/components/app/AppHeader'
 import { CopyButton } from '@/components/common/CopyButton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { queryKeys, useBoards, useSetup } from '@/hooks/queries'
 import { useNow } from '@/hooks/use-now'
+import { agentsOnline } from '@/lib/agents-switch'
 import { api, errorMessage } from '@/lib/api'
 import { formatRelative } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -17,9 +19,6 @@ import { cn } from '@/lib/utils'
 /** GitHub's page for a classic token, with the scopes the board and the agents need ticked. */
 const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=ultrakanban'
 const GH_INSTALL_URL = 'https://github.com/cli/cli/blob/trunk/docs/install_linux.md'
-
-/** The supervisor checks in every 30 seconds; after this long without it, it isn't running. */
-const AGENTS_OFFLINE_MS = 3 * 60_000
 
 const AUTH_SOURCES = { board: 'the token set here', env: 'GITHUB_TOKEN', gh: 'the GitHub CLI’s login' }
 
@@ -311,7 +310,7 @@ export function SetupPage() {
     // The server's time now: it stamped the check-in, and its clock can be off from this browser's (Docker Desktop's
     // VM's drifts, e.g. after the machine sleeps). `now` ticks every 10 seconds, so it can be older than the status.
     const serverNow = Math.max(now, dataUpdatedAt) + Date.parse(status.serverTime) - dataUpdatedAt
-    const online = !!agents.seenAt && serverNow - Date.parse(agents.seenAt) < AGENTS_OFFLINE_MS
+    const online = agentsOnline(agents, serverNow)
     const where = agents.runsIn === 'container' ? 'in the agents container' : 'on this machine'
     const later = online ? 'todo' : 'later'
     const boardWithAgent = boards?.find((board) => board.agentEnabled && (board.githubRepo || board.localRepoPath))
@@ -421,24 +420,27 @@ export function SetupPage() {
 
         {agents.seenAt && (
           <Step
-            state={agents.apiKey ? 'done' : 'later'}
+            state={agents.apiKey ? 'done' : 'todo'}
             title="API key for when Claude usage runs out (optional)"
             status={
               agents.apiKey ? (
                 <>
-                  The agents have one (<code>AGENT_API_KEY</code>). Whether they go on on it once usage runs out is set
-                  under <strong className="text-foreground">Overview → Claude usage</strong>; runs on it are billed to
-                  its API credits.
+                  The agents have one,{' '}
+                  {agents.apiKeySource === 'app' ? 'saved here' : 'from AGENT_API_KEY in their environment'}. Whether
+                  they go on on it once usage runs out is set under{' '}
+                  <strong className="text-foreground">Overview → Claude usage</strong>; runs on it are billed to its API
+                  credits.
                 </>
               ) : (
                 <>
-                  Without one, the agents wait for Claude usage to reset once it runs out. To let them go on, set{' '}
-                  <code>AGENT_API_KEY</code> in their environment to a Claude Console API key (see docs/agents.md), then
-                  switch it on under <strong className="text-foreground">Overview → Claude usage</strong>.
+                  Without one, the agents wait for Claude usage to reset once it runs out. With one, they can go on:
+                  switch that on under <strong className="text-foreground">Overview → Claude usage</strong>.
                 </>
               )
             }
-          />
+          >
+            <AgentApiKeyForm agents={agents} online={online} />
+          </Step>
         )}
 
         <Step

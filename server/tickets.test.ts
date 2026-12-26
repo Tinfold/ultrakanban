@@ -867,6 +867,25 @@ describe('archiving done tickets', () => {
     assert.equal((await later(8, () => call<Ticket>('GET', `/tickets/${done.id}`))).body.archived, true)
   })
 
+  test('archives after 31 days on a new board, and never with null', async () => {
+    const { body: created } = await call<BoardDetail['board']>('POST', '/boards', { name: 'New' })
+    assert.equal(created.archiveDoneDays, 31)
+
+    await call('PATCH', `/boards/${boardId}`, { doneColumn: 'Done' })
+    const done = await addTicket({ title: 'Done', column: 'Doing' })
+    await call('POST', `/tickets/${done.id}/move`, { column: 'Done', force: true })
+    const archivedAfter = async (days: number) =>
+      (await later(days, () => call<Ticket>('GET', `/tickets/${done.id}`))).body.archived
+    assert.equal(await archivedAfter(30), false)
+    assert.equal(await archivedAfter(32), true)
+
+    const updated = await call<BoardDetail['board']>('PATCH', `/boards/${boardId}`, { archiveDoneDays: null })
+    assert.equal(updated.body.archiveDoneDays, null)
+    assert.equal(await archivedAfter(32), false)
+    const never = await call<BoardDetail['board']>('POST', '/boards', { name: 'Never', archiveDoneDays: null })
+    assert.equal(never.body.archiveDoneDays, null)
+  })
+
   test('counts from when the ticket entered the done column, and never archives without the setting', async () => {
     const old = await addTicket({ title: 'Old', column: 'Doing' })
     await later(30, async () => {
@@ -913,6 +932,94 @@ describe('archiving done tickets', () => {
     )
     assert.equal((await call<Ticket>('POST', `/tickets/${doing.id}/move`, { column: 'Todo' })).body.archived, false)
     assert.equal((await call<Ticket>('POST', `/tickets/${doing.id}/move`, { column: 'Doing' })).body.archived, false)
+  })
+
+  const activityOf = async (id: string) => (await call<Activity[]>('GET', `/tickets/${id}/activity`)).body
+
+  test('archives and unarchives one ticket, where it is', async () => {
+    const ticket = await addTicket({ title: 'One', column: 'Doing' })
+
+    const archived = await call<Ticket>('POST', `/tickets/${ticket.id}/archive`, { ifVersion: ticket.version })
+    assert.equal(archived.status, 200)
+    assert.equal(archived.body.archived, true)
+    assert.equal(archived.body.columnId, ticket.columnId)
+    assert.equal(archived.body.movedAt, ticket.movedAt)
+    assert.equal(archived.body.version, ticket.version + 1)
+    assert.partialDeepStrictEqual((await activityOf(ticket.id)).at(-1), {
+      type: 'archived',
+      data: { column: 'Doing', single: true },
+    })
+
+    // Again: nothing changes or is logged.
+    const logged = (await activityOf(ticket.id)).length
+    assert.deepEqual((await call<Ticket>('POST', `/tickets/${ticket.id}/archive`)).body, archived.body)
+    assert.equal((await activityOf(ticket.id)).length, logged)
+
+    const stale = await call('POST', `/tickets/${ticket.id}/unarchive`, { ifVersion: ticket.version })
+    assert.equal(stale.status, 409)
+
+    const unarchived = await call<Ticket>('POST', `/tickets/${ticket.id}/unarchive`)
+    assert.equal(unarchived.status, 200)
+    assert.equal(unarchived.body.archived, false)
+    assert.equal(unarchived.body.movedAt, ticket.movedAt)
+    assert.equal(unarchived.body.version, archived.body.version + 1)
+    assert.partialDeepStrictEqual((await activityOf(ticket.id)).at(-1), {
+      type: 'unarchived',
+      data: { column: 'Doing' },
+    })
+
+    assert.deepEqual((await call<Ticket>('POST', `/tickets/${ticket.id}/unarchive`)).body, unarchived.body)
+    assert.equal((await activityOf(ticket.id)).length, logged + 1)
+    assert.equal((await call('POST', '/tickets/nope/archive')).status, 404)
+    assert.equal((await call('POST', '/tickets/nope/unarchive')).status, 404)
+  })
+
+  test('archives a ticket unarchived after its days in the done column again after as many more', async () => {
+    const done = await setUp()
+    const get = async (days: number) => (await later(days, () => call<Ticket>('GET', `/tickets/${done.id}`))).body
+    const { movedAt } = await get(0)
+
+    const unarchived = await later(20, () => call<Ticket>('POST', `/tickets/${done.id}/unarchive`))
+    assert.equal(unarchived.body.archived, false)
+    assert.equal(unarchived.body.movedAt, movedAt)
+    assert.equal((await get(26)).archived, false)
+    assert.equal((await get(28)).archived, true)
+
+    // Moving restarts the count from the move.
+    await call('POST', `/tickets/${done.id}/move`, { column: 'Todo' })
+    await call('POST', `/tickets/${done.id}/move`, { column: 'Done', force: true })
+    assert.equal((await get(8)).archived, true)
+  })
+
+  test('archives and unarchives several tickets at once, after any move', async () => {
+    const a = await addTicket({ title: 'A', column: 'Doing' })
+    const b = await addTicket({ title: 'B', column: 'Doing' })
+    const bulk = (body: object) =>
+      call<{ tickets: Ticket[] }>('POST', `/boards/${boardId}/tickets/bulk`, { tickets: [a.id, b.id], ...body })
+    const states = (tickets: Ticket[]) => tickets.map((ticket) => ticket.archived)
+
+    const archived = await bulk({ archived: true })
+    assert.equal(archived.status, 200)
+    assert.deepEqual(states(archived.body.tickets), [true, true])
+
+    const logged = (await activityOf(a.id)).length
+    assert.deepEqual((await bulk({ archived: true })).body, archived.body)
+    assert.equal((await activityOf(a.id)).length, logged)
+
+    const unarchived = await bulk({ archived: false })
+    assert.deepEqual(states(unarchived.body.tickets), [false, false])
+    assert.deepEqual(
+      unarchived.body.tickets.map((ticket) => ticket.movedAt),
+      [a.movedAt, b.movedAt],
+    )
+
+    const moved = await bulk({ moveTo: 'Todo', archived: true })
+    assert.deepEqual(states(moved.body.tickets), [true, true])
+    const { body: board } = await call<BoardDetail>('GET', `/boards/${boardId}`)
+    const todo = board.columns.find((column) => column.name === 'Todo')!
+    assert.ok(moved.body.tickets.every((ticket) => ticket.columnId === todo.id))
+
+    assert.equal((await bulk({ delete: true, archived: true })).status, 400)
   })
 
   test('agents claim no archived tickets', async () => {

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import type { OverviewRange } from '@shared/domain'
-import { agentsSwitching } from '@/lib/agents-switch'
+import { agentsSwitching, loopsChanging } from '@/lib/agents-switch'
 import { api } from '@/lib/api'
 import { withoutPendingDeletes } from '@/lib/board-updates'
 
@@ -176,14 +176,15 @@ export const useAppUpdate = () =>
     },
   })
 
-/** Checked every few seconds after switching the agents off or on, until the supervisor has seen to it. */
+/** Checked every few seconds after switching agents off or on, until the supervisor has seen to it. */
 export const useAgentServices = () =>
   useQuery({
     queryKey: queryKeys.agentServices,
     queryFn: api.agentServices,
     refetchInterval: (query) => {
       const services = query.state.data
-      return services && agentsSwitching(services) ? 2000 : 30_000
+      if (!services) return 30_000
+      return agentsSwitching(services) ? 2000 : loopsChanging(services) ? 5000 : 30_000
     },
   })
 
@@ -191,13 +192,17 @@ export const useAgentServices = () =>
 export const useClaudeUsage = () =>
   useQuery({ queryKey: queryKeys.claudeUsage, queryFn: api.claudeUsage, refetchInterval: 60_000 })
 
-/** Followed closely while a login runs, so the page shows GitHub's code or Claude's link as soon as they are there. */
+/**
+ * Followed closely while a login runs, so the page shows GitHub's code or Claude's link as soon as they are there, and
+ * while the supervisor saves an API key.
+ */
 export const useSetup = () =>
   useQuery({
     queryKey: queryKeys.setup,
     queryFn: api.setup,
     refetchInterval: (query) => {
-      const state = query.state.data?.agents.login?.state
-      return state === 'requested' || state === 'waiting' || state === 'checking' ? 2000 : 30_000
+      const { login, apiKeyChange } = query.state.data?.agents ?? {}
+      const busy = ['requested', 'waiting', 'checking', 'applying']
+      return [login, apiKeyChange].some((task) => task && busy.includes(task.state)) ? 2000 : 30_000
     },
   })

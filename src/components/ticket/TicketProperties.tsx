@@ -49,6 +49,7 @@ import {
   UltracodePicker,
 } from './pickers'
 import { PullRequestField } from './PullRequestField'
+import { RepeatField } from './RepeatField'
 
 function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -127,6 +128,10 @@ export function TicketProperties({ ticket }: { ticket: Ticket }) {
             {ticket.dueDate ? formatDueDate(ticket.dueDate) : 'No due date'}
           </Button>
         </DueDatePicker>
+      </Property>
+
+      <Property label="Repeat">
+        <RepeatField ticket={ticket} triggerClass={triggerClass} />
       </Property>
 
       {(detail.board.agentEnabled || ticket.agentEffort) && (
@@ -262,7 +267,11 @@ export function TicketProperties({ ticket }: { ticket: Ticket }) {
       </Property>
 
       <Property label="Tags">
-        <TagPicker value={ticket.tagIds} onChange={(tagIds) => actions.updateTicket(ticket.id, { tagIds })}>
+        <TagPicker
+          value={ticket.tagIds}
+          repeats={ticket.repeat !== null}
+          onChange={(tagIds) => actions.updateTicket(ticket.id, { tagIds })}
+        >
           <Button variant="ghost" size="sm" className={cn(triggerClass, 'flex-wrap gap-1')}>
             {tags.length ? (
               tags.map((tag) => <TagChip key={tag.id} tag={tag} />)

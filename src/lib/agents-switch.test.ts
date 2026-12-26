@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { AgentServices } from '@shared/domain'
-import { agentsSwitchState, SUPERVISOR_OFFLINE_MS } from './agents-switch.ts'
+import { board } from '../demo/mock/builders.ts'
+import { agentsSwitchState, boardAgents, loopsChanging, SUPERVISOR_OFFLINE_MS } from './agents-switch.ts'
 
 const reportedAt = '2026-10-14T12:00:00.000Z'
 const at = (ms: number) => Date.parse(reportedAt) + ms
@@ -86,4 +87,62 @@ describe('agentsSwitchState', () => {
     const changedAt = '2026-10-14T12:00:01.000Z'
     assert.equal(state(services({ changedAt }), at(SUPERVISOR_OFFLINE_MS + 1000)).kind, 'offline')
   })
+})
+
+describe('boardAgents', () => {
+  const list = [
+    board({ id: 'off', name: 'Off', agentEnabled: false }),
+    board({ id: 'b', name: 'Beta' }),
+    board({ id: 'a', name: 'Alpha', runningCount: 2 }),
+    board({ id: 'none', name: 'No repository', agentEnabled: false, githubRepo: null }),
+    board({ id: 'old', name: 'Archived', agentEnabled: false, archived: true }),
+  ]
+  const states = (s: AgentServices, current?: string) =>
+    boardAgents(list, s, current).map((agent) => [agent.board.id, agent.state])
+
+  test('lists the boards that can have an agent, the current one first and then those that are on', () => {
+    assert.deepEqual(states(services()), [
+      ['a', 'working'],
+      ['b', 'idle'],
+      ['off', 'off'],
+    ])
+    assert.equal(states(services(), 'off')[0][0], 'off')
+  })
+
+  test('says what each is doing', () => {
+    assert.deepEqual(states(services({ running: ['a', 'off'] })), [
+      ['a', 'working'],
+      ['b', 'down'],
+      ['off', 'stopping'],
+    ])
+    assert.deepEqual(states(services({ paused: true, running: ['a'] })), [
+      ['a', 'stopping'],
+      ['b', 'paused'],
+      ['off', 'off'],
+    ])
+    const failing = boardAgents(
+      list,
+      services({ claimErrors: [{ boardId: 'b', message: 'No column', since: reportedAt }] }),
+    )
+    assert.deepEqual([failing[1].state, failing[1].error], ['failing', 'No column'])
+    // Also while a run of its goes on.
+    const busy = boardAgents(
+      list,
+      services({ claimErrors: [{ boardId: 'a', message: 'No column', since: reportedAt }] }),
+    )
+    assert.deepEqual([busy[0].state, busy[0].error], ['working', 'No column'])
+  })
+
+  test('keeps the boards on screen in place as they are switched', () => {
+    const order = boardAgents(list, services(), undefined, ['off', 'old', 'b']).map((agent) => agent.board.id)
+    assert.deepEqual(order, ['off', 'old', 'b', 'a'])
+  })
+})
+
+test('loopsChanging, until the loops that run are those that should', () => {
+  assert.equal(loopsChanging(services()), false)
+  assert.equal(loopsChanging(services({ running: ['a'] })), true)
+  assert.equal(loopsChanging(services({ running: ['a', 'b', 'c'] })), true)
+  assert.equal(loopsChanging(services({ paused: true })), true)
+  assert.equal(loopsChanging(services({ paused: true, running: [] })), false)
 })

@@ -30,6 +30,7 @@ import { AGENT_RUNS, DAY_MS, sql } from '../db.ts'
 import { type ActivityRow, toActivity } from './activity.ts'
 import { listBoards } from './boards.ts'
 import { agentDiskUsage, attachmentBytes } from './disk-usage.ts'
+import { listPlansInReview } from './plans.ts'
 import { settingReport } from './suggestions.ts'
 import { type TagRow, toTag } from './tags.ts'
 import { WAITING_SINCE } from './tickets.ts'
@@ -150,7 +151,8 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
      FROM tickets t`,
   )
   const ticketsById = new Map(tickets.map((ticket) => [ticket.id, ticket]))
-  // What all the runs on each ticket cost, whenever they ran: what a ticket completed within the range cost.
+  // What all the runs on each ticket cost, whenever they ran: what a ticket completed within the range cost, unless it
+  // was sent back to repeat.
   const ticketCosts = new Map(
     sql
       .all<{ ticket_id: string; cost: number | null }>(
@@ -158,11 +160,21 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
       )
       .map((row) => [row.ticket_id, row.cost]),
   )
+  /** What a ticket's runs from one time it was sent back to repeat (or its start) to the next (or now) cost. */
+  const costBetween = (ticketId: string, from: string | undefined, to: string | undefined) =>
+    sql.get<{ cost: number | null }>(
+      `SELECT sum(cost_usd) AS cost FROM token_usage
+       WHERE ticket_id = ? AND created_at >= coalesce(?, '') AND (? IS NULL OR created_at < ?)`,
+      ticketId,
+      from ?? null,
+      to ?? null,
+      to ?? null,
+    )!.cost
 
   // Replay the history of every ticket that changed within the range or is assigned now.
   const history = sql.all<ActivityRow>(
     `SELECT * FROM activity
-     WHERE type IN ('created', 'moved', 'claimed', 'released', 'pull_request')
+     WHERE type IN ('created', 'moved', 'claimed', 'released', 'pull_request', 'repeated')
        AND ticket_id IN (SELECT ticket_id FROM activity WHERE created_at >= ? UNION SELECT id FROM tickets WHERE assignee IS NOT NULL)
      ORDER BY ticket_id, id`,
     since,
@@ -192,6 +204,9 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
     /** When work on the ticket started and when it entered the review column, for its cycle and review times. */
     let startedAt: string | null = null
     let reviewSince: string | null = null
+    const repeats = entries.filter((entry) => entry.type === 'repeated').map((entry) => entry.createdAt)
+    /** How many of `repeats` the replay has passed. */
+    let repeated = 0
     for (const entry of entries) {
       if (entry.type === 'created') column = key(entry.data.column)
       if (entry.type === 'moved') {
@@ -206,13 +221,16 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
             at: entry.createdAt,
             cycleMs: startedAt ? at - Date.parse(startedAt) : null,
             reviewMs: reviewSince ? at - Date.parse(reviewSince) : null,
-            costUsd: ticketCosts.get(ticket.id) ?? null,
+            costUsd: repeats.length
+              ? costBetween(ticket.id, repeats[repeated - 1], repeats[repeated])
+              : (ticketCosts.get(ticket.id) ?? null),
           })
         }
         // Reopened tickets start over.
         if (column === workflow.doneName) startedAt = null
         reviewSince = column === workflow.reviewName ? (reviewSince ?? entry.createdAt) : null
       }
+      if (entry.type === 'repeated') repeated++
       if (entry.type === 'claimed') assignee = entry.data.assignee
       if (entry.type === 'released') assignee = null
       // Linking another pull request or reopening this one resumes the work.
@@ -482,6 +500,7 @@ export function getOverview(days: OverviewRange, at = new Date()): Overview {
     },
     agents,
     hiddenAgents,
+    plans: listPlansInReview(),
     boards: overviewBoards,
     disk: {
       measuredAt: [...agentDisk.values()].reduce<string | null>(

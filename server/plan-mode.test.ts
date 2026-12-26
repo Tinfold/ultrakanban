@@ -4,14 +4,25 @@ import type {
   ApiErrorBody,
   BoardDetail,
   Epic,
+  Overview,
   Plan,
   PlanComment,
   PlanDetail,
   Tag,
   TokenUsage,
 } from '../shared/domain.ts'
-import { creationOrder, planWaves, proposalChanges, proposalProblems, withoutTickets } from '../shared/plans.ts'
+import {
+  creationOrder,
+  PLAN_STARTERS,
+  planTitle,
+  planWaves,
+  proposalChanges,
+  proposalProblems,
+  withoutTickets,
+} from '../shared/plans.ts'
+import { localTimeZone } from '../shared/repeat.ts'
 import type { PostPlanRevisionInput } from '../shared/schemas.ts'
+import { sql } from './db.ts'
 import { addTicket, boardId, call, notifications, useBoard } from './test-app.ts'
 
 const AGENT = 'claude'
@@ -116,6 +127,19 @@ describe('plan mode', () => {
     assert.equal((await call('POST', `/boards/${boardId}/plans`, { title: '' })).status, 400)
   })
 
+  test("a title that is only a starter's beginning is filled in from the goal", async () => {
+    const goal = '## What\n\n- [ ] A **column** for [archived](https://a.b/c) `tickets`\n\n## Why\n\nSpace'
+    const plan = await createPlan({ title: 'New feature: ', goal })
+    assert.equal(plan.title, 'New feature: A column for archived tickets')
+    const { body: listed } = await call<Plan[]>('GET', `/boards/${boardId}/plans`)
+    assert.equal(listed[0]!.title, plan.title)
+
+    assert.equal(planTitle('New feature: Search', goal), 'New feature: Search')
+    assert.equal(planTitle('Refactor', `${'word '.repeat(30)}`), `Refactor ${'word '.repeat(16).trim()}…`)
+    // Nothing filled in yet: the template's own lines are no title.
+    for (const starter of PLAN_STARTERS) assert.equal(planTitle(starter.title, starter.goal), starter.title)
+  })
+
   test('the agent claims a plan, sends heartbeats, and posts a revision that waits for review', async () => {
     const plan = await createPlan()
     const claimed = await claimNext()
@@ -160,6 +184,7 @@ describe('plan mode', () => {
       estimate: null,
       agentModel: null,
       agentEffort: null,
+      repeat: null,
     })
     // It waits for a person now, not an agent.
     assert.equal(errorCode(await claimNext()), 'no_plan_available')
@@ -358,6 +383,97 @@ describe('plan mode', () => {
     assert.deepEqual((await getPlan(plan)).progress, { done: 1, total: 3 })
   })
 
+  const monthly = {
+    schedule: { kind: 'cron' as const, expression: '0 9 1 * *' },
+    timeZone: 'Europe/Berlin',
+    end: { after: 6 },
+  }
+
+  test('approving a repeating ticket creates it with its schedule', async () => {
+    const plan = await createPlan({ targetColumn: 'Todo' })
+    await claimNext()
+    const posted = await revise(plan, {
+      proposal: proposal({
+        tickets: [
+          { key: 'T1', title: 'Update dependencies', repeat: monthly },
+          { key: 'T2', title: 'Check links', repeat: { schedule: { kind: 'interval', every: 2, unit: 'weeks' } } },
+          { key: 'T3', title: 'Once' },
+        ],
+      }),
+    })
+    assert.equal(posted.status, 201)
+    const applied = (await call<PlanDetail>('POST', `/plans/${plan.id}/approve`, {}, PERSON)).body
+    const { body: board } = await call<BoardDetail>('GET', `/boards/${boardId}`)
+    const [t1, t2, t3] = applied.tickets.map((t) => board.tickets.find((x) => x.id === t.ticketId)!)
+    assert.deepEqual(t1.repeat, { ...monthly, runs: 0, nextAt: null })
+    assert.deepEqual(t2.repeat?.schedule, { kind: 'interval', every: 2, unit: 'weeks' })
+    assert.equal(t2.repeat?.timeZone, localTimeZone())
+    assert.equal(t2.repeat?.end, null)
+    assert.equal(t3.repeat, null)
+    const repeating = board.tags.find((tag) => tag.name === 'repeating')!
+    assert.deepEqual(
+      [t1, t2, t3].map((t) => t.tagIds.includes(repeating.id)),
+      [true, true, false],
+    )
+  })
+
+  test('a repeating ticket with an invalid schedule is turned down', async () => {
+    const plan = await createPlan()
+    await claimNext()
+    for (const repeat of [
+      { schedule: { kind: 'cron', expression: 'monthly' } },
+      { schedule: { kind: 'interval', every: 0, unit: 'weeks' } },
+      { ...monthly, timeZone: 'Mars/Olympus' },
+      { ...monthly, end: { on: 'soon' } },
+    ]) {
+      const response = await revise(plan, {
+        proposal: proposal({ tickets: [{ key: 'T1', title: 'A', repeat: repeat as never }] }),
+      })
+      assert.equal(response.status, 400, JSON.stringify(repeat))
+    }
+    assert.equal((await getPlan(plan)).revision, 0)
+  })
+
+  test('a repeating ticket with a parent or sub-tickets is turned down', async () => {
+    const plan = await createPlan()
+    await claimNext()
+    for (const [tickets, problem] of [
+      [
+        [
+          { key: 'T1', title: 'A' },
+          { key: 'T2', title: 'B', parent: 'T1', repeat: monthly },
+        ],
+        /T2 repeats, so it can't be a sub-ticket/,
+      ],
+      [
+        [
+          { key: 'T1', title: 'A', repeat: monthly },
+          { key: 'T2', title: 'B', parent: 'T1' },
+        ],
+        /T1 repeats, so it can't have sub-tickets.*T2/,
+      ],
+    ] as const) {
+      const response = await revise(plan, { proposal: proposal({ tickets: [...tickets] }) })
+      assert.equal(errorCode(response), 'invalid_proposal')
+      const { problems } = (response.body as ApiErrorBody).error.details as { problems: string[] }
+      assert.equal(problems.length, 1)
+      assert.match(problems[0], problem)
+    }
+  })
+
+  test('a revision stored before plans had repeating tickets can still be read and approved', async () => {
+    const plan = await drafted()
+    const stored = (await getPlan(plan)).revisions[0].proposal
+    for (const ticket of stored.tickets) delete ticket.repeat
+    sql.run('UPDATE plan_revisions SET proposal = ? WHERE plan_id = ?', JSON.stringify(stored), plan.id)
+    assert.ok(!('repeat' in (await getPlan(plan)).revisions[0].proposal.tickets[0]))
+
+    const response = await call<PlanDetail>('POST', `/plans/${plan.id}/approve`, {}, PERSON)
+    assert.equal(response.status, 200)
+    const { body: board } = await call<BoardDetail>('GET', `/boards/${boardId}`)
+    assert.ok(board.tickets.every((ticket) => ticket.repeat === null))
+  })
+
   test('approving can leave tickets out, dropping references to them and epics left empty', async () => {
     const plan = await drafted()
     assert.equal((await call('POST', `/plans/${plan.id}/approve`, { exclude: ['T9'] }, PERSON)).status, 400)
@@ -505,6 +621,41 @@ describe('plan mode', () => {
     assert.equal((await call('GET', `/plans/${plan.id}`)).status, 404)
   })
 
+  test('the overview lists plans while they wait for review', async () => {
+    const listed = async () =>
+      (await call<Overview>('GET', '/overview')).body.plans.filter((entry) => entry.boardId === boardId)
+    await createPlan({ title: 'Still drafting' })
+    assert.deepEqual(await listed(), [])
+    await claimNext()
+
+    const plan = await createPlan()
+    await claimNext()
+    await revise(plan)
+    const [first] = (await getPlan(plan)).revisions
+    assert.deepEqual(await listed(), [
+      {
+        id: plan.id,
+        boardId,
+        boardName: 'Plans',
+        number: 2,
+        title: 'Dark mode',
+        agent: WORKER,
+        since: first.createdAt,
+        questions: 1,
+      },
+    ])
+
+    // Once more, for the new revision only.
+    await revise(plan, { proposal: proposal({ questions: [] }) })
+    assert.deepEqual(
+      (await listed()).map((entry) => [entry.id, entry.questions]),
+      [[plan.id, 0]],
+    )
+
+    await call('POST', `/plans/${plan.id}/approve`, {}, PERSON)
+    assert.deepEqual(await listed(), [])
+  })
+
   test('a revision ready for review notifies the board', async () => {
     await call('PATCH', `/boards/${boardId}`, { notifyUrl: 'https://ntfy.sh/plans' })
     const before = notifications.length
@@ -612,5 +763,17 @@ describe('plan helpers', () => {
       removed: ['B'],
       changed: [{ key: 'A', fields: ['title'] }],
     })
+  })
+
+  test('changes between proposals include repeat, where left out is the same as null', () => {
+    const proposed = (...tickets: never[]) => ({ epics: [], tags: [], questions: [], tickets })
+    const schedule = { kind: 'interval', every: 1, unit: 'weeks' }
+    const before = proposed(ticket('A'), ticket('B', { repeat: { schedule } }), ticket('C'))
+    const after = proposed(
+      ticket('A', { repeat: null }),
+      ticket('B', { repeat: { schedule, end: null } }),
+      ticket('C', { repeat: { schedule } }),
+    )
+    assert.deepEqual(proposalChanges(before, after).changed, [{ key: 'C', fields: ['repeat'] }])
   })
 })

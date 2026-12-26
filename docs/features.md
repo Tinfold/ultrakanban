@@ -4,7 +4,10 @@
 - **Columns**: add, rename, recolor, reorder by drag or menu, WIP limits, delete (optionally moving tickets)
 - **Tickets**: markdown description in a rich editor (headings, lists, checklists, code, links), priority,
   assignee, due date, tags, comments, full activity history, shareable links (`?ticket=<id>`)
-- **View**: search, filter by priority/tag/assignee, sort by manual order, priority, due date, recency or title
+- **Repeating tickets**: a ticket can go back from Done to be worked again after a number of minutes, hours, days, weeks
+  or months, on set days at a time, or by a cron expression, until a date, for a number of times or for good. A teal badge
+  shows its schedule, and **Run now** sends it back right away (see [Repeating tickets](agents.md#repeating-tickets))
+- **View**: search, filter by priority/tag/assignee/repeating, sort by manual order, priority, due date, recency or title
   (saved per board)
 - **Attachments**: screenshots, screen recordings and any other files (archives, logs) on tickets (upload, drag and
   drop or paste); screenshots and recordings are shown in the ticket and its activity, other files are downloads
@@ -62,13 +65,19 @@
   new tickets once the week or the session is used that far, shown on the overview's usage bars
 - **Costs**: what agent runs cost (estimated) shows on cards, in the ticket, per board and agent on the overview, and
   per completed ticket
-- **Archiving**: optionally, per board, hide tickets that have been done for a number of days, so the done column and
-  the board agents read stay small; search still finds them and the filter menu can show them
-- **Overview**: a dashboard across all boards (`/overview`): which agents are working on what right now, time
-  worked, tokens used and tickets completed per agent, activity, work time and token usage per day (by type and by model, e.g. Opus or Haiku), per-board counts
-  and a cross-board feed; stale or duplicate agents can be cleared from it
+- **Archived boards**: a board no agent ran on for 31 days moves to **Archived** in the board switcher, out of the way but
+  with everything on it still there; an agent's run brings it back. Archive or unarchive one yourself from its menu,
+  or switch this off in a board's settings to always keep it in the list
+- **Archiving**: archived tickets are listed in a compact **Archived** lane next to the done column, which folds to a
+  strip, so the done column and the board agents read stay small. Drag a ticket into the lane to archive it and back out
+  to unarchive it, use the ticket's menu or a bulk change, or have tickets archived once they have been done for a
+  number of days: 31 by default, set per board (empty means never). Search and filters apply to the lane too
+- **Overview**: a dashboard across all boards (`/overview`): which agents are working on what right now, the tickets and
+  plans that need your attention, time worked, tokens used and tickets completed per agent, activity, work time and
+  token usage per day (by type and by model, e.g. Opus or Haiku), per-board counts and a cross-board feed; stale or
+  duplicate agents can be cleared from it
 - **Bulk changes**: select several tickets (ctrl/⌘-click, shift-click for a range, or the Select button, which makes
-  a tap select on phones) to move, tag, set the priority of or delete them together
+  a tap select on phones) to move, tag, set the priority of, archive or delete them together
 - **Live**: changes made by agents or other tabs show up right away (server-sent events)
 - **Responsive**: works with a mouse, keyboard or touch (long-press to drag); light, dark and system themes
 

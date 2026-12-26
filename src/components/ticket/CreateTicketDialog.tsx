@@ -5,6 +5,7 @@ import {
   FileTextIcon,
   GaugeIcon,
   LayersIcon,
+  RepeatIcon,
   SquareKanbanIcon,
   TagIcon,
   UserRoundIcon,
@@ -35,6 +36,7 @@ import { Input } from '@/components/ui/input'
 import { Kbd } from '@/components/ui/kbd'
 import { formatDueDate } from '@/lib/format'
 import { PRIORITY_LABELS } from '@/lib/priority'
+import { formatSchedule, type RepeatSetting } from '@/lib/repeat'
 import { cn } from '@/lib/utils'
 import { useBoardContext } from '../board/board-context'
 import { CreatePlanForm } from '../plan/CreatePlanForm'
@@ -51,6 +53,7 @@ import {
   TagPicker,
   TemplatePicker,
 } from './pickers'
+import { RepeatPicker } from './RepeatPicker'
 
 export type CreateMode = 'ticket' | 'plan'
 
@@ -170,6 +173,7 @@ function CreateTicketForm({ initialEpicId, onDone, onCreated }: CreateTicketForm
   const [priority, setPriority] = useState<Priority>('none')
   const [assignee, setAssignee] = useState<string | null>(null)
   const [dueDate, setDueDate] = useState<string | null>(null)
+  const [repeat, setRepeat] = useState<RepeatSetting | null>(null)
   const [tagIds, setTagIds] = useState<string[]>([])
   const [epicId, setEpicId] = useState<string | null>(initialEpicId)
   const [agentEffort, setAgentEffort] = useState<AgentEffort | null>(null)
@@ -203,6 +207,7 @@ function CreateTicketForm({ initialEpicId, onDone, onCreated }: CreateTicketForm
       priority,
       assignee,
       dueDate,
+      repeat,
       tags: tagIds,
       epic: epicId,
       agentEffort,
@@ -268,7 +273,13 @@ function CreateTicketForm({ initialEpicId, onDone, onCreated }: CreateTicketForm
               {dueDate ? formatDueDate(dueDate) : 'Due date'}
             </Button>
           </DueDatePicker>
-          <TagPicker value={tagIds} onChange={setTagIds}>
+          <RepeatPicker value={repeat} onChange={setRepeat}>
+            <Button type="button" variant="outline" size="sm">
+              <RepeatIcon />
+              {repeat ? formatSchedule(repeat.schedule) : 'Repeat'}
+            </Button>
+          </RepeatPicker>
+          <TagPicker value={tagIds} repeats={repeat !== null} onChange={setTagIds}>
             <Button type="button" variant="outline" size="sm" className="h-auto min-h-7 flex-wrap">
               {tagIds.length ? (
                 tagIds.flatMap((tagId) => tagsById.get(tagId) ?? []).map((tag) => <TagChip key={tag.id} tag={tag} />)

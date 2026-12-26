@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react'
 import type { BoardDetail } from '@shared/domain'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { useBoardActions } from '@/hooks/use-board-actions'
-import { assigneesOf } from '@/lib/board-view'
+import { assigneesOf, dropEffect } from '@/lib/board-view'
 import { ticketRef } from '@/lib/format'
 import { requiresMergedPullRequest } from '@/lib/workflow'
 import { BoardContext } from './board-context'
@@ -31,18 +31,31 @@ export function BoardProvider({ detail, children }: { detail: BoardDetail; child
     [detail, ticketsById, actions],
   )
 
+  const dropTicket = useCallback(
+    (ticketId: string, target: string, position?: number) => {
+      const ticket = ticketsById.get(ticketId)
+      if (!ticket) return
+      const effect = dropEffect(ticket, target)
+      if (effect === 'archive') void actions.setArchived([ticketId], true)
+      else if (effect === 'unarchive') void actions.setArchived([ticketId], false, position)
+      else if (effect === 'move' || position !== undefined) moveTicket(ticketId, target, position)
+    },
+    [ticketsById, actions, moveTicket],
+  )
+
   const value = useMemo(
     () => ({
       detail,
       actions,
       moveTicket,
+      dropTicket,
       ticketsById,
       columnsById,
       tagsById: indexById(detail.tags),
       epicsById: indexById(detail.epics),
       assignees: assigneesOf(detail.tickets),
     }),
-    [detail, actions, moveTicket, ticketsById, columnsById],
+    [detail, actions, moveTicket, dropTicket, ticketsById, columnsById],
   )
 
   const pendingTicket = pendingMove && ticketsById.get(pendingMove.ticketId)

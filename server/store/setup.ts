@@ -1,7 +1,8 @@
-import type { AgentHost, AgentLogin, AgentLoginKind, AgentLoginState } from '../../shared/domain.ts'
+import type { AgentApiKeySource, AgentHost, AgentLogin, AgentLoginKind, AgentLoginState } from '../../shared/domain.ts'
 import type { ReportAgentHostInput, ReportAgentLoginInput } from '../../shared/schemas.ts'
 import { now, sql } from '../db.ts'
 import { conflict } from '../errors.ts'
+import { getAgentApiKeyChange } from './agent-api-key.ts'
 
 interface SetupRow {
   github_token: string | null
@@ -11,6 +12,7 @@ interface SetupRow {
   agents_claude_account: string | null
   agents_git_identity: string | null
   agents_api_key: number
+  agents_api_key_source: AgentApiKeySource | null
   login_kind: AgentLoginKind | null
   login_state: AgentLoginState | null
   login_requested_at: string | null
@@ -73,6 +75,8 @@ export function getAgentHost(): AgentHost {
     claudeAccount: row.agents_claude_account,
     gitIdentity: row.agents_git_identity,
     apiKey: row.agents_api_key === 1,
+    apiKeySource: row.agents_api_key_source,
+    apiKeyChange: getAgentApiKeyChange(),
     login: toLogin(row),
   }
 }
@@ -87,13 +91,15 @@ export function setStoredGitHubToken(token: string | null) {
 export function reportAgentHost(input: ReportAgentHostInput): AgentHost {
   sql.run(
     `UPDATE setup SET agents_seen_at = ?, agents_run_in = ?, agents_github_login = ?, agents_claude_account = ?,
-     agents_git_identity = ?, agents_api_key = ? WHERE id = 1`,
+     agents_git_identity = ?, agents_api_key = ?, agents_api_key_source = ? WHERE id = 1`,
     now(),
     input.runsIn,
     input.githubLogin ?? null,
     input.claudeAccount ?? null,
     input.gitIdentity ?? null,
     input.apiKey ? 1 : 0,
+    // A supervisor from before keys were saved in the app only has its environment's.
+    input.apiKey ? (input.apiKeySource ?? 'env') : null,
   )
   return getAgentHost()
 }

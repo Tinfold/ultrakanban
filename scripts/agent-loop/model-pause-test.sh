@@ -23,6 +23,14 @@ get() { [[ $1 == /system/claude-usage ]] && printf '%s\n' "$report"; }
 fresh=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
 limits() { report=$(jq -nc --arg at "$fresh" --argjson limits "$1" '{limitsAt: $at, reportedAt: $at, error: null, limits: $limits}'); }
 
+# The messages claude prints when usage runs out are taken for a usage limit, not a failed run.
+eval "$(grep '^USAGE_LIMIT_PATTERN=' "$here/../agent-loop.sh")"
+for message in "You've hit your 5-hour limit · resets 5:20am (America/New_York)" \
+  "You've hit your session limit · resets 2:50pm" "You've hit your weekly limit" "You've hit your Fable limit"; do
+  check "a usage limit: $message" "$(grep -qiE "$USAGE_LIMIT_PATTERN" <<<"$message" && echo limit)" limit
+done
+check "a 5-hour limit pauses the whole plan" "$(model_alias "You've hit your 5-hour limit" || echo plan)" plan
+
 check "alias of an alias" "$(model_alias fable)" fable
 check "alias of a full name" "$(model_alias claude-fable-5-2)" fable
 check "alias of a limit" "$(model_alias 'Week, Opus')" opus

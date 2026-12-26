@@ -5,8 +5,8 @@ import { planUrl } from '@shared/plans'
 import type { CreateMode } from '@/components/ticket/CreateTicketDialog'
 import { useHotkey } from '@/hooks/use-hotkey'
 import { useViewPrefs } from '@/hooks/use-view-prefs'
-import { activeFilterCount, filterTickets, groupTickets } from '@/lib/board-view'
-import { clickTicket, emptySelection, type Selection, selectedInOrder } from '@/lib/selection'
+import { activeFilterCount, ARCHIVED_LANE, filterTickets, groupTickets } from '@/lib/board-view'
+import { clickTicket, emptySelection, type Selection, selectedInOrder, selectionOrder } from '@/lib/selection'
 import { cn } from '@/lib/utils'
 import { useBoardContext } from './board-context'
 import { BoardCanvas } from './BoardCanvas'
@@ -34,14 +34,22 @@ export function BoardView() {
   const openTicketId = searchParams.get(TICKET_PARAM)
 
   const visible = useMemo(
-    () => filterTickets(detail.tickets, prefs.filter, deferredQuery, tagsById, prefs.showArchived),
-    [detail.tickets, prefs.filter, deferredQuery, tagsById, prefs.showArchived],
+    () => filterTickets(detail.tickets, prefs.filter, deferredQuery, tagsById),
+    [detail.tickets, prefs.filter, deferredQuery, tagsById],
   )
   const archivedCount = useMemo(() => detail.tickets.filter((ticket) => ticket.archived).length, [detail.tickets])
   const grouping = useMemo(() => groupTickets(detail, visible, prefs.sort), [detail, visible, prefs.sort])
 
   // Visible tickets column by column: what a shift-click selects across and bulk actions apply to.
-  const order = useMemo(() => detail.columns.flatMap((column) => grouping[column.id] ?? []), [detail.columns, grouping])
+  const { active, all: order } = useMemo(
+    () =>
+      selectionOrder(
+        detail.columns.map((column) => column.id),
+        grouping,
+        ARCHIVED_LANE,
+      ),
+    [detail.columns, grouping],
+  )
   const [selection, setSelection] = useState<Selection>(emptySelection)
   const [selectMode, setSelectMode] = useState(false)
   const selectedIds = useMemo(() => selectedInOrder(selection, order), [selection, order])
@@ -76,9 +84,8 @@ export function BoardView() {
         onQueryChange={setQuery}
         prefs={prefs}
         onPrefsChange={setPrefs}
-        visibleCount={visible.length}
-        totalCount={detail.tickets.length - (prefs.showArchived ? 0 : archivedCount)}
-        archivedCount={archivedCount}
+        visibleCount={active.length}
+        totalCount={detail.tickets.length - archivedCount}
         onNewTicket={() => setCreating('ticket')}
         onNewPlan={() => setCreating('plan')}
         selecting={selecting}
@@ -98,6 +105,7 @@ export function BoardView() {
         <SelectionContext.Provider value={selectionValue}>
           <BoardCanvas
             grouping={grouping}
+            searching={deferredQuery.trim() !== ''}
             reorderable={prefs.sort === 'manual' && !filtered}
             onOpenTicket={openTicket}
             onNewPlan={() => setCreating('plan')}
@@ -107,8 +115,8 @@ export function BoardView() {
       {selecting && (
         <BulkActionBar
           ticketIds={selectedIds}
-          visibleCount={order.length}
-          onSelectAll={() => setSelection({ ids: new Set(order), anchor: null })}
+          canSelectAll={active.some((ticketId) => !selection.ids.has(ticketId))}
+          onSelectAll={() => setSelection({ ids: new Set(active), anchor: null })}
           onClear={clearSelection}
         />
       )}

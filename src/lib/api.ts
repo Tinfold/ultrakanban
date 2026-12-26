@@ -103,7 +103,7 @@ const query = (params: Record<string, string | undefined>) => {
 
 export const api = {
   listBoards: () => request<BoardSummary[]>('GET', '/boards'),
-  // Archived tickets too: the board hides them unless asked, and search finds them.
+  // Archived tickets too: the board shows them in a lane of their own.
   getBoard: (boardId: string) => request<BoardDetail>('GET', `/boards/${boardId}?archived=true`),
   createBoard: (input: CreateBoardInput) => request<BoardSummary>('POST', '/boards', input),
   updateBoard: (boardId: string, input: UpdateBoardInput) =>
@@ -183,6 +183,8 @@ export const api = {
   listRuns: (ticketId: string) => request<RunRecord[]>('GET', `/tickets/${ticketId}/runs`),
   /** The run working the ticket with its tool calls so far, or null while none is. */
   getLiveRun: (ticketId: string) => request<LiveRun | null>('GET', `/tickets/${ticketId}/run`),
+  /** Sends a repeating ticket from the done column back to be worked again now. */
+  repeatTicket: (ticketId: string) => request<Ticket>('POST', `/tickets/${ticketId}/repeat`),
   approvePlan: (ticketId: string) => request<Ticket>('POST', `/tickets/${ticketId}/approve`),
   stopRun: (ticketId: string) => request<Ticket>('POST', `/tickets/${ticketId}/stop`),
   syncPullRequest: (ticketId: string) => request<Ticket>('POST', `/tickets/${ticketId}/pull-request/sync`),
@@ -241,6 +243,8 @@ export const api = {
   requestAgentLogin: (kind: AgentLoginKind) => request<AgentHost>('POST', '/system/agents/login', { kind }),
   cancelAgentLogin: () => request<AgentHost>('DELETE', '/system/agents/login'),
   sendAgentLoginCode: (code: string) => request<AgentHost>('POST', '/system/agents/login/code', { code }),
+  saveAgentApiKey: (key: string) => request<AgentHost>('PUT', '/system/agents/api-key', { key }),
+  removeAgentApiKey: () => request<AgentHost>('DELETE', '/system/agents/api-key'),
   agentServices: () => request<AgentServices>('GET', '/system/agents/services'),
   setAgentsPaused: (paused: boolean) => request<AgentServices>('PUT', '/system/agents/services', { paused }),
   restartAgents: () => request<AgentServices>('PUT', '/system/agents/services', { paused: false, restart: true }),

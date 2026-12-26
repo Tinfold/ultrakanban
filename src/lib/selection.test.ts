@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { BoardDetail, Ticket } from '@shared/domain'
-import { bulkChangeTickets } from './board-updates.ts'
-import { clickTicket, emptySelection, selectedInOrder } from './selection.ts'
+import { bulkChangeTickets, moveTicket, setArchived } from './board-updates.ts'
+import { clickTicket, emptySelection, selectedInOrder, selectionOrder } from './selection.ts'
 
 const order = ['a', 'b', 'c', 'd', 'e']
 
@@ -31,6 +31,27 @@ describe('selecting tickets', () => {
   })
 })
 
+describe('selecting with an archived lane', () => {
+  const grouping = { todo: ['a', 'b'], done: ['c'], later: ['d'], lane: ['x', 'y'] }
+  const { active, all } = selectionOrder(['todo', 'done', 'later'], grouping, 'lane')
+
+  test('"Select all" leaves archived tickets out', () => {
+    assert.deepEqual(active, ['a', 'b', 'c', 'd'])
+  })
+
+  test('archived tickets selected by hand get the bulk action', () => {
+    const selection = clickTicket(clickTicket(emptySelection, all, 'y', false), all, 'b', false)
+    assert.deepEqual(selectedInOrder(selection, all), ['b', 'y'])
+  })
+
+  test('a range across the lane skips it, and one within it works', () => {
+    const across = clickTicket(clickTicket(emptySelection, all, 'c', false), all, 'd', true)
+    assert.deepEqual(selectedInOrder(across, all), ['c', 'd'])
+    const within = clickTicket(clickTicket(emptySelection, all, 'x', false), all, 'y', true)
+    assert.deepEqual(selectedInOrder(within, all), ['x', 'y'])
+  })
+})
+
 describe('bulk changes on the cached board', () => {
   const ticket = (id: string, columnId: string, position: number, tagIds: string[] = []) =>
     ({ id, columnId, position, tagIds, priority: 'none' }) as unknown as Ticket
@@ -56,5 +77,28 @@ describe('bulk changes on the cached board', () => {
       done.map((t) => t.id),
       ['c', 'b', 'a'],
     )
+  })
+
+  test('archives and unarchives the given tickets, which stay where they are', () => {
+    const archived = setArchived(detail, ['a', 'c'], true)
+    assert.deepEqual(
+      archived.tickets.map((t) => [t.id, t.columnId, t.position, !!t.archived]),
+      [
+        ['a', 'todo', 0, true],
+        ['b', 'todo', 1, false],
+        ['c', 'done', 0, true],
+      ],
+    )
+    assert.deepEqual(
+      setArchived(archived, ['a'], false).tickets.map((t) => !!t.archived),
+      [false, false, true],
+    )
+  })
+
+  test('moving an archived ticket to another column unarchives it, reordering it does not', () => {
+    const archived = setArchived(detail, ['a'], true)
+    const find = (d: BoardDetail) => d.tickets.find((t) => t.id === 'a')
+    assert.equal(find(moveTicket(archived, 'a', 'done'))?.archived, false)
+    assert.equal(find(moveTicket(archived, 'a', 'todo', 1))?.archived, true)
   })
 })

@@ -23,6 +23,7 @@ import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { PullRequestAnchor } from '@/components/common/PullRequestAnchor'
 import { PullRequestIcon } from '@/components/common/PullRequestIcon'
 import { EpicChip } from '@/components/common/EpicChip'
+import { RepeatBadge } from '@/components/common/RepeatBadge'
 import { TagChip } from '@/components/common/TagChip'
 import { UserAvatar } from '@/components/common/UserAvatar'
 import { WaitingBadge } from '@/components/common/WaitingBadge'
@@ -31,11 +32,12 @@ import { COST_NOTE, dueState, formatDueDate, formatModel, formatUsage, formatUsa
 import { checklistProgress } from '@/lib/markdown'
 import { CONFLICTS_HINT } from '@/lib/pull-request'
 import { cn } from '@/lib/utils'
+import { isRepeatingTag, ticketRepeatStatus } from '@/lib/workflow'
 import { useBoardContext } from './board-context'
 import { stopCardEvents } from './card-events'
 import { QuickMergeButton } from './QuickMergeButton'
 import { RunStatus } from './RunStatus'
-import { useSelection } from './selection-context'
+import { useTicketPress } from './use-ticket-press'
 
 const DUE_STYLES = {
   overdue: 'text-red-600 dark:text-red-400',
@@ -58,7 +60,11 @@ interface TicketCardProps {
 export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardProps) {
   const { detail, tagsById, epicsById, ticketsById, columnsById } = useBoardContext()
   const checklist = checklistProgress(ticket.description)
-  const tags = ticket.tagIds.flatMap((tagId) => tagsById.get(tagId) ?? [])
+  const repeatStatus = ticketRepeatStatus(detail, ticket)
+  // Its repeat badge says what the `repeating` tag does.
+  const tags = ticket.tagIds
+    .flatMap((tagId) => tagsById.get(tagId) ?? [])
+    .filter((tag) => !ticket.repeat || !isRepeatingTag(tag))
   // The agent doesn't claim a ticket that waits for an unfinished one, so say why it sits there.
   const blockers = openBlockers(ticket, detail.tickets, detail.board.doneColumnId ?? detail.columns.at(-1)?.id)
   const parent = ticket.parentId ? ticketsById.get(ticket.parentId) : undefined
@@ -69,6 +75,7 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
     outsider ||
     blockers.length > 0 ||
     subtickets ||
+    ticket.repeat ||
     ticket.dueDate ||
     checklist.total > 0 ||
     ticket.commentCount > 0 ||
@@ -176,6 +183,14 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
               {subtickets.done}/{subtickets.total}
             </span>
           )}
+          {ticket.repeat && (
+            <RepeatBadge
+              schedule={ticket.repeat.schedule}
+              end={ticket.repeat.end}
+              ended={repeatStatus?.ended}
+              nextRun={repeatStatus?.text}
+            />
+          )}
           {ticket.dueDate && (
             <span className={cn('flex items-center gap-1', DUE_STYLES[dueState(ticket.dueDate)])}>
               <CalendarIcon />
@@ -249,7 +264,11 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
       {ticket.autoMergeWait && (
         <AutoMergeHint wait={ticket.autoMergeWait} className="mt-2 text-[11px] [&_svg]:size-3" />
       )}
-      {ticket.run && <RunStatus ticket={ticket}>{canMerge && <QuickMergeButton ticket={ticket} />}</RunStatus>}
+      {ticket.run && (
+        <RunStatus ticket={ticket} stepBelow>
+          {canMerge && <QuickMergeButton ticket={ticket} />}
+        </RunStatus>
+      )}
     </div>
   )
 }
@@ -261,8 +280,7 @@ interface SortableTicketCardProps {
 }
 
 export function SortableTicketCard({ ticket, columnId, onOpen }: SortableTicketCardProps) {
-  const selection = useSelection()
-  const selected = selection.isSelected(ticket.id)
+  const { selecting, selected, onClick, onKeyDown } = useTicketPress(ticket.id, onOpen)
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
     id: ticket.id,
     data: { type: 'ticket' },
@@ -281,22 +299,14 @@ export function SortableTicketCard({ ticket, columnId, onOpen }: SortableTicketC
       data-ticket-id={ticket.id}
       data-column-id={columnId}
       {...attributes}
-      aria-pressed={selection.selecting ? selected : undefined}
+      aria-pressed={selecting ? selected : undefined}
       {...listeners}
-      onClick={(event) => {
-        // Ctrl/cmd-click and shift-click select tickets; once any is, a plain click (or tap) does too.
-        if (event.shiftKey || event.metaKey || event.ctrlKey || selection.selecting) {
-          event.preventDefault()
-          selection.click(ticket.id, event.shiftKey)
-        } else onOpen(ticket.id)
-      }}
+      onClick={onClick}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && selection.selecting) selection.click(ticket.id, event.shiftKey)
-        else if (event.key === 'Enter') onOpen(ticket.id)
-        else listeners?.onKeyDown?.(event)
+        if (!onKeyDown(event)) listeners?.onKeyDown?.(event)
       }}
     >
-      <TicketCard ticket={ticket} selecting={selection.selecting} selected={selected} />
+      <TicketCard ticket={ticket} selecting={selecting} selected={selected} />
     </div>
   )
 }

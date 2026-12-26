@@ -158,6 +158,19 @@ limit_model() {
   return 1
 }
 
+# Whether the agents have an API key now, setting AGENT_API_KEY to it: the one saved in the app, which agent-supervisor.sh
+# keeps in AGENT_API_KEY_FILE, or else the one this loop was started with. Read again each time, so a key saved, changed
+# or removed in the app counts from the next run on.
+own_api_key=${AGENT_API_KEY:-}
+has_api_key() {
+  # Not for the loop's own children (git, gh, docker), also when the loop was given one in its environment.
+  export -n AGENT_API_KEY
+  AGENT_API_KEY=
+  [[ -n ${AGENT_API_KEY_FILE:-} && -r $AGENT_API_KEY_FILE ]] && AGENT_API_KEY=$(<"$AGENT_API_KEY_FILE")
+  [[ -n $AGENT_API_KEY ]] || AGENT_API_KEY=$own_api_key
+  [[ -n $AGENT_API_KEY ]]
+}
+
 # Whether the next run goes on the agents' API key: Claude usage ran out (in this loop or another one), the limit
 # hasn't reset (nor is usage back early, see usage_back), and the board still allows it (GET /system/claude-usage's
 # apiKey.usable: switched on, and under the monthly cap). Sets api_key_budget to what the run may spend: the run's cap,
@@ -169,7 +182,7 @@ use_api_key() {
   until=$(read_until "$API_KEY_FILE")
   ((until > $(date +%s))) || return 1
   usage_back "$API_KEY_FILE" && return 1
-  if [[ -n ${AGENT_API_KEY:-} ]] && settings=$(get /system/claude-usage) &&
+  if has_api_key && settings=$(get /system/claude-usage) &&
     api_key_budget=$(jq -er '.apiKey | select(.usable) | [.runBudgetUsd, if .monthlyBudgetUsd == null then empty
       else .monthlyBudgetUsd - .spentThisMonthUsd end] | min | . * 100 | floor / 100 | select(. > 0)' <<<"$settings"); then
     return 0
@@ -178,7 +191,7 @@ use_api_key() {
   rm -f "$API_KEY_FILE"
   printf '%s\n' "$until" >"$PAUSE_FILE"
   paused_until=$until
-  log "runs may no longer go on the API key (switched off, over its monthly cap, or no AGENT_API_KEY); waiting until \
+  log "runs may no longer go on the API key (switched off, over its monthly cap, or there is none); waiting until \
 $(date -d "@$until" '+%F %T') for Claude usage"
   return 1
 }

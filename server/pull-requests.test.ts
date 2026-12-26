@@ -9,6 +9,7 @@ import {
   type BoardSummary,
   type Ticket,
 } from '../shared/domain.ts'
+import type { BoardExport } from '../shared/schemas.ts'
 import { subscribeWake } from './events.ts'
 import { FIX_CONFLICTS_COMMENT } from './store/tickets.ts'
 import {
@@ -572,6 +573,37 @@ describe('pull request workflow', () => {
     const ticket = await addTicket({ title: 'A' })
     const res = await call('POST', `/tickets/${ticket.id}/review`, { agent: 'a', pullRequest: PR })
     assert.equal(res.status, 400)
+  })
+
+  test('export/import keeps tickets archived, and boards don’t count them', async () => {
+    const { id } = await addTicket({ title: 'Archived', column: 'Todo' })
+    await addTicket({ title: 'Open', column: 'Todo' })
+    await call('POST', `/tickets/${id}/archive`)
+    const { body: exported } = await call<BoardExport>('GET', `/boards/${boardId}/export`)
+    const { body: imported } = await call<BoardSummary>('POST', '/boards/import', exported)
+    for (const board of [boardId, imported.id]) {
+      const { body } = await call<BoardDetail>('GET', `/boards/${board}`)
+      assert.deepEqual([body.tickets.map((ticket) => ticket.title), body.archivedCount], [['Open'], 1])
+      assert.equal(body.board.ticketCount, 1)
+    }
+  })
+
+  test('export/import keeps whether the board and its done tickets are archived', async () => {
+    const settings = ({ archiveDoneDays, autoArchive }: BoardSummary) => [archiveDoneDays, autoArchive]
+    for (const [archiveDoneDays, autoArchive] of [
+      [null, false],
+      [7, true],
+    ] as const) {
+      await call('PATCH', `/boards/${boardId}`, { archiveDoneDays, autoArchive })
+      const { body: exported } = await call<BoardExport>('GET', `/boards/${boardId}/export`)
+      const { body: imported } = await call<BoardSummary>('POST', '/boards/import', exported)
+      assert.deepEqual(settings(imported), [archiveDoneDays, autoArchive])
+    }
+    // Exports from before they had these settings.
+    const { body: exported } = await call<BoardExport>('GET', `/boards/${boardId}/export`)
+    const { archiveDoneDays: _days, autoArchive: _auto, ...board } = exported.board
+    const { body: old } = await call<BoardSummary>('POST', '/boards/import', { ...exported, board })
+    assert.deepEqual(settings(old), [null, true])
   })
 
   test('export/import keeps the workflow and pull requests', async () => {

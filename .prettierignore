@@ -1,4 +1,6 @@
 dist
+dist-demo
+out
 data
 package-lock.json
 src/components/ui

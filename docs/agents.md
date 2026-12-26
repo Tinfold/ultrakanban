@@ -53,7 +53,8 @@ agent draft it, comment on it and have it revise it as often as you like:
 
 1. The agent loop picks the plan up between its tickets' feedback and claiming a new ticket (`PLANS=1`, the default),
    and runs claude on it at `PLAN_EFFORT` (`high` by default) with the plan's model or the board's. The run reads the
-   repository but changes nothing in it, and posts the plan's first revision: a markdown write-up and a proposal.
+   repository but changes nothing in it, and posts the plan's first revision: a markdown write-up and a proposal. A
+   goal that calls for recurring work can get [repeating tickets](#repeating-tickets), created with their schedule.
 2. On the plan's page, comment on any block of the write-up (the + beside it, or select text) or on any proposed
    ticket. Comments are drafts until you **Send feedback**; then the agent answers each one, in its thread, in a new
    revision. Runs on a plan carry on one claude session, so a revision doesn't explore the repository all over again.
@@ -64,6 +65,54 @@ The board backs off a plan whose runs fail (2, 4, then 8 minutes) and after thre
 Stopping a run (the plan's Stop button) leaves the plan to you rather than starting it again. A board whose agent is
 off leaves its plans waiting: the plan's page can copy a prompt that has Claude Code draft it with the skill's
 "Plans" section.
+
+### Repeating tickets
+
+A repeating ticket is one piece of work done again and again, such as a dependency update or research that goes stale.
+Once it is in the done column and its time comes, the board sends it back to `Todo`, and the agent works it like any
+other ticket. It has the `repeating` tag, which the board adds and removes with the setting.
+
+**Set one up** with the **Repeat** property, in the ticket or the new ticket form:
+
+- **Repeat every** so many minutes, hours, days, weeks or months,
+- **On set days**: one or more weekdays, or every day, at a time, or
+- **Cron expression**: five fields (minute, hour, day of month, month, day of week).
+
+Set days and cron expressions are read in a time zone: your browser's for a new setting. **Ends** says when it stops:
+never, after a number of repeats, or on a date. Over the API it is the ticket's `repeat` field, where `timeZone`
+defaults to the server's (see [Repeating tickets](API.md#repeating-tickets)). A repeating ticket can't have
+sub-tickets or be one.
+
+**When it runs.** Only from the done column. An interval counts from when the ticket got there. Set days and cron
+expressions run at the next set time after that, so a time that passes while the ticket is still being worked or
+reviewed is skipped, not made up later. Changing the schedule counts from the change. **Run now** sends a ticket in the
+done column back at once, and counts as a repeat.
+
+**What is reset:** the assignee, the pull request link, the size estimate and plan approval, and the checklist's ticks.
+The title, description, comments, attachments and history stay, old plans and pull request links among them. The agent
+starts a new claude session, on a new branch from the current default branch, and is told that the history is from
+earlier runs.
+
+**Each run needs finishing** before the next can be scheduled: merge its pull request, or let the board's auto-merge do
+it. A run with nothing to change, or whose result is research, is submitted for review without a pull request, with a
+comment on what was checked, what was found and not found, and why: move it to Done yourself once you've read it.
+
+Two examples:
+
+- **Dependency update every Monday at 9:00:** on set days, Monday at 09:00 (the cron expression `0 9 * * 1`):
+
+  ```sh
+  curl -X POST localhost:4317/api/boards/$BOARD/tickets -H 'Content-Type: application/json' -d '{"title":"Update dependencies",
+    "column":"Todo","repeat":{"schedule":{"kind":"cron","expression":"0 9 * * 1"},"timeZone":"Europe/Berlin"}}'
+  ```
+
+- **Research refreshed every two weeks:** an interval of 2 weeks, counted from when you move the last report to Done:
+
+  ```sh
+  curl -X POST localhost:4317/api/boards/$BOARD/tickets -H 'Content-Type: application/json' -d '{"title":"Compare the hosting prices",
+    "description":"Report what changed since the last run as a comment.","column":"Todo",
+    "repeat":{"schedule":{"kind":"interval","every":2,"unit":"weeks"}}}'
+  ```
 
 ### Agents other than Claude Code
 
@@ -116,7 +165,7 @@ git's name and email from your GitHub account if you have none.
 `scripts/setup.sh --agents` does where there are no systemd user services, and `scripts/setup.sh --agents=container`
 does on Linux too) runs the supervisor and its loops in the
 `agents` container ([`deploy/agents.Dockerfile`](../deploy/agents.Dockerfile)), next to the board. It has claude, git,
-gh, jq, Node.js 22, Python 3, a C toolchain, and Playwright with Chromium (`require('playwright')` works from any
+gh, jq, Node.js 26, Python 3, a C toolchain, and Playwright with Chromium (`require('playwright')` works from any
 directory) so agents can take screenshots of UI changes; the loops run as the container's own child processes instead of
 systemd units, and its home directory (claude's and gh's logins, the boards' clones) is the `ultrakanban-agent-home`
 volume. Log it in once, on the board's Setup page:
@@ -173,15 +222,16 @@ be pasted there; it is kept in the board's database, takes precedence over `GITH
 sends it back.
 
 **Updating from the app.** Once the supervisor runs, the header shows an update button, with the version the board runs
-and how many commits it is behind origin (fetched every 15 minutes). **Update & restart** asks the supervisor to
-move the checkout to origin's default branch, whatever it has checked out (`git checkout -B main origin/main`), rebuild
-and restart the board (`compose up -d --build --force-recreate`, as `ultrakanban.service` runs it) and install the new
-agent scripts. Nothing is lost on the way, and there are no merge conflicts to resolve: the checkout's local changes go
-into a git stash and commits of its own that aren't on origin onto a branch `ultrakanban-backup-<time>`, and the update
-says which. The board is built with the checkout's commit (`ULTRAKANBAN_COMMIT`), so
-the button also says when the board runs an older build than the checkout, and the update fails if the restarted board
-doesn't run the commit it built. To keep everything running while you
-are logged out, also run `loginctl enable-linger`.
+and how many commits it is behind origin (fetched every 15 minutes). **Update & restart** asks the supervisor to move
+the checkout to origin's default branch, whatever it has checked out (`git checkout -B main origin/main`), rebuild and
+restart the board (`compose up -d --build --force-recreate`, as `ultrakanban.service` runs it) and install the new agent
+scripts. Nothing is lost on the way, and there are no merge conflicts to resolve: the checkout's local changes go into a
+git stash and commits of its own that aren't on origin onto a branch `ultrakanban-backup-<time>`, and the update says
+which. The board is built with the checkout's commit (`ULTRAKANBAN_COMMIT`), so the button also says when the board runs
+an older build than the checkout, and the update fails if the restarted board doesn't run the commit it built. When the
+board runs origin's newest commit, the button says **Up to date** instead; **Rebuild anyway** next to it still updates,
+e.g. for a commit pushed since the last fetch. To keep everything running while you are logged out, also run `loginctl
+enable-linger`.
 
 **Claude usage.** The supervisor also reads how much of your Claude plan's usage limits is used (the current session,
 the week, and any per-model weekly limit, as `/usage` in claude shows them) every 5 minutes (`CLAUDE_USAGE_SECONDS`),
@@ -215,17 +265,22 @@ feedback waits, and the rest of the board goes on being worked. The overview say
 a waiting ticket worked sooner, set it to another model. The API key below doesn't stand in for a model's own limit.
 
 **API key for when usage runs out.** Instead of waiting for a used-up limit to reset, the agents can go on on an API
-key: a Claude Console key, whose runs spend that organisation's prepaid API credits, money that is really billed. It
-is the agents' own and never reaches the board: set `AGENT_API_KEY` in their environment (in `.env` for the agents
-container, then `docker compose --profile agents up -d`; on the machine, run
-`systemctl --user edit ultrakanban-agent.service ultrakanban-agent@.service` and add `Environment=AGENT_API_KEY=sk-ant-…`
-under `[Service]`). The supervisor tells the board only whether there is one, which the Setup page shows. Then, under
-the Claude usage on the overview, set **When usage runs out** to **Use the API key** (by default the agents **wait for
-it**), with a **Cap per run** (default $5) and, if you like, a **Cap per month**. From then on:
+key: a Claude Console key, whose runs spend that organisation's prepaid API credits, money that is really billed. It is
+the agents' own: save it on the **Setup page**, or under the Claude usage on the overview once it is set to use one. The
+board doesn't keep it. It passes it to the supervisor, which checks it with Anthropic (and says so when it couldn't, but
+saves it all the same) and saves it in `~/.local/share/ultrakanban-agent/api-key`, readable by your user only; the
+agents use it from their next run on, with no restart. The board has no logins and answers over plain HTTP, so enter a
+key on the machine itself or a network you trust. Without a saved key they use `AGENT_API_KEY` in their environment, if
+set (in `.env` for the agents container; on the machine, `systemctl --user edit ultrakanban-agent.service
+ultrakanban-agent@.service` and `Environment=AGENT_API_KEY=sk-ant-…` under `[Service]`). The supervisor tells the board
+only whether there is one, which the Setup page shows. Then, under the Claude usage on the overview, set **When usage
+runs out** to **Use the API key** (by default the agents **wait for it**), with a **Cap per run** (default $5) and, if
+you like, a **Cap per month**. From then on:
 
 - A run that hits the usage limit isn't paused: its next run resumes it on the key, and runs on every ticket of the
   loops sharing its state go on the key until the limit resets, or until the supervisor's report shows usage back. The
-  key reaches those runs only, as `ANTHROPIC_API_KEY` (in Docker too), never a run on the plan.
+  loop passes the key to those runs only, as `ANTHROPIC_API_KEY` (in Docker too), never to a run on the plan. The saved
+  file is no secret from the others though: agents outside Docker run as your user, so any of their runs can read it.
 - Each run on the key gets `claude -p --max-budget-usd` with the run's cap, or what is left of the month's if that is
   less. A run that reaches it fails, with a note saying so, and is retried like any failed run.
 - `claim-next` doesn't refuse for a used-up limit while the key is usable (switched on, the agents have one, and the
@@ -308,21 +363,20 @@ conflict fixes** (`agentConflictConcurrency`, 0 to 8, 2 by default) more loops, 
 in a worktree of its own too (after the parallel runs' ones). These claim no tickets: they only look at the agent's
 tickets in Review whose pull request has conflicts now (the board's view of it spares them reading GitHub for the
 others), and start a run for one with new feedback, such as the conflicts themselves or the "fix conflicts" button's
-comment. As for any run, they hand it everything new on the ticket. People often comment while such a run works, so
-the loop that ran it also handles the human feedback that came in meanwhile, and keeps doing so as long as more comes
-in during its runs, rather than leaving it for a loop that works tickets, which could be busy for hours. The loops
-that work tickets still fix conflicts too,
-and the ticket locks keep them all apart, so with the button pressed on a board working one ticket at a time, three
-pull requests' conflicts are fixed at once. Set it to None to fix them one after another as before; each loop's
-worktree has its own build output (see `MAX_BUILD_GB` below). Changing either setting restarts the board's loops, which stops runs in progress (they are resumed, see below). The button left of the
-update button in the header switches every board's agents off and on at once: it is green while each board whose
-agent is on has its loop running, and a warning sign when one doesn't (or they are switched off). Switched off, the
-supervisor stops all the loops and the containers their runs use, until they are switched on again; clicking the
-warning sign while they are on starts the loops that stopped now, rather than after the supervisor's wait. On a board whose
-agent is on, clicking it while green offers to stop just that board's agent (switching it off, as Board settings does) or
-all of them. The boards themselves
-also run side by side, with no limit across boards: three enabled boards with two parallel runs each can mean six
-agents working at once, all on your `claude` login and its usage limits.
+comment. As for any run, they hand it everything new on the ticket. People often comment while such a run works, so the
+loop that ran it also handles the human feedback that came in meanwhile, and keeps doing so as long as more comes in
+during its runs, rather than leaving it for a loop that works tickets, which could be busy for hours. The loops that
+work tickets still fix conflicts too, and the ticket locks keep them all apart, so with the button pressed on a board
+working one ticket at a time, three pull requests' conflicts are fixed at once. Set it to None to fix them one after
+another as before; each loop's worktree has its own build output (see `MAX_BUILD_GB` below). Changing either setting
+restarts the board's loops, which stops runs in progress (they are resumed, see below). The button left of the update
+button in the header is green while each board whose agent is on has its loop running, and a warning sign when one
+doesn't (or they are all stopped). It opens the list of boards with what each one's agent is doing. The switch next to a
+board is its own **Run the agent on this board** setting; the buttons below stop, start or restart all of them, and say
+how many that is. With all of them stopped, the supervisor stops all the loops and the containers their runs use, until
+they are started again; **Start missing now** starts the loops that stopped now, rather than after the supervisor's
+wait. The boards themselves also run side by side, with no limit across boards: three enabled boards with two parallel
+runs each can mean six agents working at once, all on your `claude` login and its usage limits.
 
 **Backlog.** The agent claims new tickets from the **Todo** column. Switch on **Take tickets from Backlog when Todo is
 empty** (`agentBacklog`) to let it go on to the **Backlog** column once Todo has none left, as long as the **In
@@ -533,7 +587,8 @@ run's checkout (at the same path), the agent's `~/.claude`, `~/.claude.json`, gh
 network (to reach the board), and nothing else of the machine. A ticket can choose otherwise in its **Agent runs in**
 property, either way. It needs Docker or Podman on the host (Podman, rootless or not, when Docker isn't installed, or
 with `DOCKER=podman`); the default image, `ultrakanban-agent` (Node.js, Claude Code, git, gh, jq), is built the first
-time a run needs it. A repository that needs more to build and test (another language, a database) needs an image of its
+time a run needs it, and kept: `docker rmi ultrakanban-agent` has the next run build it anew, with the current Claude Code
+and Node.js. A repository that needs more to build and test (another language, a database) needs an image of its
 own with Claude Code, git and gh in it: set `DOCKER_IMAGE` for the loop, and `DOCKER_ARGS` for limits such as `--memory
 8g --cpus 4`. A gh login kept in the machine's keyring reaches the container as `GH_TOKEN`, and the `ANTHROPIC_*`
 variables (see [Other models](#other-models)) reach it too.

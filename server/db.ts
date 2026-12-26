@@ -687,6 +687,33 @@ export const MIGRATIONS = [
   -- the loop's MAX_BUILD_GB.
   ALTER TABLE boards ADD COLUMN agent_max_build_gb INTEGER;
   `,
+  // Repeating tickets: the setting as JSON {schedule, timeZone, end}, how many times the ticket was sent back, and when
+  // repeat was turned on or its schedule or time zone last changed.
+  `
+  ALTER TABLE tickets ADD COLUMN repeat TEXT;
+  ALTER TABLE tickets ADD COLUMN repeat_runs INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tickets ADD COLUMN repeat_since TEXT;
+  `,
+  `
+  -- When the ticket was last unarchived (POST /tickets/:id/unarchive): the days towards archiving by age count from
+  -- then instead of moved_at, which stays as it is. Cleared when it moves.
+  ALTER TABLE tickets ADD COLUMN unarchived_at TEXT;
+  `,
+  `
+  -- When the board was archived by hand, and last unarchived (see BoardSummary.archived); archiving it for having had
+  -- no agent run for a while is worked out when it is read.
+  ALTER TABLE boards ADD COLUMN archived_at TEXT;
+  ALTER TABLE boards ADD COLUMN unarchived_at TEXT;
+  `,
+  `
+  -- Where the agents' API key is from: 'app' or 'env' (see AgentHost); NULL without one.
+  ALTER TABLE setup ADD COLUMN agents_api_key_source TEXT;
+  UPDATE setup SET agents_api_key_source = 'env' WHERE agents_api_key = 1;
+  `,
+  `
+  -- Whether the board is archived for having had no agent run for a while; archiving it by hand always works.
+  ALTER TABLE boards ADD COLUMN auto_archive INTEGER NOT NULL DEFAULT 1;
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'

@@ -35,6 +35,7 @@ import {
   AGENT_DEFAULTS,
   AGENT_EFFORTS,
   AGENT_MAX_CONCURRENCY,
+  ARCHIVE_BOARD_DAYS,
   type AgentEffort,
   agentWorkerName,
   type BoardSummary,
@@ -152,6 +153,9 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
     </fieldset>
   )
 }
+
+/** How to run the agent on a local model or another provider's. */
+const OTHER_MODELS_URL = 'https://github.com/Tinfold/ultrakanban/blob/main/docs/agents.md#other-models'
 
 function Hint({ children, indent }: { children: ReactNode; indent?: boolean }) {
   return <p className={cn('text-xs text-muted-foreground', indent && 'pl-6')}>{children}</p>
@@ -348,6 +352,7 @@ function BoardSettingsForm({ onClose }: { onClose: () => void }) {
       ignoreBillingFailures: data.get('ignoreBillingFailures') === 'on',
       deleteMergedBranches: data.get('deleteMergedBranches') === 'on',
       archiveDoneDays: archiveDays >= 1 ? Math.round(archiveDays) : null,
+      autoArchive: data.get('autoArchive') === 'on',
       approvalSize: approvalSize === NONE ? null : (approvalSize as TicketSize),
       notifyUrl: text('notifyUrl'),
     })
@@ -387,6 +392,15 @@ function BoardSettingsForm({ onClose }: { onClose: () => void }) {
                 follow.
               </Hint>
             </div>
+            <CheckboxField
+              name="autoArchive"
+              label="Archive this board when it goes quiet"
+              defaultChecked={detail.board.autoArchive}
+            >
+              Moves it to Archived in the board switcher after {ARCHIVE_BOARD_DAYS} days without an agent run. Nothing
+              is deleted, and an agent’s run brings it back. Turn this off to always keep it in the list, such as a
+              board only people use.
+            </CheckboxField>
           </Section>
 
           <Section
@@ -478,8 +492,9 @@ function BoardSettingsForm({ onClose }: { onClose: () => void }) {
                   days
                 </div>
                 <Hint>
-                  Hides tickets that have been in the done column that long, and leaves them out of the board agents
-                  read. Search still finds them, and Filter can show them. Leave empty to keep them all.
+                  Moves tickets that have been in the done column that long to the Archived lane next to it, and leaves
+                  them out of the board agents read. The default is 31 days; leave empty to never archive them
+                  automatically.
                 </Hint>
               </div>
             </Group>
@@ -579,10 +594,18 @@ function BoardSettingsForm({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
               <Hint>
-                It claims tickets as <code>{agentWorkerName(agent)}</code>. A full model name, such as claude-opus-5-5,
-                keeps each model version apart on the board. A local model or another provider's, such as
-                qwen3-coder:30b, works once Claude Code where the agent runs is pointed at an endpoint that serves it
-                (docs/agents.md).
+                Pick <code>fable</code>, <code>opus</code>, <code>sonnet</code> or <code>haiku</code> (most to least
+                capable and costly) or a full name such as <code>claude-opus-5-5</code>, and raise the effort (
+                <code>low</code> to <code>max</code>) for harder work. For a model you host yourself, serve it with e.g.
+                Ollama, set <code>ANTHROPIC_BASE_URL</code> and <code>ANTHROPIC_AUTH_TOKEN</code> where the agent runs,
+                and enter its name here, such as <code>qwen3-coder:30b</code> (
+                <a href={OTHER_MODELS_URL} target="_blank" rel="noreferrer" className="underline">
+                  full steps
+                </a>
+                ).
+              </Hint>
+              <Hint>
+                It claims tickets as <code>{agentWorkerName(agent)}</code>.
               </Hint>
             </Group>
 

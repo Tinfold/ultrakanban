@@ -2,6 +2,9 @@ import { z } from 'zod'
 import {
   ACTIVITY_TYPES,
   AGENT_EFFORTS,
+  AGENT_API_KEY_HINT,
+  AGENT_API_KEY_PATTERN,
+  AGENT_API_KEY_SOURCES,
   AGENT_LOGIN_KINDS,
   AGENT_MAX_CONCURRENCY,
   COLORS,
@@ -17,12 +20,15 @@ import {
   parsePullRequestUrl,
   PRIORITIES,
   PULL_REQUEST_STATES,
+  REPEAT_MAX,
+  REPEAT_UNITS,
   RUN_MAX_STEPS,
   RUN_MESSAGE_MAX,
   RUN_OUTCOMES,
   RUN_RECORDS_KEPT,
   TICKET_SIZES,
 } from './domain.ts'
+import { cronProblem, isTimeZone } from './repeat.ts'
 
 const name = z.string().trim().min(1).max(200)
 const color = z.enum(COLORS)
@@ -118,6 +124,7 @@ const boardSettings = {
   ignoreBillingFailures: z.boolean().optional(),
   deleteMergedBranches: z.boolean().optional(),
   archiveDoneDays: archiveDoneDays.optional(),
+  autoArchive: z.boolean().optional(),
   approvalSize: ticketSize.nullable().optional(),
   notifyUrl: notifyUrl.optional(),
 }
@@ -134,6 +141,8 @@ export const updateBoardSchema = z.object({
   name: name.optional(),
   reviewColumn: ref.nullable().optional(),
   doneColumn: ref.nullable().optional(),
+  /** Archives the board, switching its agent off, or unarchives it (see `BoardSummary.archived`). */
+  archived: z.boolean().optional(),
   ...boardSettings,
 })
 
@@ -195,6 +204,40 @@ export const updateEpicSchema = z.object({
   color: color.optional(),
 })
 
+const repeatCount = z.int().min(1).max(REPEAT_MAX)
+
+/** A ticket's repeat setting as clients set it, always as a whole (see `Repeat`). */
+const repeatSchema = z.object({
+  schedule: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('interval'), every: repeatCount, unit: z.enum(REPEAT_UNITS) }),
+    z.object({
+      kind: z.literal('cron'),
+      expression: z
+        .string()
+        .max(200)
+        .trim()
+        .overwrite((expression) => expression.replace(/\s+/g, ' '))
+        .superRefine((expression, context) => {
+          const message = cronProblem(expression)
+          if (message) context.addIssue({ code: 'custom', message })
+        }),
+    }),
+  ]),
+  /** The server's own when left out. */
+  timeZone: z
+    .string()
+    .refine(isTimeZone, {
+      error: ({ input }) => `Unknown time zone "${String(input)}"; use an IANA name such as Europe/Berlin`,
+    })
+    .optional(),
+  end: z
+    .union([z.strictObject({ after: repeatCount }), z.strictObject({ on: z.iso.date() })], {
+      error: `Must be { "after": <1 to ${REPEAT_MAX} repeats> }, { "on": "YYYY-MM-DD" } or null`,
+    })
+    .nullable()
+    .optional(),
+})
+
 /** The fields that creating and updating a ticket take alike. */
 const ticketFields = {
   description: z.string().max(100_000).optional(),
@@ -207,6 +250,8 @@ const ticketFields = {
   agentDocker: z.boolean().nullable().optional(),
   noAutoMerge: z.boolean().optional(),
   agentUltracode: z.boolean().optional(),
+  /** When it is sent back from the done column to be worked again; `null` when it doesn't repeat. */
+  repeat: repeatSchema.nullable().optional(),
   pullRequest: pullRequestUrl.nullable().optional(),
 }
 
@@ -264,6 +309,8 @@ export const bulkTicketsSchema = z
     /** The model and effort the board's agent works them with; `null` follows the board's setting. */
     agentModel: agentModel.optional(),
     agentEffort: agentEffort.optional(),
+    /** Archives or unarchives them (see `Ticket.archived`), after any move. */
+    archived: z.boolean().optional(),
     delete: z.literal(true).optional(),
   })
   .refine(
@@ -275,8 +322,12 @@ export const bulkTicketsSchema = z
       input.epic !== undefined ||
       input.agentModel !== undefined ||
       input.agentEffort !== undefined ||
+      input.archived !== undefined ||
       input.delete,
-    { message: 'Say what to do: moveTo, priority, addTags, removeTags, epic, agentModel, agentEffort or delete' },
+    {
+      message:
+        'Say what to do: moveTo, priority, addTags, removeTags, epic, agentModel, agentEffort, archived or delete',
+    },
   )
   .refine(
     (input) =>
@@ -288,14 +339,17 @@ export const bulkTicketsSchema = z
         input.removeTags ||
         input.epic !== undefined ||
         input.agentModel !== undefined ||
-        input.agentEffort !== undefined
+        input.agentEffort !== undefined ||
+        input.archived !== undefined
       ),
     { message: 'delete cannot be combined with other changes' },
   )
 
+export const archiveTicketSchema = z.object({ ifVersion: version.optional() })
+
 export const submitForReviewSchema = z.object({
   agent: name,
-  /** Left out for a question ticket (tagged `question`), which is answered in `comment` instead. */
+  /** Left out for a question (tagged `question`) or a repeating ticket with only a `comment` as its result. */
   pullRequest: pullRequestUrl.optional(),
   /** Markdown summary posted as a comment, e.g. what changed and how it was verified, or a question's answer. */
   comment: z.string().trim().min(1).max(20_000).optional(),
@@ -420,8 +474,20 @@ export const reportAgentHostSchema = z.object({
   githubLogin: z.string().trim().max(100).nullable().optional(),
   claudeAccount: z.string().trim().max(300).nullable().optional(),
   gitIdentity: z.string().trim().max(300).nullable().optional(),
-  /** Whether the agents have an API key (`AGENT_API_KEY`); never the key itself. */
+  /** Whether the agents have an API key, and where it is from; never the key itself. */
   apiKey: z.boolean().optional(),
+  apiKeySource: z.enum(AGENT_API_KEY_SOURCES).nullable().optional(),
+})
+
+/** An API key for the agents (see `AgentApiKeyChange`). */
+export const saveAgentApiKeySchema = z.object({
+  key: z.string().trim().max(500).regex(AGENT_API_KEY_PATTERN, AGENT_API_KEY_HINT),
+})
+
+/** The agent supervisor reporting how saving or removing the API key it took went. */
+export const reportAgentApiKeySchema = z.object({
+  state: z.enum(['done', 'failed']),
+  message: z.string().trim().max(1000).nullable().optional(),
 })
 
 /** Switching every board's agents off or on again (see `AgentServices`). */
@@ -657,6 +723,7 @@ const planTicketSchema = z.object({
   estimate: ticketSize.nullable().default(null),
   agentModel: agentModel.default(null),
   agentEffort: agentEffort.default(null),
+  repeat: repeatSchema.nullable().default(null),
 })
 
 /** What a plan revision proposes (see `PlanProposal`). */
@@ -785,6 +852,9 @@ export const boardExportSchema = z.object({
     description: z.string().max(5000).default(''),
     reviewColumn: name.nullable().default(null),
     doneColumn: name.nullable().default(null),
+    /** Null, so never, in exports from before they had it: importing one doesn't turn archiving on. */
+    archiveDoneDays: archiveDoneDays.default(null),
+    autoArchive: z.boolean().default(true),
   }),
   columns: z.array(z.object({ name, color: color.default('gray'), wipLimit: wipLimit.default(null) })),
   tags: z.array(z.object({ name, color: color.default('gray') })),
@@ -805,6 +875,12 @@ export const boardExportSchema = z.object({
       agentDocker: z.boolean().nullable().default(null),
       noAutoMerge: z.boolean().default(false),
       agentUltracode: z.boolean().default(false),
+      /** With how many times it was sent back, so that a repeat that has ended stays so. */
+      repeat: repeatSchema
+        .extend({ runs: z.int().min(0).default(0) })
+        .nullable()
+        .default(null),
+      archived: z.boolean().default(false),
       pullRequest: z
         .object({
           // Local pull requests live on the board they were opened on, and aren't exported (see exportBoard).
@@ -849,6 +925,7 @@ export type SetUsageReserveInput = z.input<typeof setUsageReserveSchema>
 export type SetAgentApiKeyInput = z.input<typeof setAgentApiKeySchema>
 export type ReportDiskUsageInput = z.input<typeof reportDiskUsageSchema>
 export type AttachmentCleanupInput = z.input<typeof attachmentCleanupSchema>
+export type ReportAgentApiKeyInput = z.input<typeof reportAgentApiKeySchema>
 export type ReportAgentHostInput = z.input<typeof reportAgentHostSchema>
 export type ReportAgentLoginInput = z.input<typeof reportAgentLoginSchema>
 export type ReportAgentServicesInput = z.input<typeof reportAgentServicesSchema>

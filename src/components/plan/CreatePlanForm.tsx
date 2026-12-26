@@ -1,5 +1,5 @@
 import { ClipboardListIcon, CpuIcon, GaugeIcon, PowerOffIcon, SparklesIcon } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   AGENT_DEFAULTS,
@@ -10,6 +10,7 @@ import {
   type Plan,
   type PlanGranularity,
 } from '@shared/domain'
+import { isBareStarterTitle, PLAN_STARTERS, planTitle } from '@shared/plans'
 import { ColorDot } from '@/components/common/TagChip'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -23,30 +24,6 @@ import { formatModel } from '@/lib/format'
 import { storageKeys } from '@/lib/storage'
 import { useBoardContext } from '../board/board-context'
 import { ColumnPicker, EffortPicker, ModelPicker } from '../ticket/pickers'
-
-/** Starting points for a goal: what a good one says, for the kinds of plans people make most. */
-const GOAL_STARTERS: Array<{ label: string; title: string; goal: string }> = [
-  {
-    label: 'Feature',
-    title: 'New feature: ',
-    goal: '## What\n\n\n## Why\n\n\n## Must have\n\n- \n\n## Out of scope\n\n- ',
-  },
-  {
-    label: 'Refactor',
-    title: 'Refactor ',
-    goal: '## What to change\n\n\n## Why now\n\n\n## Constraints\n\n- Keep behavior the same\n- Ship it in small steps that each pass the checks',
-  },
-  {
-    label: 'Bug bash',
-    title: 'Fix: ',
-    goal: '## Problems seen\n\n- \n\n## Where to look\n\n\nTurn each into a ticket that reproduces it first, then fixes it.',
-  },
-  {
-    label: 'Tech debt',
-    title: 'Clean up ',
-    goal: '## Area\n\n\n## Pain points\n\n- \n\nFind what is worth doing, and order it by payoff.',
-  },
-]
 
 interface PlanDefaults {
   granularity: PlanGranularity
@@ -65,6 +42,7 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
     agentModel: null,
     agentEffort: null,
   })
+  const titleInput = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState('')
   const [goal, setGoal] = useState('')
   const [granularity, setGranularity] = useState<PlanGranularity>(defaults.granularity)
@@ -73,15 +51,18 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
   const [agentEffort, setAgentEffort] = useState<AgentEffort | null>(defaults.agentEffort)
   const [saving, setSaving] = useState(false)
   const column = columnsById.get(columnId)
+  // A starter's bare title gets the goal's first line; until there is one, the plan has no title.
+  const unfinishedTitle = isBareStarterTitle(planTitle(title, goal))
+  const untitled = !title.trim() || unfinishedTitle
   const agentOff = !detail.board.agentEnabled
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault()
-    if (!title.trim() || saving) return
+    if (untitled || saving) return
     setSaving(true)
     try {
       const plan = await api.createPlan(detail.board.id, {
-        title: title.trim(),
+        title: planTitle(title.trim(), goal),
         goal,
         granularity,
         targetColumn: columnId || null,
@@ -120,6 +101,7 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
           </p>
         </div>
         <Input
+          ref={titleInput}
           autoFocus
           value={title}
           onChange={(event) => setTitle(event.target.value)}
@@ -127,6 +109,9 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
           aria-label="Title"
           className="h-auto border-0 bg-transparent! px-0 text-lg font-semibold shadow-none focus-visible:ring-0"
         />
+        {unfinishedTitle && (
+          <p className="text-xs text-muted-foreground">Finish the title, or fill in the goal to take it from there.</p>
+        )}
         <Textarea
           value={goal}
           onChange={(event) => setGoal(event.target.value)}
@@ -136,7 +121,7 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
         />
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-muted-foreground">Start from</span>
-          {GOAL_STARTERS.map((starter) => (
+          {PLAN_STARTERS.map((starter) => (
             <Button
               key={starter.label}
               type="button"
@@ -144,8 +129,10 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
               size="xs"
               className="text-xs"
               onClick={() => {
-                if (!title.trim()) setTitle(starter.title)
+                if (!title.trim() || isBareStarterTitle(title)) setTitle(starter.title)
                 setGoal((current) => (current.trim() ? `${current.trimEnd()}\n\n${starter.goal}` : starter.goal))
+                // The starter's title is only a beginning: go on typing it.
+                titleInput.current?.focus()
               }}
             >
               {starter.label}
@@ -213,11 +200,7 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          disabled={!title.trim() || saving}
-          className="bg-violet-600 text-white hover:bg-violet-600/90"
-        >
+        <Button type="submit" disabled={untitled || saving} className="bg-violet-600 text-white hover:bg-violet-600/90">
           <ClipboardListIcon />
           Start planning
         </Button>

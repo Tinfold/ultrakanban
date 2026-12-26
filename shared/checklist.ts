@@ -50,3 +50,10 @@ export function setChecklistItem(markdown: string, index: number, checked: boole
   )
   return lines.join('\n')
 }
+
+/** Returns the markdown with every checklist item unchecked. */
+export function uncheckAll(markdown: string): string {
+  const { lines, items } = scan(markdown)
+  for (const { line } of items) lines[line] = lines[line].replace(TASK_PATTERN, '$1 $3')
+  return lines.join('\n')
+}

@@ -42,6 +42,7 @@ export function BoardColumn({ column, ticketIds, dropTarget, reorderable, onOpen
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       aria-label={column.name}
+      data-lane-id={column.id}
       className={cn(
         'flex max-h-full w-[calc(100vw-3rem)] shrink-0 snap-center flex-col rounded-xl bg-muted/60 transition-shadow sm:w-72 dark:bg-muted/35',
         isDragging && 'opacity-50',
@@ -58,7 +59,10 @@ export function BoardColumn({ column, ticketIds, dropTarget, reorderable, onOpen
         }}
         handleProps={{ ...attributes, ...listeners }}
       />
-      <div ref={listRef} className="flex min-h-12 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2">
+      <div
+        ref={listRef}
+        className="flex min-h-12 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2"
+      >
         <SortableContext items={ticketIds} strategy={reorderable ? verticalListSortingStrategy : staticStrategy}>
           {ticketIds.map((ticketId) => {
             const ticket = ticketsById.get(ticketId)

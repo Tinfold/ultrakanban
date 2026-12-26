@@ -1,4 +1,4 @@
-import { ArchiveIcon, CircleOffIcon, LayersIcon, ListFilterIcon, UserRoundXIcon, XIcon } from 'lucide-react'
+import { CircleOffIcon, LayersIcon, ListFilterIcon, RepeatIcon, UserRoundXIcon, XIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { ColorDot } from '@/components/common/TagChip'
@@ -64,15 +64,11 @@ function FilterSub<T>({ label, className, values, itemKey, checked, onToggle, em
 interface FilterMenuProps {
   filter: TicketFilter
   onChange: (filter: TicketFilter) => void
-  /** Tickets archived for having been done a while; the menu only offers to show them when there are some. */
-  archivedCount: number
-  showArchived: boolean
-  onShowArchivedChange: (showArchived: boolean) => void
 }
 
-export function FilterMenu({ filter, onChange, archivedCount, showArchived, onShowArchivedChange }: FilterMenuProps) {
-  const { detail, assignees } = useBoardContext()
-  const models = modelsOf(detail.tickets)
+export function FilterMenu({ filter, onChange }: FilterMenuProps) {
+  const { detail, assignees, ticketsById } = useBoardContext()
+  const models = modelsOf([...ticketsById.values()])
   const count = activeFilterCount(filter)
   const epicIds = filter.epicIds ?? []
   const modelFilter = filter.models ?? []
@@ -199,20 +195,14 @@ export function FilterMenu({ filter, onChange, archivedCount, showArchived, onSh
           >
             {(size) => size ?? 'No estimate'}
           </FilterSub>
-          {archivedCount > 0 && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={showArchived}
-                onSelect={keepOpen}
-                onCheckedChange={(checked) => onShowArchivedChange(checked === true)}
-              >
-                <ArchiveIcon className="text-muted-foreground" />
-                Show archived
-                <span className="ml-auto text-xs text-muted-foreground tabular-nums">{archivedCount}</span>
-              </DropdownMenuCheckboxItem>
-            </>
-          )}
+          <DropdownMenuCheckboxItem
+            checked={!!filter.repeating}
+            onSelect={keepOpen}
+            onCheckedChange={(checked) => onChange({ ...filter, repeating: checked === true })}
+          >
+            <RepeatIcon className="text-muted-foreground" />
+            Repeating
+          </DropdownMenuCheckboxItem>
           {count > 0 && (
             <>
               <DropdownMenuSeparator />

@@ -48,4 +48,13 @@ describe('migrations', () => {
     assert.deepEqual(run(), [])
     assert.equal(db.prepare('SELECT count(*) AS n FROM token_usage_models').get()?.n, 0)
   })
+
+  test('leave boards that never archive done tickets that way', () => {
+    const db = new DatabaseSync(':memory:')
+    const added = MIGRATIONS.findIndex((sql) => sql.includes('archive_done_days'))
+    for (const sql of MIGRATIONS.slice(0, added + 1)) db.exec(sql)
+    db.exec("INSERT INTO boards (id, name, created_at, updated_at) VALUES ('b', 'Board', '', '')")
+    for (const sql of MIGRATIONS.slice(added + 1)) db.exec(sql)
+    assert.equal(db.prepare('SELECT archive_done_days AS days FROM boards').get()?.days, null)
+  })
 })

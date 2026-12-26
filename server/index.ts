@@ -11,6 +11,7 @@ import { createMergeQueue } from './merge-queue.ts'
 import { createNotifier } from './notifications.ts'
 import { getStoredGitHubToken } from './store/setup.ts'
 import { createPullRequestSync } from './pull-request-sync.ts'
+import { startRepeats } from './repeats.ts'
 import { checkLocalConflicts } from './routes/local-pull-requests.ts'
 import { listAttachmentIds } from './store/attachments.ts'
 
@@ -39,6 +40,7 @@ pullRequests.start(syncIntervalMs)
 void checkLocalConflicts()
 setInterval(() => void checkLocalConflicts(), syncIntervalMs).unref()
 mergeQueue.startAutoMerge(syncIntervalMs)
+startRepeats()
 void attachmentFiles.sweep(listAttachmentIds())
 
 // In development the app is served by Vite; serving a previous build here would run stale code.

@@ -439,7 +439,7 @@ use_ultracode() {
 # The image runs use in Docker when DOCKER_IMAGE isn't set: the tools the loop gives a run on the machine (claude,
 # git, gh, jq, curl) and Node.js. Built the first time a run needs it.
 read -r -d '' DOCKERFILE <<'DOCKERFILE'
-FROM node:22-bookworm
+FROM node:26-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends gh jq ripgrep && rm -rf /var/lib/apt/lists/* \
   && npm install -g @anthropic-ai/claude-code && npm cache clean --force
 DOCKERFILE
@@ -587,7 +587,7 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
     if [[ -n $scratch ]]; then export TMPDIR=$scratch; fi
     # The agents' API key reaches only a run that goes on it, as claude's own.
     if [[ -n $api_key_budget ]]; then export ANTHROPIC_API_KEY=$AGENT_API_KEY; fi
-    unset AGENT_API_KEY
+    unset AGENT_API_KEY AGENT_API_KEY_FILE
     exec ${scope_args[@]+"${scope_args[@]}"} timeout --foreground -k "${TICKET_KILL_AFTER:-30}" "$TICKET_TIMEOUT" ${docker_args[@]+"${docker_args[@]}"} claude -p ${run_args[@]+"${run_args[@]}"} \
       ${skill_args[@]+"${skill_args[@]}"} ${budget_args[@]+"${budget_args[@]}"} ${max_turns:+--max-turns "$max_turns"} --model "$model" --effort "$effort" \
       --output-format stream-json --verbose "$@"
@@ -658,9 +658,10 @@ new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } 
 #   run's), marked `fixedElsewhere` so that its next run is told (resumed_prompt). A fix run that didn't end is
 #   resumed like any other, whatever the next run is for, and stays a fix run (its session's `fix`).
 # A new session gets the whole prompt: the intro, the board's description, the task and the ticket's checklist steps
-# that aren't checked yet (unless the seventh argument is 0). A resumed one already has all that but the task, so it
-# gets only the task, after a line saying what it continues (resumed_prompt). If the session can't be resumed (claude
-# says "No conversation found", e.g. its history was cleared), the run is started again at once as a new session.
+# that aren't checked yet (unless the seventh argument is 0), and for a repeating ticket what a repeat run is
+# (repeat_note). A resumed one already has all that but the task, so it gets only the task, after a line saying what
+# it continues (resumed_prompt). If the session can't be resumed (claude says "No conversation found", e.g. its
+# history was cleared), the run is started again at once as a new session.
 # Either way, the unfinished work in the checkout is put back first (save_work, restore_work).
 #
 # A run a person stopped (POST /tickets/:id/stop) keeps its session too, with why it stopped, and its work. The ticket
@@ -669,7 +670,7 @@ new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } 
 # run resumes the session with that feedback, and drops `stopped`.
 run_on_ticket() {
   local id=$1 task=$2 snapshot=$3 fingerprint=$4 ci_runs=${5:-0} branch=${6:-} steps=${7:-1} fix=${8:-0} code limit \
-    why state session start prompt notes= work= until max_turns= alias
+    why state session start prompt notes= work= until max_turns= alias ticket
   # Whether this run goes on the API key, Claude usage having run out (see use_api_key), which turns into a pause if
   # the board no longer allows that.
   use_api_key
@@ -722,9 +723,11 @@ $task$notes"
       else
         start=--session-id
         session=$(new_session_id)
+        ticket=$(get "/tickets/$id") || { sleep 3 && ticket=$(get "/tickets/$id"); } ||
+          log "can't read ticket $id; if this is a repeat run, its prompt won't say so"
         prompt="$(intro)
 
-$task$( ((steps)) && unchecked_steps "$id")$notes"
+$task$(repeat_note "$ticket")$( ((steps)) && unchecked_steps "$id")$notes"
       fi
       update_state "$id" '.session = ($v | fromjson) | del(.stopped) | .runStart = (now | floor)' \
         "$(jq -nc --arg id "$session" --arg checkout "$PWD" --arg worker "$worker" --argjson fix "$fix" \
@@ -805,7 +808,7 @@ to have this one worked sooner, set it to another model."
     return 0
   fi
   if [[ -z $api_key_budget && $code != 124 ]] && limit=$(grep -iE -m1 "$USAGE_LIMIT_PATTERN" <<<"$claude_result") &&
-    [[ -n ${AGENT_API_KEY:-} ]] && get /system/claude-usage | jq -e '.apiKey.usable' >/dev/null 2>&1; then
+    has_api_key && get /system/claude-usage | jq -e '.apiKey.usable' >/dev/null 2>&1; then
     # Out of Claude usage, but the board lets runs go on the agents' API key: no pause, and not the ticket's fault.
     # Runs on every ticket go on the key until the limit resets (see use_api_key), starting with this one's next run,
     # which resumes this one where it left off.

@@ -38,14 +38,20 @@ export interface TicketFilter {
   efforts?: (AgentEffort | null)[]
   /** Size estimates; `null` matches tickets without one. Missing from older saved preferences. */
   estimates?: (TicketSize | null)[]
+  /** Only tickets that repeat. Missing from older saved preferences. */
+  repeating?: boolean
 }
 
 export interface ViewPrefs {
   sort: SortKey
   filter: TicketFilter
-  /** Whether archived tickets (long done) are shown; search finds them either way. */
-  showArchived?: boolean
 }
+
+/**
+ * The group of archived tickets, shown as a lane next to the done column. It is no column of the board: never send this
+ * key to the server (its tickets keep their own `columnId`).
+ */
+export const ARCHIVED_LANE = 'lane:archived'
 
 export const DEFAULT_VIEW: ViewPrefs = {
   sort: 'manual',
@@ -61,7 +67,8 @@ export const activeFilterCount = (filter: TicketFilter) =>
   (filter.epicIds?.length ?? 0) +
   (filter.models?.length ?? 0) +
   (filter.efforts?.length ?? 0) +
-  (filter.estimates?.length ?? 0)
+  (filter.estimates?.length ?? 0) +
+  (filter.repeating ? 1 : 0)
 
 function matchesQuery(ticket: Ticket, query: string, tagsById: Map<string, Tag>) {
   const needle = query
@@ -78,17 +85,9 @@ function matchesQuery(ticket: Ticket, query: string, tagsById: Map<string, Tag>)
   )
 }
 
-export function filterTickets(
-  tickets: Ticket[],
-  filter: TicketFilter,
-  query: string,
-  tagsById: Map<string, Tag>,
-  showArchived = false,
-) {
-  const searching = query.trim() !== ''
+export function filterTickets(tickets: Ticket[], filter: TicketFilter, query: string, tagsById: Map<string, Tag>) {
   return tickets.filter(
     (ticket) =>
-      (showArchived || searching || !ticket.archived) &&
       (!filter.priorities.length || filter.priorities.includes(ticket.priority)) &&
       (!filter.tagIds.length || filter.tagIds.some((tagId) => ticket.tagIds.includes(tagId))) &&
       (!filter.assignees.length || filter.assignees.includes(ticket.assignee)) &&
@@ -96,6 +95,7 @@ export function filterTickets(
       (!filter.models?.length || filter.models.includes(ticket.agentModel)) &&
       (!filter.efforts?.length || filter.efforts.includes(ticket.agentEffort)) &&
       (!filter.estimates?.length || filter.estimates.includes(ticket.estimate)) &&
+      (!filter.repeating || ticket.repeat !== null) &&
       matchesQuery(ticket, query, tagsById),
   )
 }
@@ -113,13 +113,53 @@ const COMPARATORS: Record<SortKey, (a: Ticket, b: Ticket) => number> = {
   title: (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }),
 }
 
-/** Ticket ids per column id, in display order. */
+/** Ticket ids per column id, in display order; the archived ones are in `ARCHIVED_LANE` instead, newest number first. */
 export function groupTickets(board: BoardDetail, tickets: Ticket[], sort: SortKey): Record<string, string[]> {
   const groups: Record<string, Ticket[]> = Object.fromEntries(board.columns.map((column) => [column.id, []]))
-  for (const ticket of tickets) groups[ticket.columnId]?.push(ticket)
-  return Object.fromEntries(
+  const archived: Ticket[] = []
+  for (const ticket of tickets) (ticket.archived ? archived : groups[ticket.columnId])?.push(ticket)
+  const grouping = Object.fromEntries(
     Object.entries(groups).map(([columnId, group]) => [columnId, group.sort(COMPARATORS[sort]).map((t) => t.id)]),
   )
+  grouping[ARCHIVED_LANE] = archived.sort((a, b) => b.number - a.number).map((ticket) => ticket.id)
+  return grouping
+}
+
+/**
+ * The board's columns and the archived lane, left to right: the lane comes after the done column, or on a board without
+ * one after the last column, once it has archived tickets.
+ */
+export function laneOrder({ board, columns, tickets }: Pick<BoardDetail, 'board' | 'columns' | 'tickets'>): string[] {
+  const ids = columns.map((column) => column.id)
+  const done = board.doneColumnId === null ? -1 : ids.indexOf(board.doneColumnId)
+  if (done !== -1) ids.splice(done + 1, 0, ARCHIVED_LANE)
+  else if (ids.length && tickets.some((ticket) => ticket.archived)) ids.push(ARCHIVED_LANE)
+  return ids
+}
+
+/**
+ * What dropping a ticket on a column or the archived lane does. Null leaves it as it is, other than its position in the
+ * column.
+ */
+export function dropEffect(
+  ticket: Pick<Ticket, 'columnId' | 'archived'>,
+  target: string,
+): 'archive' | 'unarchive' | 'move' | null {
+  if (target === ARCHIVED_LANE) return ticket.archived ? null : 'archive'
+  if (target !== ticket.columnId) return 'move'
+  return ticket.archived ? 'unarchive' : null
+}
+
+/** How many items of these widths fit in a row, leaving room for a "+N" of `moreWidth` when not all of them do. */
+export function fittingCount(widths: number[], available: number, gap: number, moreWidth: number) {
+  let used = 0
+  let withMore = 0
+  for (const [index, width] of widths.entries()) {
+    used += width + (index ? gap : 0)
+    if (used > available) return withMore
+    if (used + gap + moreWidth <= available) withMore = index + 1
+  }
+  return widths.length
 }
 
 const distinctSorted = (tickets: Ticket[], field: 'assignee' | 'agentModel') =>

@@ -6,6 +6,61 @@ export const BOARD_TICKET_REF = /^#(\d+)$/
 /** Where the UI shows a plan. */
 export const planUrl = (boardId: string, planId: string) => `/b/${boardId}/plans/${planId}`
 
+/** Starting points for a goal: what a good one says, for the kinds of plans people make most. */
+export const PLAN_STARTERS: Array<{ label: string; title: string; goal: string }> = [
+  {
+    label: 'Feature',
+    title: 'New feature: ',
+    goal: '## What\n\n\n## Why\n\n\n## Must have\n\n- \n\n## Out of scope\n\n- ',
+  },
+  {
+    label: 'Refactor',
+    title: 'Refactor ',
+    goal: '## What to change\n\n\n## Why now\n\n\n## Constraints\n\n- Keep behavior the same\n- Ship it in small steps that each pass the checks',
+  },
+  {
+    label: 'Bug bash',
+    title: 'Fix: ',
+    goal: '## Problems seen\n\n- \n\n## Where to look\n\n\nTurn each into a ticket that reproduces it first, then fixes it.',
+  },
+  {
+    label: 'Tech debt',
+    title: 'Clean up ',
+    goal: '## Area\n\n\n## Pain points\n\n- \n\nFind what is worth doing, and order it by payoff.',
+  },
+]
+
+/** Whether a title is only what a starter begins it with, such as "New feature:", and so says nothing of the plan. */
+export const isBareStarterTitle = (title: string) =>
+  PLAN_STARTERS.some((starter) => starter.title.trim() === title.trim())
+
+/** How much of its goal a plan's title takes at most. */
+const GOAL_TITLE_LENGTH = 80
+
+/** The first line someone wrote in a goal, without its markdown: not a heading, nor a line of a starter's template. */
+function firstGoalLine(goal: string) {
+  const template = new Set(PLAN_STARTERS.flatMap((starter) => starter.goal.split('\n').map((line) => line.trim())))
+  for (const line of goal.split('\n')) {
+    if (template.has(line.trim()) || /^\s*#{1,6}(\s|$)/.test(line)) continue
+    const text = line
+      .replace(/^\s*(?:(?:[-*+>]|\d+[.)])\s+)*(?:\[[ xX]\]\s+)?/, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*|`/g, '')
+      .trim()
+    if (/[\p{L}\p{N}]/u.test(text)) return text
+  }
+  return ''
+}
+
+/** A plan's title: its own, or when that is only a starter's beginning, that with the first line of its goal. */
+export function planTitle(title: string, goal: string) {
+  if (!isBareStarterTitle(title)) return title
+  const line = firstGoalLine(goal)
+  if (!line) return title
+  const short = line.length <= GOAL_TITLE_LENGTH ? line : `${line.slice(0, GOAL_TITLE_LENGTH).replace(/\s+\S*$/, '')}…`
+  return `${title.trim()} ${short}`
+}
+
 /** What the board already has, for checking a proposal's references to it. */
 export interface BoardRefs {
   /** Its epics' titles (matched case-insensitively). */
@@ -80,6 +135,17 @@ export function proposalProblems(proposal: PlanProposal, board?: BoardRefs): str
   const ticketNumbers = new Set(board?.ticketNumbers)
   for (const ticket of proposal.tickets) {
     const { key } = ticket
+    if (ticket.repeat) {
+      if (ticket.parent !== null) {
+        problems.push(`${key} repeats, so it can't be a sub-ticket: leave out its \`parent\` or its \`repeat\``)
+      }
+      const subtickets = proposal.tickets.filter((other) => other.parent === key).map((other) => other.key)
+      if (subtickets.length) {
+        problems.push(
+          `${key} repeats, so it can't have sub-tickets: leave out its \`repeat\`, or the \`parent\` of ${subtickets.join(', ')}`,
+        )
+      }
+    }
     if (ticket.epic !== null && !epicKeys.has(ticket.epic)) {
       const title = ticket.epic.toLowerCase()
       if (board && !epicTitles.has(title) && !planEpicTitles.has(title)) {
@@ -217,7 +283,14 @@ const TICKET_FIELDS = [
   'estimate',
   'agentModel',
   'agentEffort',
+  'repeat',
 ] as const satisfies readonly (keyof PlanTicket)[]
+
+/** A ticket's field as it compares between revisions: left out is the same as null, here and as a repeat's `end`. */
+function fieldValue(ticket: PlanTicket, field: (typeof TICKET_FIELDS)[number]) {
+  if (field === 'repeat' && ticket.repeat) return JSON.stringify({ ...ticket.repeat, end: ticket.repeat.end ?? null })
+  return JSON.stringify(ticket[field] ?? null)
+}
 
 export function proposalChanges(before: PlanProposal, after: PlanProposal): ProposalChanges {
   const old = new Map(before.tickets.map((ticket) => [ticket.key, ticket]))
@@ -226,7 +299,7 @@ export function proposalChanges(before: PlanProposal, after: PlanProposal): Prop
   for (const ticket of after.tickets) {
     const previous = old.get(ticket.key)
     if (!previous) continue
-    const fields = TICKET_FIELDS.filter((field) => JSON.stringify(previous[field]) !== JSON.stringify(ticket[field]))
+    const fields = TICKET_FIELDS.filter((field) => fieldValue(previous, field) !== fieldValue(ticket, field))
     if (fields.length) changed.push({ key: ticket.key, fields })
   }
   return {
