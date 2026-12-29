@@ -12,8 +12,7 @@
 - **Attachments**: screenshots, screen recordings and any other files (archives, logs) on tickets (upload, drag and
   drop or paste); screenshots and recordings are shown in the ticket and its activity, other files are downloads
 - **Pull request workflow**: agents submit tickets for review with their GitHub pull request; tickets only enter
-  Done once the pull request is merged and move there automatically when it is. Questions (tickets tagged
-  `question`) are answered in a comment instead, and you close them yourself by moving them to Done
+  Done once the pull request is merged and move there automatically when it is. Questions are the exception (see **Ask**)
 - **Checks**: a pull request's card shows whether its checks pass, from GitHub Actions or other CI; hover the icon to
   see which fail, and the ticket lists the failing checks with links and an excerpt of why they failed
 - **Sub-tickets**: agents split a big ticket into sub-tickets that link back to it; its card shows how many are done,
@@ -26,6 +25,11 @@
 - **Plans and approval**: agents post a short plan with a size estimate (S, M or L) when they start a ticket;
   optionally, per board, tickets estimated at a given size or larger wait for you to approve the plan on the ticket
   before the agent spends more tokens on them
+- **Ask**: the Ask tab of the New ticket dialog files a question about the repository (a ticket tagged `question`),
+  with the model and effort you pick. The agent only reads: it answers in a comment, with links to the files it used
+  (`path:line` on a board with a local repository), and opens no pull request. The ticket reads as a conversation:
+  comment to ask a follow-up, which the agent answers in the same session. Its card says **Answered**, and **Done**
+  closes it. **Make ticket** and **Make plan** on an answer open the create dialog filled in with it
 - **Plan mode**: describe a goal (the Plan side of the New ticket dialog, or `P` on the board) and the agent reads the
   repository and drafts a plan: a write-up of the approach plus the epics, tags, tickets (with checklists, model and
   effort), sub-tickets and blockers it would take. Plans sit in their own violet lane before the columns, as folded

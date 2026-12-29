@@ -164,7 +164,7 @@ local repository, the pull request is a local one on the board instead (see [Loc
 
 **Questions are read-only and need no pull request.** A ticket tagged `question` (and without a pull request) asks for
 an answer, not a change. Research it in the repository: change no files, make no branches, commits or pushes, open no
-pull request, and post no plan or estimate. The agent loop drops whatever such a run leaves in the checkout. If the
+pull request, and post no plan or estimate. In a dedicated clone, the agent loop drops whatever such a run leaves in the checkout. If the
 ticket also asks for a change, say in the answer what you would change. Submit it with the answer as the comment
 (markdown) and no `pullRequest` (`{"agent":"<you>","comment":"<the answer>"}`). A person reads it and closes the ticket.
 

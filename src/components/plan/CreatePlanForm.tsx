@@ -20,6 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useStoredState } from '@/hooks/use-stored-state'
 import { api, errorMessage } from '@/lib/api'
+import type { CreatePrefill } from '@/lib/create-prefill'
 import { formatModel } from '@/lib/format'
 import { storageKeys } from '@/lib/storage'
 import { useBoardContext } from '../board/board-context'
@@ -31,11 +32,17 @@ interface PlanDefaults {
   agentEffort: AgentEffort | null
 }
 
+interface CreatePlanFormProps {
+  prefill?: CreatePrefill['plan']
+  onDone: () => void
+  onCreated: (plan: Plan) => void
+}
+
 /**
  * A new plan: a goal for the board's agent to turn into epics, tickets, tags and blockers. Nothing goes on the board
  * until someone approves the plan.
  */
-export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCreated: (plan: Plan) => void }) {
+export function CreatePlanForm({ prefill, onDone, onCreated }: CreatePlanFormProps) {
   const { detail, columnsById } = useBoardContext()
   const [defaults, setDefaults] = useStoredState<PlanDefaults>(storageKeys.planDefaults, {
     granularity: 'balanced',
@@ -43,8 +50,8 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
     agentEffort: null,
   })
   const titleInput = useRef<HTMLInputElement>(null)
-  const [title, setTitle] = useState('')
-  const [goal, setGoal] = useState('')
+  const [title, setTitle] = useState(prefill?.title ?? '')
+  const [goal, setGoal] = useState(prefill?.goal ?? '')
   const [granularity, setGranularity] = useState<PlanGranularity>(defaults.granularity)
   const [columnId, setColumnId] = useState(detail.columns[0]?.id ?? '')
   const [agentModel, setAgentModel] = useState<string | null>(defaults.agentModel)

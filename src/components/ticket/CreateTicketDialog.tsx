@@ -1,97 +1,135 @@
-import {
-  CalendarIcon,
-  ClipboardListIcon,
-  CpuIcon,
-  FileTextIcon,
-  GaugeIcon,
-  LayersIcon,
-  RepeatIcon,
-  SquareKanbanIcon,
-  TagIcon,
-  UserRoundIcon,
-} from 'lucide-react'
-import { type FormEvent, useRef, useState } from 'react'
-import {
-  AGENT_DEFAULTS,
-  type AgentEffort,
-  isClaudeModel,
-  type Plan,
-  type Priority,
-  TICKET_TEMPLATES,
-} from '@shared/domain'
-import { EpicChip } from '@/components/common/EpicChip'
-import { PriorityIcon } from '@/components/common/PriorityIcon'
-import { ColorDot, TagChip } from '@/components/common/TagChip'
-import { UserAvatar } from '@/components/common/UserAvatar'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Kbd } from '@/components/ui/kbd'
-import { formatDueDate } from '@/lib/format'
-import { PRIORITY_LABELS } from '@/lib/priority'
-import { formatSchedule, type RepeatSetting } from '@/lib/repeat'
+import { ClipboardListIcon, type LucideIcon, MessageCircleQuestionIcon, SquareKanbanIcon } from 'lucide-react'
+import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import type { Plan } from '@shared/domain'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import type { CreatePrefill } from '@/lib/create-prefill'
 import { cn } from '@/lib/utils'
-import { useBoardContext } from '../board/board-context'
 import { CreatePlanForm } from '../plan/CreatePlanForm'
-import { AgentSuggestionButton } from './AgentSuggestionButton'
-import { DescriptionEditor } from './DescriptionEditor'
-import {
-  AssigneePicker,
-  ColumnPicker,
-  DueDatePicker,
-  EffortPicker,
-  EpicPicker,
-  ModelPicker,
-  PriorityPicker,
-  TagPicker,
-  TemplatePicker,
-} from './pickers'
-import { RepeatPicker } from './RepeatPicker'
+import { CreateAskForm } from './CreateAskForm'
+import { CreateTicketForm } from './CreateTicketForm'
 
-export type CreateMode = 'ticket' | 'plan'
+/** What a tab's form gets from the dialog. */
+interface CreateFormContext {
+  /** Closes the dialog. */
+  onDone: () => void
+  /** Closes the dialog, then runs `open` to show what was created, once the dialog is gone. */
+  onCreated: (open: () => void) => void
+  /** The epic a new item starts in. */
+  initialEpicId: string | null
+  /** What the form starts filled in with, if the dialog was opened on its tab with something. */
+  prefill?: CreatePrefill
+  /** The dialog's callers' ways to open what a tab created. */
+  openTicket: (ticketId: string) => void
+  openPlan: (plan: Plan) => void
+}
+
+interface CreateTab {
+  value: string
+  label: string
+  icon: LucideIcon
+  title?: string
+  /** The tab's look while it is selected. */
+  activeClassName: string
+  dialogClassName?: string
+  render: (context: CreateFormContext) => ReactNode
+}
+
+/** The dialog's tabs, in the order of the switch. `render` is used as a component. */
+const CREATE_TABS = [
+  {
+    value: 'ticket',
+    label: 'Ticket',
+    icon: SquareKanbanIcon,
+    activeClassName: 'bg-background text-foreground shadow-xs',
+    render: ({ initialEpicId, prefill, onDone, onCreated, openTicket }) => (
+      <CreateTicketForm
+        prefill={prefill?.ticket}
+        initialEpicId={initialEpicId}
+        onDone={onDone}
+        onCreated={(ticketId) => onCreated(() => openTicket(ticketId))}
+      />
+    ),
+  },
+  {
+    value: 'plan',
+    label: 'Plan',
+    icon: ClipboardListIcon,
+    title: 'The agent drafts epics, tickets, tags and blockers for you to approve',
+    activeClassName: 'bg-violet-600 text-white shadow-xs hover:text-white',
+    dialogClassName: 'border-violet-500/40',
+    render: ({ prefill, onDone, onCreated, openPlan }) => (
+      <CreatePlanForm prefill={prefill?.plan} onDone={onDone} onCreated={(plan) => onCreated(() => openPlan(plan))} />
+    ),
+  },
+  {
+    value: 'ask',
+    label: 'Ask',
+    icon: MessageCircleQuestionIcon,
+    title: 'The agent answers a question about the repository, without changing code',
+    activeClassName: 'bg-background text-foreground shadow-xs',
+    render: ({ onDone, onCreated, openTicket }) => (
+      <CreateAskForm onDone={onDone} onCreated={(ticketId) => onCreated(() => openTicket(ticketId))} />
+    ),
+  },
+] as const satisfies readonly CreateTab[]
+
+export type CreateMode = (typeof CREATE_TABS)[number]['value']
+
+const tabs: readonly (CreateTab & { value: CreateMode })[] = CREATE_TABS
+
+/** What the dialog is opened as: the tab it starts on, and what that tab starts filled in with. */
+export interface CreateRequest {
+  mode: CreateMode
+  prefill?: CreatePrefill
+}
 
 interface CreateTicketDialogProps {
-  /** What the dialog creates, while it is open: a ticket, or a plan of tickets for the agent to draft. */
-  open: CreateMode | null
-  onOpenChange: (open: CreateMode | null) => void
+  /** What the dialog creates, while it is open. */
+  open: CreateRequest | null
+  onClose: () => void
   onCreated: (ticketId: string) => void
   onPlanCreated: (plan: Plan) => void
   /** The epic the new ticket starts in, e.g. the one the board is filtered to. */
   epicId?: string | null
 }
 
-/** Switches the dialog between a new ticket and a new plan. */
+/** Switches what the dialog creates. Arrow keys, Home and End move between the tabs. */
 function ModeSwitch({ mode, onChange }: { mode: CreateMode; onChange: (mode: CreateMode) => void }) {
-  const options = [
-    { value: 'ticket', label: 'Ticket', icon: SquareKanbanIcon, active: 'bg-background text-foreground shadow-xs' },
-    {
-      value: 'plan',
-      label: 'Plan',
-      icon: ClipboardListIcon,
-      active: 'bg-violet-600 text-white shadow-xs',
-    },
-  ] as const
+  const buttons = useRef<(HTMLButtonElement | null)[]>([])
+
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = {
+      ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key]
+    if (next === undefined) return
+    event.preventDefault()
+    // The new tab's form focuses its own title as it mounts; take the focus back, so the arrows keep working.
+    flushSync(() => onChange(tabs[next].value))
+    buttons.current[next]?.focus()
+  }
+
   return (
     <div role="tablist" aria-label="Create" className="inline-flex rounded-lg bg-muted p-0.5">
-      {options.map(({ value, label, icon: Icon, active }) => (
+      {tabs.map(({ value, label, icon: Icon, title, activeClassName }, index) => (
         <button
           key={value}
+          ref={(element) => {
+            buttons.current[index] = element
+          }}
           type="button"
           role="tab"
           aria-selected={mode === value}
-          title={value === 'plan' ? 'The agent drafts epics, tickets, tags and blockers for you to approve' : undefined}
+          tabIndex={mode === value ? 0 : -1}
+          title={title}
           onClick={() => onChange(value)}
+          onKeyDown={(event) => onKeyDown(event, index)}
           className={cn(
             'flex h-6 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground',
-            mode === value && active,
-            mode === value && value === 'plan' && 'hover:text-white',
+            mode === value && activeClassName,
           )}
         >
           <Icon className="size-3.5" />
@@ -104,247 +142,54 @@ function ModeSwitch({ mode, onChange }: { mode: CreateMode; onChange: (mode: Cre
 
 export function CreateTicketDialog({
   open,
-  onOpenChange,
+  onClose,
   onCreated,
   onPlanCreated,
   epicId = null,
 }: CreateTicketDialogProps) {
-  const created = useRef<{ ticketId: string } | { plan: Plan } | null>(null)
-  const [mode, setMode] = useState<CreateMode>(open ?? 'ticket')
+  /** Opens what was just created. */
+  const openCreated = useRef<(() => void) | null>(null)
+  const [mode, setMode] = useState<CreateMode>(open?.mode ?? tabs[0].value)
   // Each time it opens, it starts as what it was opened for.
   const [openedAs, setOpenedAs] = useState(open)
   if (open !== openedAs) {
     setOpenedAs(open)
-    if (open) setMode(open)
+    if (open) setMode(open.mode)
   }
+  const tab = tabs.find(({ value }) => value === mode)!
+  // A module-level component per tab, so switching tabs starts its form fresh.
+  const Form = tab.render
 
   return (
-    <Dialog open={!!open} onOpenChange={(next) => onOpenChange(next ? mode : null)}>
+    <Dialog open={!!open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
-        className={cn('gap-0 p-0 sm:max-w-2xl', mode === 'plan' && 'border-violet-500/40')}
+        className={cn('gap-0 p-0 sm:max-w-2xl', tab.dialogClassName)}
         onCloseAutoFocus={(event) => {
           // Open what was created only once this dialog is gone; returning focus first would dismiss it.
-          const done = created.current
-          if (!done) return
+          const show = openCreated.current
+          if (!show) return
           event.preventDefault()
-          created.current = null
-          if ('plan' in done) onPlanCreated(done.plan)
-          else onCreated(done.ticketId)
+          openCreated.current = null
+          show()
         }}
       >
         <div className="px-5 pt-4">
           <ModeSwitch mode={mode} onChange={setMode} />
         </div>
-        {open && mode === 'ticket' && (
-          <CreateTicketForm
+        {open && (
+          <Form
             initialEpicId={epicId}
-            onDone={() => onOpenChange(null)}
-            onCreated={(ticketId) => {
-              created.current = { ticketId }
-              onOpenChange(null)
+            prefill={open.prefill}
+            onDone={onClose}
+            onCreated={(show) => {
+              openCreated.current = show
+              onClose()
             }}
-          />
-        )}
-        {open && mode === 'plan' && (
-          <CreatePlanForm
-            onDone={() => onOpenChange(null)}
-            onCreated={(plan) => {
-              created.current = { plan }
-              onOpenChange(null)
-            }}
+            openTicket={onCreated}
+            openPlan={onPlanCreated}
           />
         )}
       </DialogContent>
     </Dialog>
-  )
-}
-
-interface CreateTicketFormProps {
-  initialEpicId: string | null
-  onDone: () => void
-  onCreated: (ticketId: string) => void
-}
-
-function CreateTicketForm({ initialEpicId, onDone, onCreated }: CreateTicketFormProps) {
-  const { detail, actions, columnsById, tagsById, epicsById } = useBoardContext()
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [columnId, setColumnId] = useState(detail.columns[0]?.id ?? '')
-  const [priority, setPriority] = useState<Priority>('none')
-  const [assignee, setAssignee] = useState<string | null>(null)
-  const [dueDate, setDueDate] = useState<string | null>(null)
-  const [repeat, setRepeat] = useState<RepeatSetting | null>(null)
-  const [tagIds, setTagIds] = useState<string[]>([])
-  const [epicId, setEpicId] = useState<string | null>(initialEpicId)
-  const [agentEffort, setAgentEffort] = useState<AgentEffort | null>(null)
-  const [agentModel, setAgentModel] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const column = columnsById.get(columnId)
-  const epic = epicId ? epicsById.get(epicId) : undefined
-
-  const applyTemplate = async (template: (typeof TICKET_TEMPLATES)[number]) => {
-    setDescription(template.description)
-    setAgentEffort(template.agentEffort)
-    // The templates' models are Claude's, which a board's agent on another model (through an endpoint) can't run.
-    setAgentModel(isClaudeModel(detail.board.agentModel ?? AGENT_DEFAULTS.model) ? template.agentModel : null)
-    const added: string[] = []
-    for (const tagName of template.tags) {
-      const existing = detail.tags.find((tag) => tag.name.toLowerCase() === tagName.toLowerCase())
-      const tag = existing ?? (await actions.createTag({ name: tagName }))
-      if (tag) added.push(tag.id)
-    }
-    setTagIds((current) => [...new Set([...current, ...added])])
-  }
-
-  const submit = async (event?: FormEvent) => {
-    event?.preventDefault()
-    if (!title.trim() || saving) return
-    setSaving(true)
-    const ticket = await actions.createTicket({
-      title: title.trim(),
-      description,
-      column: columnId,
-      priority,
-      assignee,
-      dueDate,
-      repeat,
-      tags: tagIds,
-      epic: epicId,
-      agentEffort,
-      agentModel,
-    })
-    setSaving(false)
-    if (ticket) onCreated(ticket.id)
-  }
-
-  return (
-    <form
-      onSubmit={submit}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void submit()
-      }}
-    >
-      <DialogHeader className="sr-only">
-        <DialogTitle>New ticket</DialogTitle>
-        <DialogDescription className="sr-only">Create a ticket on {detail.board.name}</DialogDescription>
-      </DialogHeader>
-      <div className="grid gap-2 px-5 py-3">
-        <Input
-          autoFocus
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          placeholder="Ticket title"
-          aria-label="Title"
-          className="h-auto border-0 bg-transparent! px-0 text-lg font-semibold shadow-none focus-visible:ring-0"
-        />
-        <DescriptionEditor
-          value={description}
-          onChange={setDescription}
-          className="-mx-3 max-h-[45dvh] overflow-y-auto"
-        />
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          <TemplatePicker onApply={applyTemplate}>
-            <Button type="button" variant="outline" size="sm">
-              <FileTextIcon />
-              Template
-            </Button>
-          </TemplatePicker>
-          <ColumnPicker value={columnId} onChange={setColumnId}>
-            <Button type="button" variant="outline" size="sm">
-              {column && <ColorDot color={column.color} />}
-              {column?.name}
-            </Button>
-          </ColumnPicker>
-          <PriorityPicker value={priority} onChange={setPriority}>
-            <Button type="button" variant="outline" size="sm">
-              <PriorityIcon priority={priority} />
-              {PRIORITY_LABELS[priority]}
-            </Button>
-          </PriorityPicker>
-          <AssigneePicker value={assignee} onChange={setAssignee}>
-            <Button type="button" variant="outline" size="sm">
-              {assignee ? <UserAvatar name={assignee} size="xs" /> : <UserRoundIcon />}
-              {assignee ?? 'Assignee'}
-            </Button>
-          </AssigneePicker>
-          <DueDatePicker value={dueDate} onChange={setDueDate}>
-            <Button type="button" variant="outline" size="sm">
-              <CalendarIcon />
-              {dueDate ? formatDueDate(dueDate) : 'Due date'}
-            </Button>
-          </DueDatePicker>
-          <RepeatPicker value={repeat} onChange={setRepeat}>
-            <Button type="button" variant="outline" size="sm">
-              <RepeatIcon />
-              {repeat ? formatSchedule(repeat.schedule) : 'Repeat'}
-            </Button>
-          </RepeatPicker>
-          <TagPicker value={tagIds} repeats={repeat !== null} onChange={setTagIds}>
-            <Button type="button" variant="outline" size="sm" className="h-auto min-h-7 flex-wrap">
-              {tagIds.length ? (
-                tagIds.flatMap((tagId) => tagsById.get(tagId) ?? []).map((tag) => <TagChip key={tag.id} tag={tag} />)
-              ) : (
-                <>
-                  <TagIcon />
-                  Tags
-                </>
-              )}
-            </Button>
-          </TagPicker>
-          <EpicPicker value={epicId} onChange={setEpicId}>
-            <Button type="button" variant="outline" size="sm">
-              {epic ? (
-                <EpicChip epic={epic} className="-mx-1" />
-              ) : (
-                <>
-                  <LayersIcon />
-                  Epic
-                </>
-              )}
-            </Button>
-          </EpicPicker>
-          {(detail.board.agentEnabled || agentEffort) && (
-            <EffortPicker value={agentEffort} onChange={setAgentEffort}>
-              <Button type="button" variant="outline" size="sm">
-                <GaugeIcon />
-                {agentEffort ?? `Board default (${detail.board.agentEffort ?? AGENT_DEFAULTS.effort})`}
-              </Button>
-            </EffortPicker>
-          )}
-          {(detail.board.agentEnabled || agentModel) && (
-            <ModelPicker value={agentModel} onChange={setAgentModel}>
-              <Button type="button" variant="outline" size="sm">
-                <CpuIcon />
-                {agentModel ?? `Board default (${detail.board.agentModel ?? AGENT_DEFAULTS.model})`}
-              </Button>
-            </ModelPicker>
-          )}
-          {detail.board.agentEnabled && (
-            <AgentSuggestionButton
-              title={title}
-              description={description}
-              tagIds={tagIds}
-              agentModel={agentModel}
-              agentEffort={agentEffort}
-              onApply={(model, effort) => {
-                setAgentModel(model)
-                setAgentEffort(effort)
-              }}
-            />
-          )}
-        </div>
-      </div>
-      <DialogFooter className="m-0 items-center rounded-b-xl px-5 py-3">
-        <span className="mr-auto hidden text-xs text-muted-foreground sm:inline">
-          <Kbd>⌘</Kbd> <Kbd>↵</Kbd> to create
-        </span>
-        <Button type="button" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!title.trim() || saving}>
-          Create ticket
-        </Button>
-      </DialogFooter>
-    </form>
   )
 }

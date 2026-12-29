@@ -23,6 +23,7 @@ import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { PullRequestAnchor } from '@/components/common/PullRequestAnchor'
 import { PullRequestIcon } from '@/components/common/PullRequestIcon'
 import { EpicChip } from '@/components/common/EpicChip'
+import { QuestionBadge } from '@/components/common/QuestionBadge'
 import { RepeatBadge } from '@/components/common/RepeatBadge'
 import { TagChip } from '@/components/common/TagChip'
 import { UserAvatar } from '@/components/common/UserAvatar'
@@ -31,6 +32,7 @@ import { outsideAgent, outsideAgentNote } from '@/lib/board-view'
 import { COST_NOTE, dueState, formatDueDate, formatModel, formatUsage, formatUsageShort, ticketRef } from '@/lib/format'
 import { checklistProgress } from '@/lib/markdown'
 import { CONFLICTS_HINT } from '@/lib/pull-request'
+import { isConversation } from '@/lib/question'
 import { cn } from '@/lib/utils'
 import { isRepeatingTag, ticketRepeatStatus } from '@/lib/workflow'
 import { useBoardContext } from './board-context'
@@ -87,7 +89,9 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
     ticket.estimate ||
     ticket.agentModel ||
     ticket.agentEffort ||
-    ticket.approval === 'pending'
+    ticket.approval === 'pending' ||
+    // What `QuestionBadge` has something to say about.
+    (isConversation(detail, ticket) && (ticket.run || ticket.columnId === detail.board.reviewColumnId))
   const canMerge =
     !overlay &&
     !selecting &&
@@ -143,6 +147,7 @@ export function TicketCard({ ticket, overlay, selecting, selected }: TicketCardP
             </span>
           )}
           <WaitingBadge ticket={ticket} />
+          <QuestionBadge ticket={ticket} />
           {ticket.estimate && (
             <span
               className="rounded-sm border px-1 font-medium leading-4"
