@@ -719,6 +719,19 @@ describe('waking the agent up', () => {
     assert.deepEqual(await wakes(() => move(idea, 'Review', 'person')), [])
   })
 
+  test('unassigning a ticket where the agent claims from wakes it up', async () => {
+    const release = (ticket: Ticket, moveTo?: string) =>
+      call('POST', `/tickets/${ticket.id}/release`, { agent: 'person', moveTo })
+    const held = await addTicket({ title: 'Held', column: 'Todo', assignee: 'person' })
+    assert.deepEqual(await wakes(() => release(held)), [boardId])
+    await call('PATCH', `/tickets/${held.id}`, { assignee: 'person' })
+    assert.deepEqual(await wakes(() => call('PATCH', `/tickets/${held.id}`, { assignee: null })), [boardId])
+    const busy = await addTicket({ title: 'Busy', column: 'Review', assignee: 'person' })
+    assert.deepEqual(await wakes(() => release(busy, 'Todo')), [boardId])
+    const kept = await addTicket({ title: 'Kept', column: 'Review', assignee: 'person' })
+    assert.deepEqual(await wakes(() => release(kept)), [])
+  })
+
   test('a change that fails wakes nobody up', async () => {
     const ticket = await claimed()
     await move(ticket, 'Review', 'person')

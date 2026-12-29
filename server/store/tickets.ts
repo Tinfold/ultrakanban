@@ -635,6 +635,7 @@ function assign(ticket: Ticket, assignee: string | null, actor: string) {
   if (!assignee && ticket.approval === 'pending') sql.run('UPDATE tickets SET approval = NULL WHERE id = ?', ticket.id)
   if (ticket.assignee) logActivity(ticket.id, actor, 'released', { assignee: ticket.assignee })
   if (assignee) logActivity(ticket.id, actor, 'claimed', { assignee })
+  else wakeForClaimable(ticket.boardId, getColumn(ticket.columnId).name, null)
 }
 
 /**
@@ -1004,7 +1005,8 @@ export function releaseTicket(id: string, input: ReleaseTicketInput): Ticket {
   if (!input.force) assertHeldBy(ticket, input.agent)
   touchBoard(ticket.boardId)
   assign(ticket, null, input.agent)
-  if (input.moveTo) relocate(ticket, input.moveTo, undefined, input.agent)
+  // Read again, as an unassigned ticket moved to where it can be claimed wakes the agent up.
+  if (input.moveTo) relocate(getTicket(id), input.moveTo, undefined, input.agent)
   bumpVersion(id)
   return getTicket(id)
 }

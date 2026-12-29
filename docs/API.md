@@ -1526,7 +1526,9 @@ anyone but that agent: a comment, an approved plan (`POST /tickets/:ticketId/app
 don't count: its assignee name, the agent's name before the first `/`, its loop's `<agent>-loop` and its other
 workers' `<agent>/...`. It also sends one for fixing conflicts (`POST /boards/:boardId/fix-conflicts`), stopping a run
 (`POST /tickets/:ticketId/stop`), clearing build output (`POST /boards/:boardId/agent-cleanup`), and for plans: a new
-one, feedback sent on one, retrying one, and stopping a run on one. Each change sends
+one, feedback sent on one, retrying one, and stopping a run on one. A ticket that is then
+there to claim sends one too: unassigned (created, moved, released or unassigned there) in `Todo`, or in `Backlog` on a
+board whose agent works it. Each change sends
 at most one per board, and only once it is committed.
 
 ## Examples
