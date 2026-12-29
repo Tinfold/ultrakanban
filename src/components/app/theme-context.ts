@@ -4,6 +4,8 @@ export type Theme = 'light' | 'dark' | 'system'
 
 export interface ThemeContextValue {
   theme: Theme
+  /** The theme shown: `theme`, or the operating system's if that is `system`. */
+  resolvedTheme: 'light' | 'dark'
   setTheme: (theme: Theme) => void
 }
 

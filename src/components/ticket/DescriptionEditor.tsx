@@ -1,11 +1,10 @@
-import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
-import { EditorContent, Extension, InputRule, useEditor } from '@tiptap/react'
-import { StarterKit } from '@tiptap/starter-kit'
+import { type Editor, EditorContent, Extension, InputRule, useEditor } from '@tiptap/react'
 import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { CodeBlockWithCopy } from './code-block'
+import { descriptionContent } from './description-extensions'
 import { EditorToolbar } from './EditorToolbar'
 
 /** Typing `[ ] ` or `[x] ` at the start of a bullet item (or paragraph) turns it into a checklist item. */
@@ -26,6 +25,9 @@ const ChecklistShortcut = Extension.create({
     ]
   },
 })
+
+/** The editor's text, without the empty paragraph TipTap keeps after a block at the end, to click into. */
+const markdownOf = (editor: Editor) => editor.getMarkdown().replace(/\n+$/, '')
 
 interface DescriptionEditorProps {
   /** Markdown. */
@@ -48,15 +50,11 @@ export function DescriptionEditor({
   hasUnsavedEdits,
   className,
 }: DescriptionEditorProps) {
+  // What the editor last held: TipTap adds that empty paragraph on the first click, which is no edit to save.
+  const lastMarkdown = useRef<string>(null)
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({
-        link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
-        codeBlock: false,
-      }),
-      CodeBlockWithCopy,
-      TaskList,
-      TaskItem.configure({ nested: true }),
+      ...descriptionContent(CodeBlockWithCopy),
       ChecklistShortcut,
       Placeholder.configure({ placeholder: 'Add a description…' }),
       Markdown,
@@ -66,7 +64,12 @@ export function DescriptionEditor({
     autofocus: false,
     shouldRerenderOnTransaction: false,
     editorProps: { attributes: { class: 'prose-ticket min-h-28 px-3 py-2.5 text-base outline-none md:text-sm' } },
-    onUpdate: ({ editor }) => onChange(editor.getMarkdown()),
+    onUpdate: ({ editor }) => {
+      const markdown = markdownOf(editor)
+      if (markdown === lastMarkdown.current) return
+      lastMarkdown.current = markdown
+      onChange(markdown)
+    },
     onBlur: () => onBlur?.(),
   })
 
@@ -80,9 +83,11 @@ export function DescriptionEditor({
   useEffect(() => {
     // Effects can run again for an editor TipTap has destroyed; its replacement runs them too.
     if (editor.isDestroyed || hasUnsavedEditsRef.current?.()) return
-    if (editor.getMarkdown() !== value) {
+    lastMarkdown.current = markdownOf(editor)
+    if (lastMarkdown.current !== value) {
       if (editor.isFocused) return
       editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false })
+      lastMarkdown.current = markdownOf(editor)
     }
     onSyncRef.current?.(value)
   }, [editor, value])

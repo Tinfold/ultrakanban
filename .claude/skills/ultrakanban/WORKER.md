@@ -20,6 +20,8 @@ name as `agent`. Your ticket is already claimed and in progress. Work only that 
   it `blocked` for something off the board) with `PATCH /api/tickets/$TICKET` and `ifVersion`, comment why, and release
   it: `POST /api/tickets/$TICKET/release` with `{"agent":"$ME","moveTo":"<column it came from>"}`.
 - Keep your context small: search before reading, trim JSON with `jq`, print only failures of long output.
+- Plans, comments and pull request descriptions render `mermaid` blocks. Most need none: add a small one (flowchart,
+  sequence, state or ER) only for what text can't explain, never as decoration, and keep the text clear without it.
 
 ## Read the ticket
 

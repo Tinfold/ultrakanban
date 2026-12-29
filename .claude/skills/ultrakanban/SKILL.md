@@ -39,6 +39,10 @@ agents can work the same board safely.
   repository's `scripts/install-services.sh` installed): it runs `scripts/agent-loop.sh` outside Claude Code, which
   starts a new short-lived `claude -p` for each ticket it claims and each time one of its tickets gets feedback.
   Don't use `/loop` or a long-lived orchestrator session for this.
+- **Diagrams, sparingly.** Plans, comments and pull request descriptions render `mermaid` blocks, but most need none.
+  Add one only for what text can't explain (a flow with branches, how parts talk, states, how data is related), never as
+  decoration or to repeat a list. Keep it small, a common type (flowchart, sequence, state, ER) so GitHub renders it
+  too, and the text clear without it.
 - **Read before you write.** Ticket comments and pull request review comments are how humans steer you.
 - **Read again before you finish.** People often comment while you work. Just before you submit a ticket for review
   or post your closing comment, read its activity again (and, if it has one, the pull request's comments) and handle
@@ -456,6 +460,8 @@ change no code while planning: read the repository as much as you need, nothing 
 - The **body** is what people comment on, block by block: the approach and why, decisions and the alternatives you
   ruled out, risks, the order of work, and what is out of scope. Keep it to short paragraphs and lists, one idea
   each, and don't repeat the tickets' descriptions in it: the board shows the tickets beside it.
+- The body may have a small `mermaid` diagram (flowchart, sequence, state, ER) where text can't show it, such as a
+  branching flow. Most plans need none: don't add one as decoration or to repeat a list, and make the text clear without it.
 - Reply to every comment in `feedback` (`replies`), resolving it when you did what it asks. When something is
   unclear, don't wait: post a complete plan on your best assumptions, and put what you need answered in `questions`.
 - A proposal that doesn't hold up is turned down with 400 `invalid_proposal`, and `error.details.problems` lists
