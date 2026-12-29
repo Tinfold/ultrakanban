@@ -263,6 +263,9 @@ $(date -d "@$model_paused_until" '+%F %T') for $model usage"
       model_held[$id]=$model_paused_until
       continue
     fi
+    if reserve_hold "$model" >/dev/null; then
+      continue
+    fi
     unset 'model_held[$id]'
     adopt "$id" "$number" "$holder" "$version" || continue
     items=$(jq -r '.items | map(.text) | join("\n\n---\n\n")' <<<"$triage")
@@ -322,8 +325,11 @@ backlog_on() {
 pending_claims() {
   local files=("$STATE_DIR"/*.json)
   [[ -e ${files[0]} ]] || { echo 0; return; }
-  jq -s --argjson paused "$(paused_models)" \
-    'map(select(type == "object" and .claim == true and (.heldFor as $m | any($paused[]; . == $m) | not))) | length' \
+  local reserved
+  reserved=$(get /system/claude-usage 2>/dev/null | jq -c '[.modelLimitsReached[]?.label | ascii_downcase
+    | [splits("[^a-z]+")][] | select(IN("fable", "opus", "sonnet", "haiku"))]' 2>/dev/null)
+  jq -s --argjson paused "$(paused_models)" --argjson reserved "${reserved:-[]}" \
+    'map(select(type == "object" and .claim == true and (.heldFor as $m | any(($paused + $reserved)[]; . == $m) | not))) | length' \
     "${files[@]}" 2>/dev/null || echo 0
 }
 

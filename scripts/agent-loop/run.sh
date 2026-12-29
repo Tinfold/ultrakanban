@@ -40,11 +40,14 @@ def summary:
 JQ
 read -r -d '' RUN_SUMMARY <<'JQ'
 reduce (inputs | . as $line | try fromjson catch $line) as $event (
-  {result: null, text: null, output: [], turns: 0, message: null, steps: [], failed: {}};
+  {result: null, text: null, output: [], turns: 0, message: null, steps: [], failed: {}, rejected: null};
   if ($event | type) == "string" then
     if ($event | test("^\\s*[{\\[]|^\\s*$") | not) and (.output | length) < 50 then .output += [$event] else . end
   elif ($event | type) != "object" then .
   elif $event.type == "result" then .result = $event
+  # The usage limit that turned the latest request down, if one did.
+  elif $event.type == "rate_limit_event" then
+    .rejected = ($event.rate_limit_info | if .status == "rejected" then . else null end)
   elif $event.type == "assistant" and $event.parent_tool_use_id == null then
     (if $event.message.id != .message then .turns += 1 | .message = $event.message.id else . end)
     | reduce ($event.message.content // [] | .[] | objects) as $block (.;
@@ -280,6 +283,12 @@ watch_run() {
     fi
     ((due)) || continue
     checked=$SECONDS
+    if reason=$(reserve_hold "$model"); then
+      printf 'reserve\t%s\n' "$reason" >"$file"
+      log "ticket $id: usage reserve reached ($reason); suspending its run"
+      kill -TERM "$pid"
+      return
+    fi
     [[ -n $idle ]] || idle=$(idle_columns) || { idle=; continue; }
     reason=$(stop_reason "$id" "$idle") || continue
     printf '%s\n' "$reason" >"$file"
@@ -514,6 +523,8 @@ run_outcome() {
     echo stopped
   elif [[ -n $stopping ]]; then
     echo loop_stopped
+  elif [[ -n $claude_suspended ]]; then
+    echo usage_limit
   elif (($1 == 124)); then
     echo timed_out
   elif (($1 > 128)); then
@@ -608,8 +619,9 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
   stop_leftovers "$id" "$run"
   running= watcher=
   IFS=$'\t' read -r kind reason <"$stopped"
-  claude_stopped= claude_stop_requested=
+  claude_stopped= claude_stop_requested= claude_suspended=
   case $kind in
+    reserve) claude_suspended=$reason ;;
     taken) claude_stopped=$reason ;;
     requested) claude_stop_requested=$reason ;;
   esac
@@ -621,6 +633,7 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
   # The final message, or what claude printed instead of JSON when it couldn't run (e.g. an error about its options).
   claude_result=$(jq -r 'if .result then .result.result // empty else .output // [] | join("\n") end' <<<"$summary")
   claude_subtype=$(jq -r '.result.subtype // empty' <<<"$summary")
+  [[ -n $kind || -n $stopping ]] || note_rejected "$id" "$summary"
   printf '%s\n' "$claude_result"
   if totals=$(jq -c '.result // empty' <<<"$summary" | jq -ce --arg agent "$worker" \
     --argjson apiKey "$([[ -n $api_key_budget ]] && echo true || echo false)" "$USAGE" 2>/dev/null); then
@@ -633,6 +646,30 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
   record_run "$id" "$code" "$summary" "$usage" "$(($(date +%s%3N) - started))"
   rm -f "$output" "$errors" "$stopped"
   return "$code"
+}
+
+# Makes a run a usage limit turned down (RUN_SUMMARY's rejected) read as one, given the ticket (or nothing, for a plan)
+# and the summary: changes claude_result, and code, of the caller. Claude's messages don't all match
+# USAGE_LIMIT_PATTERN, and a run can end cleanly with its work cut short, which would leave its ticket in progress
+# with no run until someone commented on it.
+note_rejected() {
+  local limit
+  limit=$(jq -r '.rejected // empty | "\(.rateLimitType // "plan")|\(.resetsAt // "")"' <<<"$2" 2>/dev/null)
+  [[ -n $limit ]] || return 0
+  if ((code == 0)); then
+    [[ -n $1 ]] && in_progress "$1" || return 0
+    code=1
+  fi
+  grep -qiE "$USAGE_LIMIT_PATTERN" <<<"$claude_result" ||
+    claude_result="usage limit reached: $limit"$'\n'"$claude_result"
+}
+
+# Whether the ticket is still in the in-progress column with nothing to wait for: its run didn't finish it.
+in_progress() {
+  local ticket
+  ticket=$(get "/tickets/$1") || return 1
+  board | jq -e --argjson ticket "$ticket" --arg working "$IN_PROGRESS_COLUMN" '$ticket.approval != "pending"
+    and any(.columns[]; .id == $ticket.columnId and (.name | ascii_downcase) == ($working | ascii_downcase))' >/dev/null
 }
 
 new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } | tr 'A-F' 'a-f'; }
@@ -677,7 +714,8 @@ run_on_ticket() {
   # Another loop may have run out of Claude usage since this round started, or of the usage of this run's model alone
   # (see model_pause_file): the ticket then waits for it like the others on that model.
   paused && return 0
-  if model_paused "$model"; then
+  reserve_hold "" >/dev/null && return 0
+  if model_paused "$model" || reserve_hold "$model" >/dev/null; then
     update_state "$id" '.heldFor = $v' "$(model_alias "$model")"
     return 0
   fi
@@ -692,7 +730,7 @@ run_on_ticket() {
     session=
   fi
   # The result too: run_claude, which sets it, doesn't run when the checkout fails.
-  claude_stopped= claude_stop_requested= claude_subtype= claude_errors= claude_result=
+  claude_stopped= claude_stop_requested= claude_subtype= claude_suspended= claude_errors= claude_result=
   if branch=$(checkout "$branch"); then
     if [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]]; then
       printf '%s %s\n' "$id" "$(git rev-parse HEAD)" >"$(run_file)"
@@ -791,6 +829,16 @@ there is new feedback, such as a comment."
     note "$id" "Stopped the agent's run on this ticket: $claude_stopped."
     return 0
   fi
+  if [[ -n $claude_suspended ]]; then
+    # The usage reserve, not a failure: the session and work stay, and the run resumes once the reserve lifts. A
+    # model's own reserve holds only this ticket (heldFor), so others are claimed meanwhile.
+    update_state "$id" '.session.why = $v | .resume = true' "the usage reserve was reached ($claude_suspended)"
+    reserve_hold "" >/dev/null || ! alias=$(model_alias "$model") || update_state "$id" '.heldFor = $v' "$alias"
+    log "ticket $id: its run is suspended ($claude_suspended)"
+    note "$id" "Suspended this run: $claude_suspended, which reaches the usage reserve. It resumes by itself, where it \
+left off, once usage is back below the reserve."
+    return 0
+  fi
   log "claude exited with status $code on $id"
   if [[ -z $api_key_budget && $code != 124 ]] && limit=$(grep -iE -m1 "$USAGE_LIMIT_PATTERN" <<<"$claude_result") &&
     alias=$(limit_model "$limit"); then
@@ -802,7 +850,7 @@ there is new feedback, such as a comment."
     printf '%s\n' "$until" >"$(model_pause_file "$alias")"
     log "$alias usage limit reached ($limit); no runs on $alias until $(date -d "@$until" '+%F %T'), runs on other \
 models go on"
-    update_state "$id" '.session.why = "it ran out of \($v) usage" | .heldFor = $v' "$alias"
+    update_state "$id" '.session.why = "it ran out of \($v) usage" | .heldFor = $v | .resume = true' "$alias"
     note "$id" "Out of $alias usage, so this run stopped. Claude said: \"$limit\". The loop starts no runs on $alias, \
 and claims no new tickets on it, until $(date -d "@$until" '+%-I:%M%P %Z on %b %-d') (or until the board's Claude usage \
 shows it is back, if that is sooner), then resumes this one where it left off. Tickets on other models go on meanwhile; \
@@ -817,7 +865,7 @@ to have this one worked sooner, set it to another model."
     until=$(limit_reset "$limit")
     printf '%s\n' "$until" >"$API_KEY_FILE"
     log "Claude usage limit reached ($limit); runs go on the API key until $(date -d "@$until" '+%F %T')"
-    update_state "$id" '.session.why = $v' "it ran out of Claude usage; this run goes on the agents' API key instead"
+    update_state "$id" '.session.why = $v | .resume = true' "it ran out of Claude usage; this run goes on the agents' API key instead"
     note "$id" "Out of Claude usage, so this run stopped. Claude said: \"$limit\". The board lets agents go on on \
 their API key, so the next run resumes this one on it, and runs on any ticket go on the key until $(date -d "@$until" \
 '+%-I:%M%P %Z on %b %-d') (or until the board's Claude usage shows it is back, if that is sooner). Its cost is billed \
@@ -833,7 +881,7 @@ to the key's API credits."
     printf '%s\n' "$until" >"$PAUSE_FILE"
     paused_until=$until
     log "the API key is out of credits ($limit); waiting until $(date -d "@$until" '+%F %T') for Claude usage"
-    update_state "$id" '.session.why = $v' "the agents' API key ran out of credits"
+    update_state "$id" '.session.why = $v | .resume = true' "the agents' API key ran out of credits"
     note "$id" "The agents' API key is out of API credits, so this run stopped. Claude said: \"$limit\". The loop \
 starts no runs on any ticket until $(date -d "@$until" '+%-I:%M%P %Z on %b %-d'), when Claude usage is back (or sooner, \
 if the board's Claude usage shows it), then resumes this one where it left off."
@@ -845,7 +893,7 @@ if the board's Claude usage shows it), then resumes this one where it left off."
     paused_until=$(limit_reset "$limit")
     printf '%s\n' "$paused_until" >"$PAUSE_FILE"
     log "Claude usage limit reached ($limit); waiting until $(date -d "@$paused_until" '+%F %T')"
-    update_state "$id" '.session.why = $v' "it ran out of Claude usage"
+    update_state "$id" '.session.why = $v | .resume = true' "it ran out of Claude usage"
     note "$id" "Out of Claude usage, so this run stopped. Claude said: \"$limit\". The loop starts no runs on any \
 ticket until $(date -d "@$paused_until" '+%-I:%M%P %Z on %b %-d') (or until the board's Claude usage shows it is back, if \
 that is sooner), then resumes this one where it left off."

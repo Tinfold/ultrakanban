@@ -22,6 +22,7 @@ check() {
 
 log() { :; }
 use_api_key() { :; }
+reserve_hold() { return 1; }
 remove_scratch() { :; }
 note() { printf '%s\n' "$2" >"$STATE_DIR/note"; }
 run_claude() { echo ran >"$STATE_DIR/ran"; }

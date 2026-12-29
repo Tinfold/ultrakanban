@@ -37,12 +37,16 @@ export const isBareStarterTitle = (title: string) =>
 /** How much of its goal a plan's title takes at most. */
 const GOAL_TITLE_LENGTH = 80
 
-/** The first line someone wrote in a goal, without its markdown: not a heading, nor a line of a starter's template. */
-function firstGoalLine(goal: string) {
+/**
+ * The first line someone wrote in a goal, without its markdown: not a line of a starter's template, nor a heading,
+ * unless `headings`.
+ */
+function firstGoalLine(goal: string, headings = false) {
   const template = new Set(PLAN_STARTERS.flatMap((starter) => starter.goal.split('\n').map((line) => line.trim())))
   for (const line of goal.split('\n')) {
-    if (template.has(line.trim()) || /^\s*#{1,6}(\s|$)/.test(line)) continue
+    if (template.has(line.trim()) || (!headings && /^\s*#{1,6}(\s|$)/.test(line))) continue
     const text = line
+      .replace(/^\s*#{1,6}\s+/, '')
       .replace(/^\s*(?:(?:[-*+>]|\d+[.)])\s+)*(?:\[[ xX]\]\s+)?/, '')
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/\*\*|`/g, '')
@@ -52,13 +56,17 @@ function firstGoalLine(goal: string) {
   return ''
 }
 
-/** A plan's title: its own, or when that is only a starter's beginning, that with the first line of its goal. */
+/**
+ * A plan's title: its own; when it has none, the first line of its goal; when it is only a starter's beginning, that
+ * with the goal's first line.
+ */
 export function planTitle(title: string, goal: string) {
-  if (!isBareStarterTitle(title)) return title
-  const line = firstGoalLine(goal)
+  const blank = !title.trim()
+  if (!blank && !isBareStarterTitle(title)) return title
+  const line = firstGoalLine(goal) || (blank ? firstGoalLine(goal, true) : '')
   if (!line) return title
   const short = line.length <= GOAL_TITLE_LENGTH ? line : `${line.slice(0, GOAL_TITLE_LENGTH).replace(/\s+\S*$/, '')}…`
-  return `${title.trim()} ${short}`
+  return blank ? short : `${title.trim()} ${short}`
 }
 
 /** What the board already has, for checking a proposal's references to it. */

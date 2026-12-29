@@ -245,16 +245,16 @@ of it: it runs in a container, without your login.
 **Usage reserve.** Agents share your Claude plan with you, and left alone they can use up the whole week, or the
 current session just when you want to work. Set the **Usage reserve** under the Claude usage on the overview (one
 setting for the account, not per board), for the **Week**, the **Current session** or both, e.g. from 80% of the week
-and 90% of the session: once the week of all models or the current session reaches its reserve, `claim-next` hands
-out no new tickets, so every loop on every board stops claiming without any
-change to it. The loop logs it once (`not claiming new tickets: ...`, and again when it lifts) and idles; the overview
-marks each reserve on its bars and says when agents paused new tickets. A session reserve lifts when the session
-resets, within five hours. **Usage credits**, next to the reserve, says whether agents may run on your usage credits:
-by default (**Keep for me**) a limit that is used up stops claiming like a reserve at 100%; **Agents may spend them**
-lets them go on claiming, with Claude spending usage credits once a limit is reached, when they are on. Tickets the agents already hold still get runs for their feedback, on purpose: a pull
-request in review whose reviewer asks for a change shouldn't wait a week, and those runs are usually small. When the
-session or the week does run out, Claude's own limit stops them (see below). The reserve only goes by a report from
-the last 30 minutes: when the supervisor stops reporting, agents claim as usual rather than stop with it.
+and 90% of the session. Once the week of all models or the current session reaches its reserve, every agent is
+suspended: `claim-next` hands out no new tickets, runs going on are stopped (keeping their session and work), and no
+loop starts another one, for feedback either. Once usage is back below the reserve, after the limit resets or when you
+raise or remove the reserve, the suspended runs resume by themselves where they left off. A session reserve lifts when
+the session resets, within five hours. **Usage credits**, next to the reserve, says whether agents may run on your usage
+credits: by default (**Keep for me**) a limit that is used up stops them like a reserve at 100%; **Agents may spend
+them** lets them go on, with Claude spending usage credits once a limit is reached, when they are on. The reserve goes
+by the supervisor's usage report, every 5 minutes, or every minute once usage is close to the reserve, so agents can
+end up slightly past it. A report older than 30 minutes holds nothing back (except until the limit's reset, when it was
+at the reserve), so agents don't stop with a supervisor that did.
 
 **One model's usage.** A weekly limit of one model, such as Fable's or Opus's, holds back only that model: once it
 reaches the week's reserve, or is used up, `claim-next` skips tickets on that model (their own model, else the

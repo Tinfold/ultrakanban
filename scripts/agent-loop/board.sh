@@ -53,6 +53,38 @@ paused() {
 # usage ran out and the board allows that (see AgentApiKey in shared/domain.ts): the time the limit resets.
 API_KEY_FILE=$STATE_DIR/api-key-until
 
+# Where loops sharing STATE_DIR keep when the limit resets whose usage reserve holds them (see reserve_hold).
+RESERVE_FILE=$STATE_DIR/reserve-until
+
+# Whether the usage reserve holds back all work now, or work on the given model (its own weekly limit), going by the
+# board's usage report (GET /system/claude-usage). Prints the limit and how used it is. A report gone stale meanwhile
+# (e.g. the claude login expired while nothing ran) doesn't lift a hold of all work before the limit resets. Never
+# while runs go on the agents' API key (API_KEY_FILE), which spends none of the plan's usage.
+reserve_hold() {
+  local usage alias= hold resets
+  (($(read_until "$API_KEY_FILE") > $(date +%s))) && return 1
+  usage=$(get /system/claude-usage) || return 1
+  [[ -z ${1:-} ]] || alias=$(model_alias "$1") || alias=
+  hold=$(jq -r --arg alias "$alias" '
+    (.reserveReached // (if $alias == "" then null else
+        first(.modelLimitsReached[]? | select(.label | ascii_downcase | [splits("[^a-z]+")] | index([$alias]))) end))
+    // empty | "\(.label) is at \(.percent | round)%"' <<<"$usage" 2>/dev/null)
+  if [[ -n $hold ]]; then
+    resets=$(jq -r '.reserveReached.resetsAt // empty' <<<"$usage")
+    [[ -z $resets ]] || date -d "$resets" +%s >"$RESERVE_FILE" 2>/dev/null
+    printf '%s\n' "$hold"
+    return 0
+  fi
+  if (($(read_until "$RESERVE_FILE") > $(date +%s))) && jq -e '(.reserve.week // .reserve.session) != null
+    and (.limitsAt // "" | sub("\\.[0-9]+"; "") | try fromdateiso8601 catch 0) < now - 1800' \
+    <<<"$usage" >/dev/null 2>&1; then
+    echo "the last usage report was at the reserve, and there is no newer one"
+    return 0
+  fi
+  rm -f "$RESERVE_FILE"
+  return 1
+}
+
 # Where loops sharing STATE_DIR note when they last lifted the pause early (see usage_back).
 USAGE_BACK_FILE=$STATE_DIR/usage-back
 

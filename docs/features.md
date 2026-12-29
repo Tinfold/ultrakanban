@@ -61,8 +61,8 @@
   moving the pull requests stacked on it to its base first
 - **Notifications**: optionally, per board, send an ntfy, Discord or webhook message when a ticket needs you: an agent
   asks a question, CI needs someone, a plan waits for approval, a question is answered or a pull request is ready to merge
-- **Usage reserve**: keeps part of the week's Claude plan, of the current session or both for you: agents stop claiming
-  new tickets once the week or the session is used that far, shown on the overview's usage bars
+- **Usage reserve**: keeps part of the week's Claude plan, of the current session or both for you: agents suspend their work
+  once the week or the session is used that far and resume it by themselves, shown on the overview's usage bars
 - **Costs**: what agent runs cost (estimated) shows on cards, in the ticket, per board and agent on the overview, and
   per completed ticket
 - **Archived boards**: a board no agent ran on for 31 days moves to **Archived** in the board switcher, out of the way but

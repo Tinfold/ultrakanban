@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  LONG_TEXT_MAX,
   ACTIVITY_TYPES,
   AGENT_EFFORTS,
   AGENT_API_KEY_HINT,
@@ -14,7 +15,6 @@ import {
   OVERVIEW_RANGES,
   type OverviewRange,
   PLAN_GRANULARITIES,
-  PLAN_MAX_TICKETS,
   PLAN_STATUSES,
   parseLocalPullRequestUrl,
   parsePullRequestUrl,
@@ -190,7 +190,7 @@ export const createTagSchema = z.object({ name, color: color.optional() })
 
 export const updateTagSchema = z.object({ name: name.optional(), color: color.optional() })
 
-const epicDescription = z.string().max(100_000)
+const epicDescription = z.string().max(LONG_TEXT_MAX)
 
 export const createEpicSchema = z.object({
   title: name,
@@ -240,7 +240,7 @@ const repeatSchema = z.object({
 
 /** The fields that creating and updating a ticket take alike. */
 const ticketFields = {
-  description: z.string().max(100_000).optional(),
+  description: z.string().max(LONG_TEXT_MAX).optional(),
   priority: priority.optional(),
   tags: z.array(ref).max(50).optional(),
   assignee: name.nullable().optional(),
@@ -361,7 +361,7 @@ export const postPlanSchema = z.object({
   agent: name,
   estimate: ticketSize,
   /** Markdown: what it will change and how, in a few lines. */
-  plan: z.string().trim().min(1).max(20_000),
+  plan: z.string().trim().min(1).max(LONG_TEXT_MAX),
 })
 
 /** Approves the plan of a ticket that waits for approval (POST /tickets/:id/approve). */
@@ -703,7 +703,7 @@ const planBlocker = z
 const planEpicSchema = z.object({
   key: planKey,
   title: name,
-  description: z.string().max(20_000).default(''),
+  description: z.string().max(LONG_TEXT_MAX).default(''),
   color: color.nullable().default(null),
 })
 
@@ -712,7 +712,7 @@ const planTagSchema = z.object({ name, color: color.nullable().default(null) })
 const planTicketSchema = z.object({
   key: planKey,
   title: name,
-  description: z.string().max(50_000).default(''),
+  description: z.string().max(LONG_TEXT_MAX).default(''),
   priority: priority.default('none'),
   tags: z.array(name).max(20).default([]),
   /** The key of one of the plan's epics, or the title of one of the board's. */
@@ -728,13 +728,13 @@ const planTicketSchema = z.object({
 
 /** What a plan revision proposes (see `PlanProposal`). */
 export const planProposalSchema = z.object({
-  epics: z.array(planEpicSchema).max(30).default([]),
-  tags: z.array(planTagSchema).max(50).default([]),
-  tickets: z.array(planTicketSchema).min(1, 'A plan proposes at least one ticket').max(PLAN_MAX_TICKETS),
-  questions: z.array(z.string().trim().min(1).max(2000)).max(30).default([]),
+  epics: z.array(planEpicSchema).default([]),
+  tags: z.array(planTagSchema).default([]),
+  tickets: z.array(planTicketSchema).min(1, 'A plan proposes at least one ticket'),
+  questions: z.array(z.string().trim().min(1).max(2000)).default([]),
 })
 
-const planGoal = z.string().max(100_000)
+const planGoal = z.string().max(LONG_TEXT_MAX)
 
 /** A new plan (POST /boards/:id/plans): its agent drafts the first revision. */
 export const createPlanSchema = z.object({
@@ -781,10 +781,10 @@ export const releasePlanSchema = z.object({
 export const postPlanRevisionSchema = z.object({
   agent: name.optional(),
   /** Markdown: the plan as people read and comment on it. */
-  body: z.string().trim().min(1).max(200_000),
+  body: z.string().trim().min(1).max(LONG_TEXT_MAX),
   proposal: planProposalSchema,
   /** What changed since the last revision and why; for the first, a line on the approach. */
-  summary: z.string().trim().max(20_000).default(''),
+  summary: z.string().trim().max(LONG_TEXT_MAX).default(''),
   /** Answers to comments, posted as replies in their threads; `resolve` marks the thread resolved. */
   replies: z
     .array(
@@ -794,7 +794,6 @@ export const postPlanRevisionSchema = z.object({
         resolve: z.boolean().default(false),
       }),
     )
-    .max(200)
     .default([]),
 })
 
@@ -840,7 +839,7 @@ export const applyPlanSchema = z.object({
   /** The column its tickets go to; the plan's `targetColumnId` (or the board's first column) when left out. */
   column: ref.optional(),
   /** Keys of proposed tickets not to create; references to them are dropped. */
-  exclude: z.array(planKey).max(PLAN_MAX_TICKETS).default([]),
+  exclude: z.array(planKey).default([]),
 })
 
 export const BOARD_EXPORT_FORMAT = 'ultrakanban/board@1'

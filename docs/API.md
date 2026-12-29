@@ -1361,7 +1361,8 @@ one setting for the whole Claude account, not per board: `PUT /system/claude-usa
 `{ "week": 80, "session": 90, "usageCredits": false }` (each a whole percent, 1-100, or `null` for off; one left out
 stays as it is) answers with the usage above. Once the week of all models (`Week, all models`) is at or over
 `week`, or the current session at or over `session`, `claim-next` hands out no new tickets and answers
-`429 usage_reserve_reached`, with the limit and its reserve in `details`. Unless `usageCredits` is true, a limit at 100%
+`429 usage_reserve_reached`, with the limit and its reserve in `details`; the agent loop also suspends the runs it has
+going, and resumes them once the reserve lifts. Unless `usageCredits` is true, a limit at 100%
 does the same without a reserve (`reservePercent` is then `null`), so agents don't run on the account's usage credits
 once a limit is used up (by default they don't); `reserveReached` says which limit it is (of
 several, the one that resets last, as claiming starts again only once all of them have). A weekly limit of one model

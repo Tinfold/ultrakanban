@@ -413,7 +413,8 @@ change no code while planning: read the repository as much as you need, nothing 
 - **Granularity**: `coarse` is a handful of big tickets; `balanced` is tickets one agent run can finish in one pull
   request; `fine` is small, independent steps that can run in parallel.
 - Each ticket is worked later by an agent that never saw the plan: its description must stand on its own, with
-  what to do, where (files, modules), and a `- [ ]` checklist that says when it is done. At most 100 tickets.
+  what to do, where (files, modules), and a `- [ ]` checklist that says when it is done. Propose as many tickets as the goal takes; there is
+  no limit. Post a large proposal from a file (`curl -d @proposal.json`), as it won't fit on a command line.
 - The **body** is what people comment on, block by block: the approach and why, decisions and the alternatives you
   ruled out, risks, the order of work, and what is out of scope. Keep it to short paragraphs and lists, one idea
   each, and don't repeat the tickets' descriptions in it: the board shows the tickets beside it.

@@ -1142,7 +1142,7 @@ export function releaseIdleTickets(columnId: string, input: ReleaseIdleInput, ac
 /**
  * Turns down claiming new tickets while the usage reserve holds agents back (see `ClaudeUsage.reserveReached`), so the
  * rest of the week or of the current session, or the usage credits once a limit is used up, are left for the user.
- * Only new tickets: those agents already hold go on getting runs.
+ * Claiming only: the agent loop itself suspends its runs on the tickets agents already hold.
  */
 function assertBelowUsageReserve() {
   const { reserveReached: limit, reserve } = getClaudeUsage()
@@ -1194,7 +1194,7 @@ function usageReserveError(limit: ClaudeUsageLimit, reservePercent: number | nul
   const error = new HttpError(
     429,
     'usage_reserve_reached',
-    `${why}Tickets agents already hold can still be worked.${resets}`,
+    `${why}Work on tickets agents already hold is suspended until then.${resets}`,
     { limit, reservePercent },
   )
   // Until the limit resets; an unknown or past reset time falls back to five minutes.

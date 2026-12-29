@@ -299,7 +299,13 @@ report_claude_usage() {
     body=$(jq -nc --arg plan "$plan" '{plan: ($plan | select(. != "")),
       error: "Claude didn\u0027t answer with the usage; the claude login may have expired. Running claude refreshes it."}')
   fi
-  send /system/claude-usage "$body" >/dev/null || echo "couldn't report Claude usage to $KANBAN"
+  local report
+  report=$(send /system/claude-usage "$body") || { echo "couldn't report Claude usage to $KANBAN"; return 0; }
+  # Close to the usage reserve, report again within a minute, so agents are suspended before they run far past it.
+  if jq -e '([.reserve.week, .reserve.session] | map(values) | min) as $reserve | $reserve != null
+    and .reserveReached == null and any(.limits[]; .percent >= $reserve - 15)' >/dev/null 2>&1 <<<"$report"; then
+    last_usage=$((SECONDS - CLAUDE_USAGE_SECONDS + 60))
+  fi
 }
 
 last_disk=

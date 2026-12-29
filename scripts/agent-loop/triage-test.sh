@@ -45,6 +45,8 @@ t() { echo "[{\"type\":\"comment\",\"id\":1,\"actor\":\"me/opus/high\",\"data\":
   {\"type\":\"comment\",\"id\":2,\"actor\":\"bob\",\"data\":{\"body\":\"$2\"}}]"; }
 run "ticket comment ok answering the agent's question" "t2" "$(t 'Should I rename it too?' 'ok')" "[]" "[]" "[]"
 run "ticket comment thanks after the agent's summary" "" "$(t 'Renamed it.' 'Thanks!')" "[]" "[]" "[]"
+run "a suspended run is resumed with nothing new" "resume" "[]" "[]" "[]" "[]" '{"resume":true}'
+run "a suspended first run is retried as its claim" "claim" "[]" "[]" "[]" "[]" '{"claim":true,"resume":true}'
 l() { echo "[{\"id\":\"a\",\"author\":\"$1\",\"body\":\"$2\"}]"; }
 run "local PR comment real" "l1" "[]" "[]" "[]" "[]" "{}" "$(l bob 'Please rename it')"
 run "local PR comment thanks" "" "[]" "[]" "[]" "[]" "{}" "$(l bob 'Thanks!')"

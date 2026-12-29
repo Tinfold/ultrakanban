@@ -51,9 +51,10 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
   const [agentEffort, setAgentEffort] = useState<AgentEffort | null>(defaults.agentEffort)
   const [saving, setSaving] = useState(false)
   const column = columnsById.get(columnId)
-  // A starter's bare title gets the goal's first line; until there is one, the plan has no title.
-  const unfinishedTitle = isBareStarterTitle(planTitle(title, goal))
-  const untitled = !title.trim() || unfinishedTitle
+  // No title, or a starter's bare one, takes the goal's first line; until there is one, the plan has no title.
+  const finalTitle = planTitle(title.trim(), goal).trim()
+  const unfinishedTitle = isBareStarterTitle(finalTitle)
+  const untitled = !finalTitle || unfinishedTitle
   const agentOff = !detail.board.agentEnabled
 
   const submit = async (event?: FormEvent) => {
@@ -62,7 +63,7 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
     setSaving(true)
     try {
       const plan = await api.createPlan(detail.board.id, {
-        title: planTitle(title.trim(), goal),
+        title: finalTitle,
         goal,
         granularity,
         targetColumn: columnId || null,
@@ -105,7 +106,7 @@ export function CreatePlanForm({ onDone, onCreated }: { onDone: () => void; onCr
           autoFocus
           value={title}
           onChange={(event) => setTitle(event.target.value)}
-          placeholder="What is the plan for?"
+          placeholder="Title (optional: taken from the goal)"
           aria-label="Title"
           className="h-auto border-0 bg-transparent! px-0 text-lg font-semibold shadow-none focus-visible:ring-0"
         />

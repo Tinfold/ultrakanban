@@ -1064,8 +1064,11 @@ export const PLAN_GRANULARITY_LABELS: Record<PlanGranularity, { label: string; h
 export const PLAN_DEFAULT_EFFORT: AgentEffort = 'high'
 /** Failed runs in a row after which a plan waits for a person to retry it (`POST /plans/:id/retry`) or send feedback. */
 export const PLAN_MAX_ATTEMPTS = 3
-/** Most tickets one plan can propose. */
-export const PLAN_MAX_TICKETS = 100
+/**
+ * Most characters of a long text: a ticket's or an epic's description, a ticket's plan, a plan's goal and its
+ * revisions. Only there to keep a runaway request out of the database; plans of any real size fit.
+ */
+export const LONG_TEXT_MAX = 2_000_000
 
 /** An epic a plan proposes. Approving it reuses the board's epic of the same title, if there is one. */
 export interface PlanEpic {

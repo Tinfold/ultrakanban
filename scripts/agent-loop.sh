@@ -106,9 +106,8 @@
 #
 # The usage reserve (on the overview, one setting for the whole Claude account) stops agents before that, keeping the
 # rest of the week, of the current session or both for people: once a weekly limit or the current session reaches its
-# reserve, claim-next hands out no new tickets (429 usage_reserve_reached), and the loop says so in its log once and
-# claims nothing until it lifts. Tickets the agent holds still get runs for their feedback, so work in progress and in
-# review isn't left halfway.
+# reserve, claim-next hands out no new tickets (429 usage_reserve_reached), runs going on are stopped, keeping their
+# session and work, and the loop starts none until it lifts; then the stopped ones resume by themselves.
 #
 # A ticket's runs carry on one claude session (claude --resume), so each keeps everything the earlier ones knew and
 # did: the run after a plan approval and each run for review feedback continue the conversation of the run before,
@@ -274,7 +273,7 @@ INFRA_PATTERN='billing|spending limit|payments have failed|account is locked|acc
 INFRA_PATTERN+='|was not started|minutes quota|exceeded .*(minutes|quota)'
 # What claude prints when the account is out of Claude usage, e.g. "You've hit your session limit · resets 2:50pm
 # (America/New_York)" or "You've hit your 5-hour limit · resets 5:20am (America/New_York)".
-USAGE_LIMIT_PATTERN="hit your [a-z0-9 -]*limit|usage limit|limit reached|out of (extra )?usage"
+USAGE_LIMIT_PATTERN="(hit|reached) your [a-z0-9 -]*limit|usage limit|limit reached|out of (extra )?usage"
 # What claude prints when a run on the API key (AGENT_API_KEY) is out of API credits.
 API_CREDIT_PATTERN="credit balance is too low|insufficient credit"
 STATE_DIR=${STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ultrakanban-agent-loop/$BOARD-${AGENT//\//_}}
@@ -364,6 +363,8 @@ paused_until=0
 api_key_budget=
 # The pending claims last reported as holding back claim_next, so the log says it once rather than every round.
 claim_held=
+# Set while the usage reserve suspends all work, so the log says it once.
+suspended=
 # Set while the usage reserve holds back claim_next, so the log says it once rather than every round.
 reserve_held=
 # The tickets waiting for their model's own usage (see model_pause_file), with until when, so the log says it once.
@@ -427,5 +428,16 @@ while true; do
   lift_model_pauses
   refresh_board
   clear_requested_build_output
+  # The usage reserve suspends all work, not only claiming: runs going on were stopped (see watch_run), and resume here
+  # by themselves once it lifts.
+  if held=$(reserve_hold ""); then
+    [[ -n $suspended ]] || log "usage reserve reached ($held): all work is suspended until it lifts"
+    suspended=1
+    idle "$USAGE_CHECK_SECONDS"
+    continue
+  elif [[ -n $suspended ]]; then
+    log "Claude usage is below the usage reserve again: resuming"
+    suspended=
+  fi
   handle_feedback || handle_plans || claim_next || idle "$IDLE_SECONDS"
 done
