@@ -9,7 +9,7 @@ import {
   UserRoundIcon,
 } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
-import { AGENT_DEFAULTS, type AgentEffort, isClaudeModel, type Priority, TICKET_TEMPLATES } from '@shared/domain'
+import { AGENT_DEFAULTS, type AgentEffort, type Priority, TICKET_TEMPLATES } from '@shared/domain'
 import { EpicChip } from '@/components/common/EpicChip'
 import { PriorityIcon } from '@/components/common/PriorityIcon'
 import { ColorDot, TagChip } from '@/components/common/TagChip'
@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Kbd } from '@/components/ui/kbd'
 import type { CreatePrefill } from '@/lib/create-prefill'
 import { formatDueDate } from '@/lib/format'
+import { tagIdsFor, templateModel } from '@/lib/new-ticket'
 import { PRIORITY_LABELS } from '@/lib/priority'
 import { formatSchedule, type RepeatSetting } from '@/lib/repeat'
 import { useBoardContext } from '../board/board-context'
@@ -65,14 +66,8 @@ export function CreateTicketForm({ initialEpicId, prefill, onDone, onCreated }: 
   const applyTemplate = async (template: (typeof TICKET_TEMPLATES)[number]) => {
     setDescription(template.description)
     setAgentEffort(template.agentEffort)
-    // The templates' models are Claude's, which a board's agent on another model (through an endpoint) can't run.
-    setAgentModel(isClaudeModel(detail.board.agentModel ?? AGENT_DEFAULTS.model) ? template.agentModel : null)
-    const added: string[] = []
-    for (const tagName of template.tags) {
-      const existing = detail.tags.find((tag) => tag.name.toLowerCase() === tagName.toLowerCase())
-      const tag = existing ?? (await actions.createTag({ name: tagName }))
-      if (tag) added.push(tag.id)
-    }
+    setAgentModel(templateModel(template, detail.board.agentModel))
+    const added = await tagIdsFor(template.tags, detail.tags, actions.createTag)
     setTagIds((current) => [...new Set([...current, ...added])])
   }
 

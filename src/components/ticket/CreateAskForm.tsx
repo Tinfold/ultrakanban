@@ -6,8 +6,9 @@ import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/co
 import { Kbd } from '@/components/ui/kbd'
 import { Textarea } from '@/components/ui/textarea'
 import { useStoredState } from '@/hooks/use-stored-state'
-import { askColumn, askTitle } from '@/lib/ask'
+import { askTitle } from '@/lib/ask'
 import { formatModel } from '@/lib/format'
+import { todoColumn } from '@/lib/new-ticket'
 import { storageKeys } from '@/lib/storage'
 import { useBoardContext } from '../board/board-context'
 import { EffortPicker, ModelPicker } from './pickers'
@@ -50,7 +51,7 @@ export function CreateAskForm({ onDone, onCreated }: { onDone: () => void; onCre
       (await actions.createTicket({
         title: askTitle(question),
         description: question.trim(),
-        column: askColumn(detail.columns)?.id,
+        column: todoColumn(detail.columns)?.id,
         priority: 'high',
         tags: [tag.id],
         agentModel,

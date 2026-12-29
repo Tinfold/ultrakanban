@@ -1,5 +1,3 @@
-import { type Column, TODO_COLUMN } from '@shared/domain'
-
 const TITLE_LENGTH = 100
 
 /** An ask's ticket title: the question's first line, cut at a word to about `TITLE_LENGTH` characters. */
@@ -13,7 +11,3 @@ export function askTitle(question: string) {
     space > TITLE_LENGTH / 2 ? cut.slice(0, space) : cut.slice(0, TITLE_LENGTH).replace(/[\uD800-\uDBFF]$/, '')
   return `${short.trimEnd()}…`
 }
-
-/** Where an ask's ticket goes: the column the agent claims from, else the board's first. */
-export const askColumn = <T extends Pick<Column, 'name'>>(columns: readonly T[]) =>
-  columns.find((column) => column.name.toLowerCase() === TODO_COLUMN) ?? columns[0]

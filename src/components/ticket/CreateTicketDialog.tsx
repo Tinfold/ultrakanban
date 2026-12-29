@@ -1,4 +1,4 @@
-import { ClipboardListIcon, type LucideIcon, MessageCircleQuestionIcon, SquareKanbanIcon } from 'lucide-react'
+import { BugIcon, ClipboardListIcon, type LucideIcon, MessageCircleQuestionIcon, SquareKanbanIcon } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Plan } from '@shared/domain'
@@ -7,6 +7,7 @@ import type { CreatePrefill } from '@/lib/create-prefill'
 import { cn } from '@/lib/utils'
 import { CreatePlanForm } from '../plan/CreatePlanForm'
 import { CreateAskForm } from './CreateAskForm'
+import { CreateBugForm } from './CreateBugForm'
 import { CreateTicketForm } from './CreateTicketForm'
 
 /** What a tab's form gets from the dialog. */
@@ -45,6 +46,20 @@ const CREATE_TABS = [
     render: ({ initialEpicId, prefill, onDone, onCreated, openTicket }) => (
       <CreateTicketForm
         prefill={prefill?.ticket}
+        initialEpicId={initialEpicId}
+        onDone={onDone}
+        onCreated={(ticketId) => onCreated(() => openTicket(ticketId))}
+      />
+    ),
+  },
+  {
+    value: 'bug',
+    label: 'Bug',
+    icon: BugIcon,
+    title: 'Say what went wrong; the agent reproduces it before fixing it',
+    activeClassName: 'bg-background text-foreground shadow-xs',
+    render: ({ initialEpicId, onDone, onCreated, openTicket }) => (
+      <CreateBugForm
         initialEpicId={initialEpicId}
         onDone={onDone}
         onCreated={(ticketId) => onCreated(() => openTicket(ticketId))}
