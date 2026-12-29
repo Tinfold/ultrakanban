@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the runs of a question (a ticket tagged question, without a pull request), with a stub claude: the prompt and
 # arguments of its first run and of a follow-up, that what it leaves in the checkout is dropped and reported, and that
-# other tickets get what they got before: bash scripts/agent-loop/question-test.sh
+# other tickets get what they got before, but for bug reports, which are reproduced before the plan: bash scripts/agent-loop/question-test.sh
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tmp=$(mktemp -d) || exit 1
@@ -62,7 +62,8 @@ get() {
         reviewColumnId: "r", approvalSize: "S", localRepoPath: $local},
         columns: [{id: "t", name: "Todo", position: 0}, {id: "p", name: "In progress", position: 1},
           {id: "r", name: "In review", position: 2}, {id: "d", name: "Done", position: 3}],
-        tags: [{id: "q", name: "Question"}, {id: "o", name: "other"}], tickets: [$ticket]}'
+        tags: [{id: "q", name: "Question"}, {id: "o", name: "other"},
+          {id: "bug", name: "bug"}], tickets: [$ticket]}'
       ;;
     /tickets/x) printf '%s\n' "$the_ticket" ;;
     /tickets/x/activity*) printf '%s\n' "$said" ;;
@@ -186,6 +187,35 @@ said='[{"id": 5, "type": "comment", "actor": "Ann", "data": {"body": "Rename it 
 run handle_feedback
 check "so is its run for feedback" "$(has "$prompt" 'Commit and push to that branch' 'read only' 'unfinished work')" "yes no yes"
 check "which has its edit tools" "$(has "$args" 'NotebookEdit')" no
+rm -f "$(state_file x)"
+
+# Bug reports: only the description's opening line makes a ticket one. description <text> sets the ticket's.
+description() { the_ticket=$(jq -c --arg text "$1" '.description = $text' <<<"$the_ticket"); }
+plan_first='Before you start the work, post your plan with its size estimate (POST http://kanban/api/tickets/x/plan, see the skill). If the ticket then waits for approval'
+said='[]'
+a_ticket o t
+description $'**Bug report:** the menu stays open\n\nSteps'
+run claim_next
+check "a bug report is reproduced before its plan" \
+  "$(has "$prompt" 'reproduce the bug first' 'Once you have reproduced it' '/tickets/x/plan' 'If the ticket then waits for approval' "$plan_first")" \
+  "yes yes yes yes no"
+check "and stays in progress when it can't be" "$(has "$prompt" "don't submit it for review" 'leave the ticket in progress')" "yes yes"
+for text in 'The menu stays open' 'See the **Bug report:** below'; do
+  a_ticket bug t
+  description "$text"
+  run claim_next
+  check "a ticket tagged bug that says '$text' is planned first" "$(has "$prompt" "$plan_first" 'reproduce')" "yes no"
+done
+a_ticket o p claude/opus/high
+description '**Bug report:** the menu stays open'
+said='[{"id": 5, "type": "comment", "actor": "claude/opus/high", "data": {"body": "Which browser?"}}]'
+echo '{"activity": 5}' >"$(state_file x)"
+run handle_feedback
+check "one waiting for an answer isn't run" "$prompt" ""
+said=$(jq -c '. + [{"id": 6, "type": "comment", "actor": "Ann", "data": {"body": "ok"}}]' <<<"$said")
+run handle_feedback
+check "until a person replies" "$(has "$prompt" 'Ticket comment from Ann')" yes
+
 a_ticket q r claude/opus/high
 the_ticket=$(jq -c '.pullRequest = {url: "https://github.com/o/r/pull/2", number: 2}' <<<"$the_ticket")
 check "a question with a pull request is worked like any other" \

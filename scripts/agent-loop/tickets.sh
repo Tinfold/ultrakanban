@@ -114,6 +114,10 @@ read_pr_feedback() {
 QUESTION='def question($tags): (.tagIds // []) as $ids | .pullRequest == null
   and any($tags[]?; (.name | ascii_downcase) == "question" and (.id | IN($ids[])));'
 
+# The jq function bugreport: whether a ticket is a bug report from the create dialog's Bug tab, by the line that writes
+# first. The `bug` tag doesn't make it one. Its bug is reproduced before the plan is posted (see the skill's Bug reports).
+BUG_REPORT='def bugreport: (.description // "") | startswith("**Bug report:**");'
+
 # Checks the tickets the agent holds and handles the first one that needs work. Returns 1 if none did. A conflict loop
 # (CONFLICTS_ONLY) only handles tickets in the review column whose pull request has merge conflicts, and the human
 # feedback on the ticket it last ran (its `followup`) that came in during that run: left to the loops that work tickets,
@@ -383,7 +387,7 @@ without a pull request, with a comment on what you checked, what you found and d
 # to finish: those are worked (or retried) first, rather than claiming ticket after ticket while runs keep failing.
 # A conflict loop (CONFLICTS_ONLY) never claims one.
 claim_next() {
-  local response status ticket id snapshot pending plan_note= tags question=0 task
+  local response status ticket id snapshot pending plan_note= plan_step tags question=0 task
   [[ $CONFLICTS_ONLY == 1 ]] && return 1
   paused && return 0
   use_worker "" ""
@@ -490,10 +494,18 @@ $KANBAN/api/tickets/$id/review) with the answer as \`comment\` (markdown) and no
   if board | jq -e '.board.approvalSize == null' >/dev/null 2>&1; then
     plan_note=" No plans wait for approval on this board, so for a small ticket a one-line plan is enough (or skip it)."
   fi
+  plan_step="Before you start the work, post your plan with its size estimate (POST $KANBAN/api/tickets/$id/plan, see the skill).$plan_note"
+  if jq -e "$BUG_REPORT"'bugreport' <<<"$ticket" >/dev/null; then
+    plan_step="It is a bug report: read its attachments and reproduce the bug first, before you post a plan or change product code (see Bug \
+reports in the skill). If you can't reproduce it, or it is already fixed or intended behavior, don't submit it for review: \
+say so in a ticket comment, with what you tried and your questions, leave the ticket in progress and exit.
+Once you have reproduced it, and before you fix it, post your plan with the cause, how you reproduced it and its size \
+estimate (POST $KANBAN/api/tickets/$id/plan, see the skill)."
+  fi
   run_on_ticket "$id" "Ticket $id is already claimed for you and in progress. Work only this ticket; do not claim another.
 Take it through to review and exit after submitting it. If it is tagged question, submit it for review with the answer \
 as the comment and no pull request.$pr_note
-Before you start the work, post your plan with its size estimate (POST $KANBAN/api/tickets/$id/plan, see the skill).$plan_note If \
+$plan_step If \
 the ticket then waits for approval (its \"approval\" is \"pending\"), stop there and exit: the loop starts a new run once \
 someone approves the plan." "$snapshot" "claim"
   unlock_ticket

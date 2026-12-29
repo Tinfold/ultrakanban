@@ -553,6 +553,15 @@ as that conversation (question, answers, follow-ups), and its card says "Answeri
 **Make ticket** and **Make plan**, which open the create dialog filled in with the question's title and the answer, to
 review and create.
 
+**Bug reports:** a ticket whose description starts with `**Bug report:**` is reproduced before it is fixed. The agent
+reads the attachments, makes the bug happen with a failing test (or, where a test isn't possible, the closest repeatable
+check), and only then posts its plan, with the cause. The pull request's description shows the **Cause**, the
+**Reproduction** and the **Proof**: the same check's output before and after the fix. If the agent can't reproduce the
+bug, or finds it already fixed or intended, it opens no pull request: it comments with what it tried and what it needs to
+know, and the ticket stays in progress, shown as waiting on you, until your reply starts the next run. Only that opening
+line turns this on, not the `bug` tag; delete the line before the agent claims the ticket to have it worked like any
+other.
+
 Only a new session gets the whole prompt: the loop's instructions, the board's description, the task and the ticket's
 unchecked checklist steps. A resumed run already has those earlier in its conversation, so it gets only what is new:
 a line saying what it continues, then the feedback the loop started it for (or, for a run that didn't finish, its task
