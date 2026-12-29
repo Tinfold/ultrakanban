@@ -565,6 +565,8 @@ run_claude() {
   output=$(mktemp) && errors=$(mktemp) && stopped=$(mktemp) || return 1
   use_skills
   use_ultracode "$id"
+  # A question's run is read-only (run_on_ticket's question). claude adds up repeated --disallowedTools.
+  if ((${question:-0})); then run_args+=(--disallowedTools "Edit,Write,NotebookEdit"); fi
   if ! use_docker "$id"; then
     claude_stopped= claude_stop_requested= claude_errors= claude_subtype= claude_result="Can't run it in Docker: $docker_error."
     rm -f "$output" "$errors" "$stopped"
@@ -701,12 +703,15 @@ new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } 
 # history was cleared), the run is started again at once as a new session.
 # Either way, the unfinished work in the checkout is put back first (save_work, restore_work).
 #
+# A run on a question (the ninth argument is 1) is read-only: its task ends with question_rules, it gets no edit tools
+# (run_claude), and what it leaves in the checkout is dropped rather than kept (drop_question_work).
+#
 # A run a person stopped (POST /tickets/:id/stop) keeps its session too, with why it stopped, and its work. The ticket
 # then waits for feedback that run wasn't handed, such as a comment with new instructions, rather than starting again
 # at once: its state's `stopped` holds the stopped run's snapshot, which TRIAGE compares the feedback with. The next
 # run resumes the session with that feedback, and drops `stopped`.
 run_on_ticket() {
-  local id=$1 task=$2 snapshot=$3 fingerprint=$4 ci_runs=${5:-0} branch=${6:-} steps=${7:-1} fix=${8:-0} code limit \
+  local id=$1 task=$2 snapshot=$3 fingerprint=$4 ci_runs=${5:-0} branch=${6:-} steps=${7:-1} fix=${8:-0} question=${9:-0} code limit \
     why state session start prompt notes= work= until max_turns= alias ticket
   # Whether this run goes on the API key, Claude usage having run out (see use_api_key), which turns into a pause if
   # the board no longer allows that.
@@ -733,8 +738,9 @@ run_on_ticket() {
   claude_stopped= claude_stop_requested= claude_subtype= claude_suspended= claude_errors= claude_result=
   if branch=$(checkout "$branch"); then
     if [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]]; then
-      printf '%s %s\n' "$id" "$(git rev-parse HEAD)" >"$(run_file)"
-      work=$(restore_work "$id") && log "ticket $id: put back the unfinished work of its previous run ($work)"
+      record_start "$id" "$question"
+      # Work kept from before the ticket became a question isn't for a read-only run.
+      ((!question)) && work=$(restore_work "$id") && log "ticket $id: put back the unfinished work of its previous run ($work)"
     fi
     if [[ -n $work ]]; then
       notes="
@@ -745,7 +751,7 @@ pull request's branch has moved on origin since, merge it in."
     elif [[ -n $branch && ${AGENT_LOOP_CLEAN:-0} == 1 && -z $(git branch --show-current) ]]; then
       notes="
 
-The repository is checked out at origin/$branch (a detached HEAD, so create your branch from it), freshly updated \
+The repository is checked out at origin/$branch (a detached HEAD$( ((question)) || printf '%s' ", so create your branch from it")), freshly updated \
 from origin with no local changes."
     elif [[ -n $branch ]]; then
       notes="
@@ -753,6 +759,9 @@ from origin with no local changes."
 The repository is checked out on $branch$(
         [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]] && printf '%s' ", freshly updated from origin with no local changes")."
     fi
+    ((question)) && task+="
+
+$(question_rules)"
     while :; do
       if [[ -n $session ]]; then
         start=--resume
@@ -789,7 +798,8 @@ $task$(repeat_note "$ticket")$( ((steps)) && unchecked_steps "$id")$notes"
       fi
       break
     done
-    if [[ $code == 0 && ${AGENT_LOOP_CLEAN:-0} == 1 ]]; then rm -f "$(run_file)"; fi
+    # A question's record stays, for the checkout below to drop what the run left.
+    if [[ $code == 0 && ${AGENT_LOOP_CLEAN:-0} == 1 ]] && ((!question)); then rm -f "$(run_file)"; fi
     checkout "" >/dev/null # back to the default branch between runs, keeping the work of a run that didn't finish
   else
     code=1
@@ -984,7 +994,12 @@ $MARKER"
   board=$(board) || board='{}'
   # A board with a local repository: the checkout's origin is that repository, and there is no GitHub to go to.
   local_repo=$(jq -r '.board.localRepoPath // ""' <<<"$board")
-  [[ -z $local_repo ]] || printf '%s' "
+  if [[ -n $local_repo ]] && ((${question:-0})); then
+    printf '%s' "
+
+This board's repository is a local one, not on GitHub: don't use gh or GitHub for it."
+  elif [[ -n $local_repo ]]; then
+    printf '%s' "
 
 This board's repository is a local one, not on GitHub: origin is $(git remote get-url origin 2>/dev/null ||
     printf '%s' "$local_repo") on this machine. Don't use gh or GitHub for it. Push your branch to origin (a new branch
@@ -996,6 +1011,7 @@ Its comments, inline ones included (those have a \"path\" and \"line\"), are in
 GET $KANBAN/api/boards/$BOARD/pull-requests/<number>, and its diff in .../diff. Reply on it with
 POST $KANBAN/api/boards/$BOARD/pull-requests/<number>/comments and {\"body\":...}, adding the \"path\", \"line\"
 and \"side\" of the comment you answer to reply inline, with the marker line at the end. Push fixes to its branch on origin."
+  fi
   # The board's description holds conventions for every ticket on it, so each run gets it rather than having to look.
   description=$(jq -r '.board.description // "" | gsub("^\\s+|\\s+$"; "")' <<<"$board") || description=
   [[ -z $description ]] || printf '%s' "
@@ -1003,6 +1019,29 @@ and \"side\" of the comment you answer to reply inline, with the marker line at 
 The board's description (its conventions for every ticket on it; follow them unless the ticket says otherwise):
 
 $description"
+}
+
+# What a question's run is told after its task: that it only reads, and how to cite files. As links to them at the
+# checkout's commit, so this is made once the checkout is ready; a board with a local repository, or an origin that
+# isn't on GitHub, has nothing to link to.
+question_rules() {
+  local origin base= cite
+  origin=$(git remote get-url origin 2>/dev/null)
+  if [[ -z $(board | jq -r '.board.localRepoPath // ""') &&
+    $origin =~ ^(https?://([^/@]+@)?|ssh://([^/@]+@)?|[^/@:]+@)github\.com(:[0-9]+/|[:/])([^/]+)/([^/]+)/?$ ]]; then
+    base="https://github.com/${BASH_REMATCH[5]}/${BASH_REMATCH[6]%.git}/blob/$(git rev-parse HEAD)/"
+  fi
+  if [[ -n $base ]]; then
+    cite="Cite files as markdown links, with this link base (the commit checked out now): $base
+For example: [server/db.ts:120](${base}server/db.ts#L120)"
+  else
+    cite="Cite files as \`path:line\` in backticks, for example \`server/db.ts:120\`: there is nothing to link to."
+  fi
+  printf '%s' "This is research, not a change, so read only: change no files in the repository, make no branches, commits or \
+pushes, and open no pull request, also if the ticket asks for a change (say in the answer what you would change). \
+Whatever the run leaves in the checkout is dropped. Don't post a plan or an estimate.
+Lead with the answer, keep it short, and end with a \"Files\" list of the files it rests on.
+$cite"
 }
 
 # The ticket's checklist steps that aren't checked yet, with their indexes, for its prompt; nothing when there are none.

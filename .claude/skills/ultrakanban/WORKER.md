@@ -33,7 +33,7 @@ A ticket with `repeat` set and `repeat.runs` above 0 is a new run of a repeating
 
 ## Post your plan and size estimate
 
-Before the work: a short markdown plan and a size: `S` small, `M` a few files, `L` large or with open questions.
+Not for a ticket tagged `question` (see Questions). Before the work: a short markdown plan and a size: `S` small, `M` a few files, `L` large or with open questions.
 
 ```sh
 curl -s -X POST $KANBAN/api/tickets/$TICKET/plan -H 'Content-Type: application/json' -H "X-Actor: $ME" \
@@ -66,12 +66,21 @@ curl -s -X POST $KANBAN/api/tickets/$TICKET/review -H 'Content-Type: application
   -d "{\"agent\":\"$ME\",\"pullRequest\":\"$PR_URL\",\"comment\":\"What changed and how it was verified.\"}"
 ```
 
-Re-read the ticket first to be sure it is still yours. A ticket tagged `question` needs an answer, not a change:
-submit it with the answer as the comment and no `pullRequest`.
+Re-read the ticket first to be sure it is still yours.
 
 A repeating ticket is worked again each run, from the current default branch, on a new branch with a new name and a new
 pull request. With nothing to change, or research as the result, submit it with no `pullRequest` and a `comment` on what
 you checked, what you found and did not find, and why.
+
+## Questions
+
+A ticket tagged `question` (and without a pull request) needs an answer, not a change. Read only: change no files, make
+no branches, commits or pushes, open no pull request, and post no plan or estimate. Whatever the run leaves in the
+checkout is dropped. Submit it for review with the answer as the `comment` (markdown) and no `pullRequest`.
+
+Lead with the answer, keep it short, and end with a "Files" list of the files it rests on. Cite files as markdown links
+with the link base the prompt gives (`[server/db.ts:120](<base>server/db.ts#L120)`), or as `path:line` in backticks
+where it gives none. Answer a follow-up on an answered question in one ticket comment, by the same rules, then exit.
 
 ## Review feedback
 

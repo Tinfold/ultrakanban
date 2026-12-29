@@ -43,6 +43,7 @@ import {
   createTicket,
   deleteTicket,
   getTicket,
+  isFollowUpAnswer,
   listSubtickets,
   moveTicket,
   postPlan,
@@ -251,6 +252,7 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
       const ticket = getTicket(ticketId)
       // The newest comment is the assignee's while the ticket is worked: its agent waits for an answer.
       if (notify) notifier.notify(ticket, 'attention', `comment:${comment.id}`, body)
+      else if (isFollowUpAnswer(ticket, actorOf(c))) notifier.notify(ticket, 'answer', `comment:${comment.id}`, body)
       else if (ticket.waitingSince) notifier.notify(ticket, 'question', `comment:${comment.id}`, body)
       return c.json(comment, 201)
     })

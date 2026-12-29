@@ -539,6 +539,13 @@ when another of the board's loops picks it up:
   sessions fixed conflicts or CI since, so the branch may have changed. A fix run that doesn't finish is resumed like
   any other.
 
+**Questions:** a run on a ticket tagged `question`, without a pull request, only reads. It is told to answer from the
+repository without a plan, a branch or a pull request, it doesn't get Claude Code's `Edit`, `Write` and `NotebookEdit`
+tools, and it cites files as links to GitHub at the commit it read (as `path:line` on a board with a local repository).
+A follow-up comment on an answered question resumes its session and is answered in a ticket comment. Whatever the run
+leaves in the agent's checkout (changes, commits, local branches) is dropped rather than kept, with a ticket comment
+saying so.
+
 Only a new session gets the whole prompt: the loop's instructions, the board's description, the task and the ticket's
 unchecked checklist steps. A resumed run already has those earlier in its conversation, so it gets only what is new:
 a line saying what it continues, then the feedback the loop started it for (or, for a run that didn't finish, its task

@@ -95,7 +95,8 @@ are unclear, ask in a comment and stop rather than guessing.
 
 ## 3. Post your plan and size estimate
 
-Once you have read the ticket and looked at the code it touches, and before you start the work, post a short plan
+A ticket tagged `question` gets no plan and no estimate: go straight to the answer (see step 6). For any other ticket,
+once you have read the ticket and looked at the code it touches, and before you start the work, post a short plan
 (what you will change and how, in a few lines of markdown) with your estimate of the ticket's size: `S` for a small,
 contained change, `M` for a change across a few files, `L` for a large one across several areas or with open questions.
 
@@ -161,9 +162,16 @@ curl -s -X POST $KANBAN/api/tickets/$TICKET/review \
 This links the pull request, keeps the ticket yours and moves it to the review column in one step. On a board with a
 local repository, the pull request is a local one on the board instead (see [Local pull requests](#local-pull-requests)).
 
-**Questions need no pull request.** A ticket tagged `question` asks for an answer, not a change: investigate, then
-submit it with the answer as the comment and no `pullRequest` (`{"agent":"<you>","comment":"<the answer>"}`). A
-person reads it and closes the ticket. Open a pull request only if the ticket also asks for a change.
+**Questions are read-only and need no pull request.** A ticket tagged `question` (and without a pull request) asks for
+an answer, not a change. Research it in the repository: change no files, make no branches, commits or pushes, open no
+pull request, and post no plan or estimate. The agent loop drops whatever such a run leaves in the checkout. If the
+ticket also asks for a change, say in the answer what you would change. Submit it with the answer as the comment
+(markdown) and no `pullRequest` (`{"agent":"<you>","comment":"<the answer>"}`). A person reads it and closes the ticket.
+
+Lead with the answer, keep it short, and end with a "Files" list of the files it rests on. Cite files as markdown links
+at the commit you read, `[server/db.ts:120](https://github.com/<owner>/<repo>/blob/<sha>/server/db.ts#L120)` (the
+loop's prompt gives the base), or as `path:line` in backticks on a board with a local repository. Answer a follow-up
+comment on an answered question in one ticket comment, by the same rules.
 
 **A parent whose sub-tickets are all finished needs no pull request either** when nothing is left to do: check the
 sub-tickets did what it asked, then submit it with a summary as the comment and no `pullRequest`.

@@ -76,6 +76,30 @@ describe('notifications', () => {
     assert.deepEqual(kinds(), [`answer #${ticket.number}`])
   })
 
+  test("an agent's comment on its answered question notifies; a person's doesn't", async () => {
+    const ticket = await addTicket({ title: 'Why?', tags: ['question'] })
+    await call('POST', `/tickets/${ticket.id}/claim`, { agent: 'claude/opus/high', moveTo: 'Doing' })
+    await call('POST', `/tickets/${ticket.id}/review`, { agent: 'claude/opus/high', comment: 'Because.' })
+    const comment = (actor: string, body: string) => call('POST', `/tickets/${ticket.id}/comments`, { body }, actor)
+
+    await comment('Hudson', 'And why that?')
+    await comment('claude-loop', 'A run failed.')
+    await comment('claudette', 'Me too.')
+    assert.deepEqual(kinds(), [`answer #${ticket.number}`])
+
+    for (const actor of ['claude/opus/high', 'claude', 'claude/sonnet/low']) await comment(actor, `From ${actor}`)
+    assert.deepEqual(kinds(), Array(4).fill(`answer #${ticket.number}`))
+    assert.equal(sent()[1].message, 'From claude/opus/high')
+  })
+
+  test('comments on other tickets in review send no answer notification', async () => {
+    const task = await addTicket({ title: 'A task' })
+    await call('POST', `/tickets/${task.id}/claim`, { agent: 'a', moveTo: 'Doing' })
+    await call('POST', `/tickets/${task.id}/review`, { agent: 'a', pullRequest: `https://github.com/${REPO}/pull/1` })
+    await call('POST', `/tickets/${task.id}/comments`, { body: 'Rebased.' }, 'a')
+    assert.deepEqual(kinds(), [])
+  })
+
   test('a pull request ready to merge notifies once per commit, only on boards without auto-merge', async () => {
     const addPull = (number: number, headSha: string, ready = true) =>
       pulls.set(`${REPO}#${number}`, {

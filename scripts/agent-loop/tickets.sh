@@ -109,6 +109,11 @@ read_pr_feedback() {
       >"$file.tmp" && mv "$file.tmp" "$file" || rm -f "$file.tmp"
 }
 
+# The jq function question($tags): whether a ticket is a question that is answered in a comment, given its board's tags:
+# tagged `question` (in any case) and without a pull request, as one with a pull request is worked like any other.
+QUESTION='def question($tags): (.tagIds // []) as $ids | .pullRequest == null
+  and any($tags[]?; (.name | ascii_downcase) == "question" and (.id | IN($ids[])));'
+
 # Checks the tickets the agent holds and handles the first one that needs work. Returns 1 if none did. A conflict loop
 # (CONFLICTS_ONLY) only handles tickets in the review column whose pull request has merge conflicts, and the human
 # feedback on the ticket it last ran (its `followup`) that came in during that run: left to the loops that work tickets,
@@ -116,7 +121,7 @@ read_pr_feedback() {
 handle_feedback() {
   local board review cancelled idle tickets file id number column holder version ticket_model ticket_effort pr_url repo pr_number \
     queued approval conflicts pr pr_state branch listed open_prs list after ci issue reviews inline comments activity \
-    state triage items ci_note next fix_runs fix local_repo
+    state triage items ci_note next fix_runs fix local_repo question task
   claim_lock -s
   # Read again under the claim lock: the round's board may be from before another loop claimed a ticket, which would
   # look as if the agent didn't hold it (see claim_lock), and the rest of the round reads this fresher copy.
@@ -132,12 +137,13 @@ handle_feedback() {
   fix_runs=$(jq -r '.board | [.agentConflictModel // "sonnet", .agentConflictEffort // "medium",
     .agentCiModel // "sonnet", .agentCiEffort // "medium"] | @tsv' <<<"$board")
   tickets=$(jq -r --arg agent "$AGENT" --arg cancelled "$cancelled" --argjson idle "$idle" \
-    '(.board.doneColumnId // "") as $done
+    "$QUESTION"'(.board.doneColumnId // "") as $done | .tags as $tags
     | .tickets[] | select(.assignee | . != null and (. == $agent or startswith($agent + "/")))
     | select(.columnId != $done and .columnId != $cancelled)
     | [.id, .number, .columnId, .assignee, .version, .agentModel // "-", .agentEffort // "-", .pullRequest.url // "-",
        .pullRequest.repo // "-", .pullRequest.number // "-",
-       ($idle[.columnId] | if .queued then .name else "-" end), .approval // "-", .pullRequest.conflicts // false]
+       ($idle[.columnId] | if .queued then .name else "-" end), .approval // "-", .pullRequest.conflicts // false,
+       (if question($tags) then 1 else 0 end)]
     | @tsv' \
     <<<"$board")
   board=
@@ -162,7 +168,7 @@ handle_feedback() {
   # come up: {repo: {number: pull request}}. One that isn't listed (closed, merged, or the list failed) is read alone.
   listed=$'\n' open_prs='{}'
   while IFS=$'\t' read -r -u 3 id number column holder version ticket_model ticket_effort pr_url repo pr_number queued \
-    approval conflicts; do
+    approval conflicts question; do
     [[ -n $id ]] || continue
     # The board's view of the pull request (synced from GitHub every minute) spares a conflict loop reading GitHub for
     # tickets without conflicts; whether there are any now is checked with GitHub below.
@@ -280,11 +286,18 @@ post a revised plan (POST $KANBAN/api/tickets/$id/plan) if it asks for changes t
 otherwise."
     fi
     [[ $CONFLICTS_ONLY == 1 ]] && followup=$id
-    run_on_ticket "$id" "Ticket $id is already yours. The loop started this run for this new feedback:
+    task="Ticket $id is already yours. The loop started this run for this new feedback:
 
 $items
 
-The new feedback is above; fetch more only if you need context. Address everything above: answer questions, make the requested changes, fix failing checks, and resolve merge
+"
+    if ((question)); then
+      task+="The ticket is a question. If it is in review, you answered it already: answer the follow-up above in one ticket
+comment (POST $KANBAN/api/tickets/$id/comments), then exit. If it isn't in review yet, answer the question in its
+description, with the feedback above, and submit it for review (POST $KANBAN/api/tickets/$id/review) with the answer as
+\`comment\` (markdown) and no \`pullRequest\`, then exit."
+    else
+      task+="The new feedback is above; fetch more only if you need context. Address everything above: answer questions, make the requested changes, fix failing checks, and resolve merge
 conflicts by rebasing the pull request's branch onto the base branch (not by merging the base branch in), keeping both
 sides' changes in every conflict: check that git diff origin/<base>...HEAD shows only the pull request's own changes.
 Commit and push to that branch, with git push --force-with-lease after a rebase.
@@ -294,9 +307,10 @@ $next$(
 Failing CI started this run. First find out from the failing job's log whether the failure comes from the code. If it
 doesn't (billing or spending limits, runners or infrastructure, a flaky test unrelated to the change, missing
 secrets), don't push anything: explain what you found in the ticket comment and exit.")
-Finish with a ticket comment summarising what you did, then exit." \
-      "$(jq -c .snapshot <<<"$triage")" "$(jq -r .fingerprint <<<"$triage")" "$(jq -r .ciRuns <<<"$triage")" "$branch" \
-      "$([[ $approval == pending ]] && echo 0 || echo 1)" "$fix"
+Finish with a ticket comment summarising what you did, then exit."
+    fi
+    run_on_ticket "$id" "$task" "$(jq -c .snapshot <<<"$triage")" "$(jq -r .fingerprint <<<"$triage")" "$(jq -r .ciRuns <<<"$triage")" "$branch" \
+      "$([[ $approval == pending ]] && echo 0 || echo 1)" "$fix" "$question"
     unlock_ticket
     return 0
   done 3<<<"$tickets"
@@ -344,6 +358,7 @@ claim_from() {
 # What a new session is told about a repeating ticket that was sent back (repeat.runs above 0), from the ticket's JSON:
 # without it, the history of earlier runs looks like this run's work, and the ticket like it is already done. Prints
 # nothing for any other ticket. A linked pull request is this run's own, as sending the ticket back unlinks the last one.
+# A question's run (run_on_ticket's question) isn't told to make a branch.
 repeat_note() {
   local runs pr_url
   runs=$(jq -r '.repeat.runs // 0' <<<"$1") && ((runs > 0)) || return 0
@@ -352,7 +367,9 @@ repeat_note() {
 This is a new run of a repeating ticket, which the board sends back from the done column to be worked again. In its \
 activity, everything before the latest \`repeated\` entry is from earlier runs: useful as background, but none of it is \
 this run's work, so it doesn't make the ticket done."
-  if [[ -n $pr_url ]]; then
+  if ((${question:-0})); then
+    printf '%s' " Answer it again from the current default branch."
+  elif [[ -n $pr_url ]]; then
     printf '%s' " The linked pull request, $pr_url, is this run's own."
   else
     printf '%s' " Do the work again from the current default branch, on a new branch with a new name and with a new pull \
@@ -366,7 +383,7 @@ without a pull request, with a comment on what you checked, what you found and d
 # to finish: those are worked (or retried) first, rather than claiming ticket after ticket while runs keep failing.
 # A conflict loop (CONFLICTS_ONLY) never claims one.
 claim_next() {
-  local response status ticket id snapshot pending plan_note=
+  local response status ticket id snapshot pending plan_note= tags question=0 task
   [[ $CONFLICTS_ONLY == 1 ]] && return 1
   paused && return 0
   use_worker "" ""
@@ -460,6 +477,16 @@ review comments first (see the skill), and address what they ask for that isn't 
   fi
   claim_unlock
   run_step="Working the ticket"
+  tags=$(board | jq -c '.tags // []') || tags='[]'
+  if jq -e --argjson tags "$tags" "$QUESTION"'question($tags)' <<<"$ticket" >/dev/null; then
+    question=1 run_step="Answering the question"
+    task="Ticket $id is already claimed for you and in progress. Work only this ticket; do not claim another.
+It is a question: answer the question in its description from the repository. Then submit it for review (POST \
+$KANBAN/api/tickets/$id/review) with the answer as \`comment\` (markdown) and no \`pullRequest\`, and exit."
+    run_on_ticket "$id" "$task" "$snapshot" claim 0 "" 1 0 "$question"
+    unlock_ticket
+    return 0
+  fi
   if board | jq -e '.board.approvalSize == null' >/dev/null 2>&1; then
     plan_note=" No plans wait for approval on this board, so for a small ticket a one-line plan is enough (or skip it)."
   fi
