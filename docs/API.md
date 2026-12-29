@@ -247,16 +247,17 @@ to be on GitHub: the agent pushes its branch to that repository and opens one fo
 the ticket's `pullRequest`, with the URL `/b/<board>/pr/<number>` (the page that shows it), and the ticket follows its
 state as it does a GitHub pull request's: merging it moves the ticket to the done column.
 
-| Method | Path                                              | Body                                                          | Returns                                                      |
-| ------ | ------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------ |
-| POST   | `/tickets/:ticketId/local-pull-request`           | `{ head, base?, title?, body? }`                              | `201 LocalPullRequestDetail`, linked to the ticket           |
-| GET    | `/boards/:boardId/pull-requests?state=`           |                                                               | `LocalPullRequest[]`, newest first; `state` filters them     |
-| GET    | `/boards/:boardId/pull-requests/:number`          |                                                               | `LocalPullRequestDetail`, with its comments and mergeability |
-| GET    | `/boards/:boardId/pull-requests/:number/diff`     |                                                               | `LocalPullRequestDiff`: `git diff base...head`, file by file |
-| GET    | `/boards/:boardId/pull-requests/:number/commits`  |                                                               | `LocalCommit[]`: `git log base..head`, oldest first          |
-| POST   | `/boards/:boardId/pull-requests/:number/comments` | `{ body, path?, line?, side?: "right" \| "left" }` (markdown) | `201 LocalPullRequestComment`                                |
-| POST   | `/boards/:boardId/pull-requests/:number/merge`    |                                                               | the merged `LocalPullRequestDetail`; its ticket is now done  |
-| POST   | `/boards/:boardId/pull-requests/:number/close`    |                                                               | the closed `LocalPullRequestDetail`                          |
+| Method | Path                                                | Body                                                          | Returns                                                        |
+| ------ | --------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
+| POST   | `/tickets/:ticketId/local-pull-request`             | `{ head, base?, title?, body? }`                              | `201 LocalPullRequestDetail`, linked to the ticket             |
+| GET    | `/boards/:boardId/pull-requests?state=`             |                                                               | `LocalPullRequest[]`, newest first; `state` filters them       |
+| GET    | `/boards/:boardId/pull-requests/:number`            |                                                               | `LocalPullRequestDetail`, with its comments and mergeability   |
+| GET    | `/boards/:boardId/pull-requests/:number/diff`       |                                                               | `LocalPullRequestDiff`: `git diff base...head`, file by file   |
+| GET    | `/boards/:boardId/pull-requests/:number/file?path=` |                                                               | `LocalPullRequestFile`: a changed file's text before and after |
+| GET    | `/boards/:boardId/pull-requests/:number/commits`    |                                                               | `LocalCommit[]`: `git log base..head`, oldest first            |
+| POST   | `/boards/:boardId/pull-requests/:number/comments`   | `{ body, path?, line?, side?: "right" \| "left" }` (markdown) | `201 LocalPullRequestComment`                                  |
+| POST   | `/boards/:boardId/pull-requests/:number/merge`      |                                                               | the merged `LocalPullRequestDetail`; its ticket is now done    |
+| POST   | `/boards/:boardId/pull-requests/:number/close`      |                                                               | the closed `LocalPullRequestDetail`                            |
 
 - **Opening:** `head` is the branch to merge and `base` the one to merge it into, the repository's default branch (its
   `HEAD`) when left out; `title` is the ticket's when left out. Both branches must be in the local repository, and
@@ -264,6 +265,12 @@ state as it does a GitHub pull request's: merging it moves the ticket to the don
   git repository). A branch has one open pull request at a time, and so does a ticket (push to its branch, or close
   it first): `409 pull_request_exists` (its `details.pullRequest` is the open one). The author is the request's `X-Actor`. A ticket can also link a local pull request opened for it
   through `pullRequest` (on `PATCH /tickets/:ticketId` or `review`); one opened for another ticket is a `400`.
+- **Files:** `file?path=<path>` returns a changed file whole, where the diff has only hunks:
+  `{ baseSha, headSha, path, oldPath, before, after }`. `path` is the file's `path` in the diff, URL encoded. `before`
+  is its text at `baseSha`, where `head` branched off `base` (at `oldPath` when it was renamed or copied), and `null`
+  for an added file; `after` is its text at `headSha`, `null` for a deleted one. Only files the pull request changes can
+  be read (`404` for any other path). A binary file, a submodule, or a file over 1 MB (1,048,576 bytes) on either side
+  is a `400`.
 - **Comments:** without `path` and `line` a comment is on the whole pull request; with them it is inline, on that line
   of that file's diff, numbered as on its `side`: `right` (the default) the head's version of the file, `left` the
   base's (for deleted lines). A comment from anyone but the agent holding the ticket wakes the agent, as a ticket
@@ -289,7 +296,7 @@ state as it does a GitHub pull request's: merging it moves the ticket to the don
   build on, which they are retargeted from once merged), with a merge commit whatever the method, and the `ready`
   notification counts them.
 - **Closing** leaves the branches as they are and the ticket where it is (its `pullRequest.state` is `closed`).
-- Once merged or closed, its diff and commits are read from the commits it had then (`headSha`, `baseSha`), so they
+- Once merged or closed, its diff, files and commits are read from the commits it had then (`headSha`, `baseSha`), so they
   stay readable when its branches move on or are deleted, until git prunes them (`409 commit_missing`).
 
 ```ts

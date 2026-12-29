@@ -7,6 +7,10 @@
 - **Diagrams**: fenced `mermaid` code blocks in descriptions, comments, plans and local pull requests are drawn as
   diagrams, in the app's theme. In a description, **Edit source** or moving the cursor into the diagram shows its source.
   Agents are told to add one only where it explains something text can't.
+- **Rendered files**: in a local pull request's **Files changed** tab, markdown (`.md`, `.markdown`) and Mermaid (`.mmd`,
+  `.mermaid`) files have a **Source / Rendered** toggle. **Source**, the default, is the diff with its line comments.
+  **Rendered** shows the new version, with changed diagrams before and after, new ones marked as added, and removed ones
+  listed at the end
 - **Repeating tickets**: a ticket can go back from Done to be worked again after a number of minutes, hours, days, weeks
   or months, on set days at a time, or by a cron expression, until a date, for a number of times or for good. A teal badge
   shows its schedule, and **Run now** sends it back right away (see [Repeating tickets](agents.md#repeating-tickets))

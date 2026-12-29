@@ -9,15 +9,16 @@ import type {
   LocalCommit,
   LocalMergeability,
   LocalPullRequestDiff,
+  LocalPullRequestFile,
   LocalRepositoryCheck,
   LocalRepositoryState,
 } from '../shared/domain.ts'
-import { badRequest, conflict, HttpError } from './errors.ts'
+import { badRequest, conflict, HttpError, notFound } from './errors.ts'
 
 /**
- * Git in a board's local repository (`BoardSummary.localRepoPath`), for its local pull requests: their diffs, commits
- * and merges. Git runs without a shell, and branches are passed as `refs/heads/<name>`, so no name can be read as an
- * option.
+ * Git in a board's local repository (`BoardSummary.localRepoPath`), for its local pull requests: their diffs, files,
+ * commits and merges. Git runs without a shell, and branches are passed as `refs/heads/<name>`, so no name can be read
+ * as an option.
  */
 
 interface GitResult {
@@ -254,15 +255,73 @@ function parseDiff(patch: string, files: Pick<DiffFile, 'path' | 'oldPath' | 'st
   })
 }
 
+const DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '-M', '--src-prefix=a/', '--dst-prefix=b/']
+
 /** What `head` changes compared with `base`: `git diff base...head`, file by file. */
 export async function diff(repo: string, base: string, head: string): Promise<Omit<LocalPullRequestDiff, 'conflicts'>> {
   const baseSha = await mergeBase(repo, base, head)
-  const options = ['--no-color', '--no-ext-diff', '--no-textconv', '-M', '--src-prefix=a/', '--dst-prefix=b/']
   const [names, patch] = await Promise.all([
-    git(repo, ['diff', ...options, '--name-status', '-z', baseSha, head]),
-    git(repo, ['diff', ...options, baseSha, head]),
+    git(repo, ['diff', ...DIFF_OPTIONS, '--name-status', '-z', baseSha, head]),
+    git(repo, ['diff', ...DIFF_OPTIONS, baseSha, head]),
   ])
   return { baseSha, headSha: head, files: parseDiff(patch.stdout, parseNameStatus(names.stdout)) }
+}
+
+/** The largest file `fileContents` reads. */
+const MAX_FILE_BYTES = 1024 * 1024
+/** A submodule's mode in a tree: a commit of another repository rather than a file. */
+const SUBMODULE_MODE = '160000'
+
+/**
+ * Parses `git diff --raw -z` output: as `parseNameStatus`, with each file's modes before and after (`000000` on the side
+ * it isn't on).
+ */
+function parseRaw(output: string) {
+  // Each file is `:<old mode> <new mode> <old sha> <new sha> <status>`, then its path, or both of a rename's.
+  const fields = output.split('\0')
+  const nameStatus: string[] = []
+  const modes: string[][] = []
+  for (let i = 0; i < fields.length - 1;) {
+    const [oldMode, newMode, , , status] = fields[i].slice(1).split(' ')
+    const next = i + (status.startsWith('R') || status.startsWith('C') ? 3 : 2)
+    nameStatus.push(status, ...fields.slice(i + 1, next))
+    modes.push([oldMode, newMode])
+    i = next
+  }
+  return parseNameStatus([...nameStatus, ''].join('\0')).map((file, i) => ({ ...file, modes: modes[i] }))
+}
+
+/**
+ * The text of a file `head` changes since it branched off `base`, before and after (see `LocalPullRequestFile`). Fails
+ * with 404 for a file it doesn't change, and with 400 for a submodule, a binary file or one over `MAX_FILE_BYTES`.
+ */
+export async function fileContents(
+  repo: string,
+  base: string,
+  head: string,
+  path: string,
+): Promise<LocalPullRequestFile> {
+  const baseSha = await mergeBase(repo, base, head)
+  const { stdout } = await git(repo, ['diff', ...DIFF_OPTIONS, '--raw', '-z', baseSha, head])
+  const file = parseRaw(stdout).find((changed) => changed.path === path)
+  if (!file) throw notFound('Changed file', path)
+  const { status, oldPath, modes } = file
+  if (modes.includes(SUBMODULE_MODE)) throw badRequest(`"${path}" is a submodule, not a file`)
+
+  const before = status === 'added' ? null : `${baseSha}:${oldPath ?? path}`
+  const after = status === 'deleted' ? null : `${head}:${path}`
+  for (const blob of [before, after]) {
+    if (blob && Number((await git(repo, ['cat-file', '-s', blob])).stdout) > MAX_FILE_BYTES) {
+      throw badRequest(`"${path}" is over 1 MB, too large to show`)
+    }
+  }
+  const read = async (blob: string | null) => {
+    if (!blob) return null
+    const text = (await git(repo, ['cat-file', 'blob', blob])).stdout
+    if (text.includes('\0')) throw badRequest(`"${path}" is a binary file`)
+    return text
+  }
+  return { baseSha, headSha: head, path, oldPath, before: await read(before), after: await read(after) }
 }
 
 /** The files `head` changes since it branched off `base`, as a pull request's "Files changed" lists them. */

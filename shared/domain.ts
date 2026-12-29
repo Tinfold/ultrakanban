@@ -484,6 +484,21 @@ export interface LocalPullRequestDiff {
   conflicts: string[]
 }
 
+/** A file a local pull request changes, as it was and as it is: the whole text, where the diff has only hunks. */
+export interface LocalPullRequestFile {
+  /** The commits compared: where head branched off base, and head. */
+  baseSha: string
+  headSha: string
+  /** The file's path as in the diff (`DiffFile.path`). */
+  path: string
+  /** Its path in the base when it was renamed or copied; null otherwise. */
+  oldPath: string | null
+  /** Its text at `baseSha`; null for an added file. */
+  before: string | null
+  /** Its text at `headSha`; null for a deleted file. */
+  after: string | null
+}
+
 /** A commit of a local pull request (`git log base..head`). */
 export interface LocalCommit {
   sha: string

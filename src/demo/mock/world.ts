@@ -12,6 +12,7 @@ import type {
   LocalCommit,
   LocalPullRequestDetail,
   LocalPullRequestDiff,
+  LocalPullRequestFile,
   LocalRepositoryCheck,
   MergePlan,
   MergeRun,
@@ -28,10 +29,12 @@ import type {
 /** Something the world keeps per board, ticket, plan or column, by its id. */
 export type ById<T> = Readonly<Record<string, T>>
 
-/** A local pull request with what its page shows. Without a diff or commits, it has none. */
+/** A local pull request with what its page shows. Without a diff, files or commits, it has none. */
 export interface DemoLocalPullRequest {
   readonly detail: LocalPullRequestDetail
   readonly diff?: LocalPullRequestDiff
+  /** The files of the diff, whole. */
+  readonly files?: readonly LocalPullRequestFile[]
   readonly commits?: readonly LocalCommit[]
 }
 

@@ -35,6 +35,8 @@ const GETS: Record<string, string> = {
   '/boards/${boardId}/disk-usage': '/boards/board-1/disk-usage',
   '/boards/${boardId}/pull-requests/${number}': '/boards/board-1/pull-requests/1',
   '/boards/${boardId}/pull-requests/${number}/diff': '/boards/board-1/pull-requests/1/diff',
+  '/boards/${boardId}/pull-requests/${number}/file${query({ path })}':
+    '/boards/board-1/pull-requests/1/file?path=docs%2Fguide.md',
   '/boards/${boardId}/pull-requests/${number}/commits': '/boards/board-1/pull-requests/1/commits',
   '/boards/${boardId}/merge-plan': '/boards/board-1/merge-plan',
   '/boards/${boardId}/merge-run': '/boards/board-1/merge-run',

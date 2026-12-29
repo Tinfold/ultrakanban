@@ -623,6 +623,11 @@ export const listLocalPullRequestsQuerySchema = z.object({
   state: z.enum(LOCAL_PULL_REQUEST_STATES).optional(),
 })
 
+export const localPullRequestFileQuerySchema = z.object({
+  /** A changed file's path as in the diff; not trimmed, since a file name may start or end with a space. */
+  path: z.string().min(1).max(4096),
+})
+
 /** A comment on a local pull request: on the whole of it, or inline with `path` and `line` (and `side`). */
 export const localPullRequestCommentSchema = z
   .object({

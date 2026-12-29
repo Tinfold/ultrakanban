@@ -18,6 +18,7 @@ import type {
   LocalPullRequestDetail,
   LocalPullRequestComment,
   LocalPullRequestDiff,
+  LocalPullRequestFile,
   LocalRepositoryCheck,
   MergeMethod,
   MergePlan,
@@ -212,6 +213,9 @@ export const api = {
     request<LocalPullRequestDetail>('GET', `/boards/${boardId}/pull-requests/${number}`),
   localPullRequestDiff: (boardId: string, number: number) =>
     request<LocalPullRequestDiff>('GET', `/boards/${boardId}/pull-requests/${number}/diff`),
+  /** A file the pull request changes, whole. `path` is its path in the diff. */
+  localPullRequestFile: (boardId: string, number: number, path: string) =>
+    request<LocalPullRequestFile>('GET', `/boards/${boardId}/pull-requests/${number}/file${query({ path })}`),
   localPullRequestCommits: (boardId: string, number: number) =>
     request<LocalCommit[]>('GET', `/boards/${boardId}/pull-requests/${number}/commits`),
   commentOnLocalPullRequest: (boardId: string, number: number, input: LocalPullRequestCommentInput) =>

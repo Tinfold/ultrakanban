@@ -13,7 +13,8 @@ function mermaidSource(children: ReactNode): string | null {
   return code.replace(/\n$/, '')
 }
 
-function CodeBlock({ node: _node, ...props }: ComponentProps<'pre'> & { node?: unknown }) {
+/** A fenced code block: a `mermaid` one as its diagram, any other with a copy button. */
+export function CodeBlock({ node: _node, ...props }: ComponentProps<'pre'> & { node?: unknown }) {
   const ref = useRef<HTMLPreElement>(null)
   const diagram = mermaidSource(props.children)
   if (diagram !== null) return <MermaidDiagram source={diagram} />
@@ -25,15 +26,27 @@ function CodeBlock({ node: _node, ...props }: ComponentProps<'pre'> & { node?: u
   )
 }
 
-const components: Components = {
+const defaultComponents: Components = {
   a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
   pre: CodeBlock,
 }
 
-export function Markdown({ children, className }: { children: string; className?: string }) {
+export function Markdown({
+  children,
+  className,
+  components,
+}: {
+  children: string
+  className?: string
+  /** Replace how elements are drawn here. Keep the object between renders: a new one draws everything anew. */
+  components?: Components
+}) {
   return (
     <div className={cn('prose-ticket', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={components ? { ...defaultComponents, ...components } : defaultComponents}
+      >
         {children}
       </ReactMarkdown>
     </div>
