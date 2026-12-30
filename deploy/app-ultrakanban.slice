@@ -4,8 +4,9 @@
 #
 # These are the limits until the agent supervisor has read the board's, which it writes to a drop-in,
 # app-ultrakanban.slice.d/zz-ultrakanban-guardrails.conf. That one wins over `systemctl --user edit` and `set-property`:
-# change the limits on the board (/api/system/guardrails). They take effect within seconds, without restarting the
-# agents. `systemctl --user status app-ultrakanban.slice` shows what the agents use now.
+# change the limits on the board (Settings > Resources, see "Hardware guardrails" in docs/agents.md). They take effect
+# within seconds, without restarting the agents. `systemctl --user revert app-ultrakanban.slice` removes old overrides.
+# `systemctl --user status app-ultrakanban.slice` shows what the agents use now.
 [Unit]
 Description=UltraKanban agents
 

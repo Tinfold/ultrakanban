@@ -29,7 +29,7 @@ something acts on it: the agent services on Linux, or elsewhere the updater cont
 `docker compose up -d --build` too, since it is built into the nginx image.
 
 On Linux, the updater container also holds the agents container (`--profile agents`) to the limits in **Settings >
-Resources**: it compares them every 5 seconds and changes the container's with `docker update`, without restarting it,
+Resources** (see [Hardware guardrails](agents.md#hardware-guardrails)): it compares them every 5 seconds and changes the container's with `docker update`, without restarting it,
 also after `docker compose up -d` made a new one. Without the updater, the agents container keeps the limits in
 `docker-compose.yml`, which are low so that they are safe on any machine: 4 GB of memory, one core and 4096 processes. Set
 your own in `.env` with `AGENTS_MEMORY` (such as `8g`), `AGENTS_CPUS` (at most the machine's) and `AGENTS_PIDS`; `0` is no

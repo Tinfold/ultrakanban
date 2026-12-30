@@ -5,6 +5,7 @@ import { BoardSwitcher } from '@/components/boards/BoardSwitcher'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useSetup } from '@/hooks/queries'
+import { missingLogin } from '@/lib/setup'
 import { cn } from '@/lib/utils'
 import { ActorMenu } from './ActorMenu'
 import { AgentsSwitch } from './AgentsSwitch'
@@ -38,23 +39,21 @@ function OverviewLink() {
 }
 
 /** Marked while the board has no working GitHub token, or the agents are missing a login. */
-function SetupLink() {
-  const [active] = useRoute('/setup')
+function SettingsLink() {
+  const [active] = useRoute('/settings/:section?')
   const { data: setup } = useSetup()
-  const agents = setup?.agents
-  const missing =
-    !!setup && (!setup.github.login || (!!agents?.seenAt && (!agents.githubLogin || !agents.claudeAccount)))
+  const missing = missingLogin(setup)
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button asChild variant="ghost" size="icon-sm" className={cn('relative', active && 'bg-muted')}>
-          <Link href="/setup" aria-label="Setup" aria-current={active ? 'page' : undefined}>
+          <Link href="/settings" aria-label="Settings" aria-current={active ? 'page' : undefined}>
             <SettingsIcon />
             {missing && <span className="absolute top-1 right-1 size-2 rounded-full bg-primary" />}
           </Link>
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{missing ? 'Finish the setup: GitHub and Claude logins' : 'Setup'}</TooltipContent>
+      <TooltipContent>{missing ? 'Finish the setup: GitHub and Claude logins' : 'Settings'}</TooltipContent>
     </Tooltip>
   )
 }
@@ -78,7 +77,7 @@ export function AppHeader({ boardId, children }: { boardId?: string; children?: 
         <AgentsSwitch boardId={boardId} />
         <UpdateMenu />
         <OverviewLink />
-        <SetupLink />
+        <SettingsLink />
         <ThemeToggle />
         <ActorMenu />
       </div>

@@ -5,7 +5,6 @@ import { Link } from 'wouter'
 import { toast } from 'sonner'
 import type { AgentHost, AgentLoginKind, SetupStatus } from '@shared/domain'
 import { AgentApiKeyForm } from '@/components/app/AgentApiKeyForm'
-import { AppHeader } from '@/components/app/AppHeader'
 import { CopyButton } from '@/components/common/CopyButton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,9 +45,9 @@ function Step({
           (state === 'todo' || state === 'later') && 'text-muted-foreground',
         )}
       />
-      <div className={cn('grid min-w-0 flex-1 gap-2', state === 'later' && 'opacity-60')}>
+      <div className={cn('grid min-w-0 flex-1 grid-cols-1 gap-2', state === 'later' && 'opacity-60')}>
         <div className="grid gap-0.5">
-          <h2 className="text-sm font-medium">{title}</h2>
+          <h3 className="text-sm font-medium">{title}</h3>
           <div className="text-sm text-muted-foreground">{status}</div>
         </div>
         {children}
@@ -263,7 +262,7 @@ function Waiting({ children }: { children: ReactNode }) {
 
 function StartAgents() {
   return (
-    <div className="grid gap-2 text-xs text-muted-foreground">
+    <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground">
       <p>
         Start them from the folder you cloned ultrakanban into. On Linux, as services on this machine, which need Claude
         Code (the <code>claude</code> command), the{' '}
@@ -286,15 +285,11 @@ function StartAgents() {
   )
 }
 
-export function SetupPage() {
+export function SetupSection() {
   const queryClient = useQueryClient()
   const { data: status, error, dataUpdatedAt } = useSetup()
   const { data: boards } = useBoards()
   const now = useNow(10_000)
-
-  useEffect(() => {
-    document.title = 'Setup · ultrakanban'
-  }, [])
 
   // A finished login shows up in the supervisor's next check-in, a few seconds later.
   const loginState = status?.agents.login?.state
@@ -320,7 +315,7 @@ export function SetupPage() {
     }
 
     content = (
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         <Step
           state={github.login ? 'done' : github.auth ? 'problem' : 'todo'}
           title="Connect the board to GitHub"
@@ -479,19 +474,14 @@ export function SetupPage() {
   }
 
   return (
-    <>
-      <AppHeader />
-      <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto grid max-w-2xl grid-cols-1 gap-5 p-4 sm:p-6">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Setup</h1>
-            <p className="text-sm text-muted-foreground">
-              Connect GitHub and Claude, so the board can follow pull requests and the agents can work your tickets.
-            </p>
-          </div>
-          {content}
-        </div>
-      </main>
-    </>
+    <div className="grid grid-cols-1 gap-5">
+      <div>
+        <h2 className="text-base font-semibold tracking-tight">Setup</h2>
+        <p className="text-sm text-muted-foreground">
+          Connect GitHub and Claude, so the board can follow pull requests and the agents can work your tickets.
+        </p>
+      </div>
+      {content}
+    </div>
   )
 }

@@ -42,6 +42,8 @@ const GETS: Record<string, string> = {
   '/overview/activity${query({ days: String(days), board })}': '/overview/activity?days=7&board=board-1',
   '/system/update': '/system/update',
   '/system/claude-usage': '/system/claude-usage',
+  '/system/guardrails': '/system/guardrails',
+  '/system/guardrails/hits?limit=50': '/system/guardrails/hits?limit=50',
   '/system/setup': '/system/setup',
   '/system/agents/services': '/system/agents/services',
 }

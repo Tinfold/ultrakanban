@@ -32,5 +32,5 @@ export const gitHubUnauthenticated = () =>
   new HttpError(
     400,
     'github_unauthenticated',
-    'Not signed in to GitHub. Add a GitHub token on the Setup page (/setup), or set GITHUB_TOKEN',
+    'Not signed in to GitHub. Add a GitHub token in Settings > Setup (/settings/setup), or set GITHUB_TOKEN',
   )

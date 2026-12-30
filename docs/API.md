@@ -24,6 +24,8 @@ JSON over HTTP. Base URL: `http://127.0.0.1:4317/api` (in development the Vite d
   - `409 not_repeating` / `not_done` / `pull_request_open` / `no_todo_column` - `POST /tickets/:id/repeat` can't send the
     ticket back (see [Repeating tickets](#repeating-tickets)).
   - `409 merge_in_progress` - the board's pull requests are already being merged.
+  - `409 guardrails_unsupported` - the hardware limits can't be changed: the agents' machine can't enforce them (see
+    [Hardware limits for agent runs](#hardware-limits-for-agent-runs)).
   - `409 awaiting_approval` - the ticket's plan waits for a person's approval (see [Plans and approval](#plans-and-approval)).
   - `409 cannot_merge` - the ticket's pull request can't be merged now (draft, conflicts, builds on another in review).
   - `409 merge_conflicts` / `merge_failed` / `head_moved` - git refused to merge a local pull request (see [Local pull requests](#local-pull-requests)).
@@ -1430,7 +1432,7 @@ agent: each of its loops then removes its checkout's ignored files (build output
 
 ## Setup
 
-What the Setup page (`/setup`) shows and does: the board's GitHub token, and the agents' logins, which the agent
+What Settings > Setup (`/settings/setup`) shows and does: the board's GitHub token, and the agents' logins, which the agent
 supervisor runs where the agents run. `GET /system/setup` returns:
 
 ```ts
@@ -1528,7 +1530,7 @@ the `changedAt` it saw to.
 
 Limits that keep agent runs from freezing the machine they run on, set by a person and recommended for the machine the
 agent supervisor reports. Linux only for now, with systemd or in the agents container (not on Docker Desktop). The board stores and serves them; the machine that runs the agents applies
-them. `GET /system/guardrails` returns:
+them (see [Hardware guardrails](agents.md#hardware-guardrails)). `GET /system/guardrails` returns:
 
 ```ts
 {
@@ -1564,15 +1566,16 @@ per core and per 4 GB of those limits, whichever is less (at least 1). A GB is 1
 
 `PUT /system/guardrails` changes the settings given, and wakes the agents: `null` puts one back to its default,
 `{ "reset": true }` all of them (before any others given with it). `perRun` is changed field by field too, and
-`"perRun": null` switches it off. The agent loops go by the settings from their next run on: the per-run limits, the
-parallel runs and the free disk space hold when a run starts, and never stop one that is going. It returns the same as the `GET`. A limit above the machine's total, or a per-run limit
+`"perRun": null` switches it off. The limits for all runs together reach runs already going, within seconds. The per-run
+limits, the parallel runs and the free disk space hold when a run starts, and never stop one that is going. Memory is at
+least 512 MB, CPU 0.1 cores, `tasksMax` 64, and `maxParallelRuns` 1 to 1000. It returns the same as the `GET`. A limit above the machine's total, or a per-run limit
 above the one for all runs together, is refused with `400 validation_error` (`details` has the `path` and `message` of
 each), and every change with `409 guardrails_unsupported` while `supported` is false, also before the machine was reported.
 
 The supervisor reports with `POST /system/guardrails/status` and any of `{ host, supported, unsupportedReason,
 enforcement, inEffect, overrides, unmanaged, usage }`, in the shapes above without `reportedAt` and `at`, which the server
 sets. What it leaves out stays as last reported, so the frequent report can send `usage` alone; what it sends replaces the
-last as a whole, and a `supported` without a reason clears the last one.
+last as a whole, and a `supported` without a reason clears the last one. It returns the same as the `GET`.
 
 ### Limit hits
 

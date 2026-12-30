@@ -137,8 +137,9 @@
 # while such a run works: a conflict loop also hands the ticket it last ran the human feedback that came in meanwhile,
 # and keeps doing so for as long as more comes in during its runs, rather than leaving it for the other loops.
 #
-# Hardware limits: before each run the loop reads the board's limits for agent runs (GET /system/guardrails; Linux only,
-# and only where they are supported). A run's slice gets the limits of a single run, if there are any. What the run starts
+# Hardware limits (see "Hardware guardrails" in docs/agents.md, and Settings > Resources on the board): before each run
+# the loop reads the board's limits for agent runs (GET /system/guardrails; Linux only, and only where they are
+# supported). A run's slice gets the limits of a single run, if there are any. What the run starts
 # with systemd-run goes in that slice too (agent-loop/shims.sh), and what still ends up outside the agents' slice is
 # killed (sweep_escaped in agent-loop/run.sh). At most
 # maxParallelRuns runs go at once over the loops of all boards: a loop takes a slot (a lock in RUN_SLOTS_DIR) before it

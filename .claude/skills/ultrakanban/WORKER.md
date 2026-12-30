@@ -19,6 +19,8 @@ name as `agent`. Your ticket is already claimed and in progress. Work only that 
 - If the ticket can't be worked because it waits for something else, append `Blocked by #12` to its description (or tag
   it `blocked` for something off the board) with `PATCH /api/tickets/$TICKET` and `ifVersion`, comment why, and release
   it: `POST /api/tickets/$TICKET/release` with `{"agent":"$ME","moveTo":"<column it came from>"}`.
+- Your run has hardware limits you can't raise or get around. After hitting one, use less (such as fewer parallel
+  jobs) or ask in a comment, don't just retry: the second hit stops the run.
 - Keep your context small: search before reading, trim JSON with `jq`, print only failures of long output.
 
 ## Read the ticket

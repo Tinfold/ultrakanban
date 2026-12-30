@@ -323,7 +323,9 @@ export function createMergeQueue(pullRequests: PullRequestSync, { pollMs = 2000,
     // Local pull requests merge in the board's local repository, so a board with only those needs no token.
     const onGitHub = tickets.some((ticket) => !localOf(ticket.pullRequest!.url))
     if (onGitHub && !(await github.auth())) {
-      throw badRequest('Merging needs a GitHub token: add one on the Setup page (/setup), or set GITHUB_TOKEN')
+      throw badRequest(
+        'Merging needs a GitHub token: add one in Settings > Setup (/settings/setup), or set GITHUB_TOKEN',
+      )
     }
     const entries = await Promise.all(tickets.map(describe))
 
