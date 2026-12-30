@@ -396,7 +396,8 @@ report_agents() {
   local github claude name email identity= state
   if [[ -z $last_agents ]] || ((SECONDS - last_agents >= CLAUDE_USAGE_SECONDS)); then
     last_agents=$SECONDS
-    github=$(timeout 20 gh api user --jq .login 2>/dev/null)
+    # gh prints GitHub's error as its output when it fails, e.g. for a login that expired.
+    github=$(timeout 20 gh api user --jq .login 2>/dev/null) || github=
     if [[ -n ${CLAUDE_CODE_OAUTH_TOKEN:-} ]]; then
       claude=token
     elif ! claude=$(timeout 30 claude auth status --json 2>/dev/null | jq -er 'if .loggedIn then .email // "logged in" else "" end' 2>/dev/null); then
