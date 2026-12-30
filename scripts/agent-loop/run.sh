@@ -691,7 +691,8 @@ run_on_ticket() {
     [[ -z $session ]] || update_state "$id" '.mainSession = .session + {fixedElsewhere: true}'
     session=
   fi
-  claude_stopped= claude_stop_requested= claude_subtype=
+  # The result too: run_claude, which sets it, doesn't run when the checkout fails.
+  claude_stopped= claude_stop_requested= claude_subtype= claude_errors= claude_result=
   if branch=$(checkout "$branch"); then
     if [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]]; then
       printf '%s %s\n' "$id" "$(git rev-parse HEAD)" >"$(run_file)"
@@ -754,6 +755,7 @@ $task$(repeat_note "$ticket")$( ((steps)) && unchecked_steps "$id")$notes"
     checkout "" >/dev/null # back to the default branch between runs, keeping the work of a run that didn't finish
   else
     code=1
+    claude_result="Can't update the checkout from origin; the loop's log has git's error."
     log "can't update the checkout for $id"
   fi
   if [[ $code == 0 ]]; then
