@@ -20,6 +20,7 @@ import {
   mergeTicketSchema,
   moveTicketSchema,
   postPlanSchema,
+  recordLimitHitSchema,
   recordRunSchema,
   recordUsageSchema,
   releaseTicketSchema,
@@ -34,6 +35,7 @@ import type { GitHubClient } from '../github.ts'
 import { actorOf, errorBody, readJson, readOptionalJson } from '../http.ts'
 import { listActivity } from '../store/activity.ts'
 import { createAttachment, listAttachments } from '../store/attachments.ts'
+import { recordLimitHit } from '../store/limit-hits.ts'
 import { addLocalPullRequestComment } from '../store/local-pull-requests.ts'
 import {
   addComment,
@@ -240,6 +242,13 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
         201,
       )
     })
+    .post('/:ticketId/limit-hits', async (c) => {
+      const input = await readJson(c, recordLimitHitSchema)
+      const ticketId = c.req.param('ticketId')
+      const { result, stopped } = transaction(() => recordLimitHit(ticketId, input))
+      if (stopped) notifier.notify(getTicket(ticketId), 'attention', stopped.key, stopped.message)
+      return c.json(result, 201)
+    })
     .post('/:ticketId/comments', async (c) => {
       const { body, pullRequest, notify } = await readJson(c, commentSchema)
       const ticketId = c.req.param('ticketId')
@@ -251,6 +260,8 @@ export const ticketRoutes = ({ pullRequests, mergeQueue, attachmentFiles, notifi
       const ticket = getTicket(ticketId)
       // The newest comment is the assignee's while the ticket is worked: its agent waits for an answer.
       if (notify) notifier.notify(ticket, 'attention', `comment:${comment.id}`, body)
-      else if (ticket.waitingSince) notifier.notify(ticket, 'question', `comment:${comment.id}`, body)
+      // Stopped at a hardware limit, it was already told about, and its agent's comments ask nothing.
+      else if (ticket.waitingSince && !ticket.limitStop)
+        notifier.notify(ticket, 'question', `comment:${comment.id}`, body)
       return c.json(comment, 201)
     })

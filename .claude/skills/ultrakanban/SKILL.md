@@ -39,6 +39,9 @@ agents can work the same board safely.
   repository's `scripts/install-services.sh` installed): it runs `scripts/agent-loop.sh` outside Claude Code, which
   starts a new short-lived `claude -p` for each ticket it claims and each time one of its tickets gets feedback.
   Don't use `/loop` or a long-lived orchestrator session for this.
+- **Hardware limits.** Agent runs can have limits on memory, CPU, processes and disk that you can't raise or get
+  around. After a hit, use less (such as fewer parallel jobs) or ask on the ticket, rather than run the same thing
+  again: the second hit stops the run.
 - **Read before you write.** Ticket comments and pull request review comments are how humans steer you.
 - **Read again before you finish.** People often comment while you work. Just before you submit a ticket for review
   or post your closing comment, read its activity again (and, if it has one, the pull request's comments) and handle

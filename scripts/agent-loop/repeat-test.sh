@@ -14,6 +14,8 @@ source "$here/triage.sh"
 source "$here/board.sh"
 # shellcheck source=checkout.sh
 source "$here/checkout.sh"
+# shellcheck source=guardrails.sh
+source "$here/guardrails.sh"
 # shellcheck source=run.sh
 source "$here/run.sh"
 # shellcheck source=tickets.sh

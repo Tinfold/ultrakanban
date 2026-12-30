@@ -18,8 +18,8 @@ export const CLONE_URL = 'https://github.com/Tinfold/ultrakanban.git'
 
 export const COMMANDS = [`git clone ${CLONE_URL}`, 'cd ultrakanban', 'scripts/setup.sh --agents'] as const
 
-/** The Setup page, where `scripts/setup.sh` opens the browser. */
-export const ROUTE = '/setup'
+/** Settings > Setup, where `scripts/setup.sh` opens the browser. */
+export const ROUTE = '/settings/setup'
 
 export const targets = {
   /** The page's steps, from the top: GitHub, the agents, their GitHub login, their Claude login, … */

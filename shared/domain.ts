@@ -837,10 +837,15 @@ export interface Ticket {
   run: AgentRun | null
   /**
    * When its agent started waiting on a person: set while the newest comment is from its assignee, or its assignee's
-   * plan is newer than every comment and waits for approval, and it's worked (not in review or done). Comments and
-   * plans from before a repeating ticket was last sent back don't count.
+   * plan is newer than every comment and waits for approval, and it's worked (not in review or done; in review too
+   * while it is stopped at a hardware limit, see `limitStop`). Comments and plans from before a repeating ticket was last sent back don't count.
    */
   waitingSince: string | null
+  /**
+   * The hardware limit its agent's runs were stopped at, while it waits for a person because of that (also in the
+   * review column): any comment from a person restarts it. Null otherwise.
+   */
+  limitStop: LimitStop | null
   /** The size its agent estimated it at in its latest plan (`POST /tickets/:id/plan`); null before it posted one. */
   estimate: TicketSize | null
   /** Whether its agent's plan waits for approval or has it (see `Approval`); null when it doesn't need any. */
@@ -1267,6 +1272,8 @@ export type Activity =
   | ActivityBase<'approved', { estimate: TicketSize | null }>
   /** Someone asked the agent run working the ticket to stop (`POST /tickets/:id/stop`); `step` is what it was doing. */
   | ActivityBase<'stopped', { step: string | null }>
+  /** An agent run hit a hardware limit (`POST /tickets/:id/limit-hits`); `stop`: the run was stopped for it. */
+  | ActivityBase<'limit_hit', Pick<LimitHit, 'limit' | 'scope' | 'value' | 'process'> & { stop: boolean }>
   | ActivityBase<'attachment', { attachmentId: string; filename: string; contentType: AttachmentType }>
   | ActivityBase<'pull_request', { url: string; event: 'linked' | 'unlinked' | Exclude<PullRequestState, 'unknown'> }>
 
@@ -1286,6 +1293,7 @@ export const ACTIVITY_TYPES = [
   'plan',
   'approved',
   'stopped',
+  'limit_hit',
   'attachment',
   'pull_request',
 ] as const satisfies readonly ActivityType[]
@@ -2126,3 +2134,144 @@ export interface SetupStatus {
    */
   serverTime: string
 }
+
+export const GUARDRAIL_PLATFORMS = ['linux', 'darwin', 'windows'] as const
+export const GUARDRAIL_HOST_KINDS = ['systemd', 'container', 'none'] as const
+
+/** The machine that runs the agent loops, as the agent supervisor there reports it; never the browser's. */
+export interface GuardrailHost {
+  platform: (typeof GUARDRAIL_PLATFORMS)[number]
+  /** What the agent runs live in there, which is what limits them. */
+  kind: (typeof GUARDRAIL_HOST_KINDS)[number]
+  memoryBytes: number
+  swapBytes: number
+  cpuCores: number
+  /** The disk the agents' folders are on. */
+  diskBytes: number
+  diskFreeBytes: number
+  reportedAt: string
+}
+
+/** The hardware limits that hold for all agent runs together, or for each run (`perRun`). */
+export interface GuardrailLimits {
+  memoryMaxBytes: number
+  swapMaxBytes: number
+  cpuCores: number
+  tasksMax: number
+}
+
+type Nullable<T> = { [K in keyof T]: T[K] | null }
+
+/** Limits of which any can be missing: null is no limit of its own. */
+export type OptionalGuardrailLimits = Nullable<GuardrailLimits>
+
+/** The limits to apply: what a person set, and the recommended default for the rest. */
+export interface GuardrailValues extends GuardrailLimits {
+  /** Null without per-run limits. */
+  perRun: OptionalGuardrailLimits | null
+  /** No run starts while the agents' disk has less than this free. */
+  minFreeDiskBytes: number
+  /** How many runs can go at once, across all boards. */
+  maxParallelRuns: number
+}
+
+/** What a person set; null is the default. */
+export type GuardrailSettings = Nullable<GuardrailValues>
+
+export const GUARDRAIL_ENFORCEMENT_LEVELS = ['enforced', 'partial', 'none'] as const
+
+/** Whether the machine can hold runs to a limit, and why not (or how). */
+export interface GuardrailEnforcement {
+  level: (typeof GUARDRAIL_ENFORCEMENT_LEVELS)[number]
+  reason: string | null
+}
+
+/** The limits the machine really has now, whoever set them; null is no limit. */
+export interface GuardrailsInEffect extends OptionalGuardrailLimits {
+  /** From where the kernel slows runs down (MemoryHigh). The board sets none, so only something else does. */
+  memoryHighBytes: number | null
+}
+
+/** What all agent runs use now. */
+export interface GuardrailUsage {
+  memoryBytes: number
+  swapBytes: number
+  cpuCores: number
+  tasks: number
+  runs: number
+  at: string
+}
+
+/** A slice inside the agents' slice that ultrakanban didn't create and doesn't manage, with limits of its own. */
+export interface UnmanagedSlice extends GuardrailsInEffect {
+  unit: string
+  /** What it uses now. */
+  memoryBytes: number
+}
+
+/**
+ * The hardware limits for agent runs: what a person set, what is recommended for the machine, and what the agent
+ * supervisor there last reported of it. Null or empty where nothing was reported yet.
+ */
+export interface Guardrails {
+  settings: GuardrailSettings
+  /** The recommended values (see `defaultGuardrails`). */
+  defaults: GuardrailValues | null
+  /** The settings, or the default where one is null. */
+  effective: GuardrailValues | null
+  host: GuardrailHost | null
+  /** Whether the limits can be set: only on Linux, when the machine says it can enforce them. */
+  supported: boolean
+  unsupportedReason: string | null
+  /** By limit; one is missing until the machine reports it. */
+  enforcement: Partial<Record<keyof GuardrailValues, GuardrailEnforcement>>
+  inEffect: GuardrailsInEffect | null
+  /** Files other than the board's that set the limits in effect. */
+  overrides: string[]
+  usage: GuardrailUsage | null
+  /** Only those active now. */
+  unmanaged: UnmanagedSlice[]
+}
+
+/** The hardware limits a run can hit: memory, processes, or the free disk space falling below the minimum. */
+export const HIT_LIMITS = ['memory', 'tasks', 'disk'] as const
+/** Whether a run hit its own limit (`run`) or the one for all runs together (`all`). */
+export const HIT_LIMIT_SCOPES = ['run', 'all'] as const
+
+/** From this many hits on a ticket on, its run is stopped and it waits for a person (see `LimitHitResult`). */
+export const LIMIT_HITS_BEFORE_STOP = 2
+/** Most hits `GET /system/guardrails/hits` returns. */
+export const LIMIT_HITS_MAX = 200
+
+/** An agent run that hit a hardware limit. */
+export interface LimitHit {
+  id: number
+  boardId: string
+  boardName: string
+  ticketId: string
+  ticketNumber: number
+  ticketTitle: string
+  agent: string
+  /** The run's id, as the agent loop names it. */
+  run: string
+  limit: (typeof HIT_LIMITS)[number]
+  scope: (typeof HIT_LIMIT_SCOPES)[number]
+  /** The limit's value: bytes for memory and disk (the least free space), a count for tasks. */
+  value: number
+  /** The name of the process that was killed, when known. */
+  process: string | null
+  /** Whether the run was to be stopped for it. */
+  stopped: boolean
+  createdAt: string
+}
+
+/** The answer to a reported hit. */
+export interface LimitHitResult {
+  /** The ticket's hits since a person last commented on it, or a repeating ticket was last sent back; this one too. */
+  hits: number
+  /** Whether the loop should stop the run: from `LIMIT_HITS_BEFORE_STOP` hits on. */
+  stop: boolean
+}
+
+/** Why a ticket is stopped at a hardware limit: the hit that stopped it, and how many there were so far. */
+export type LimitStop = Pick<LimitHit, 'limit' | 'scope' | 'value' | 'process'> & { hits: number }

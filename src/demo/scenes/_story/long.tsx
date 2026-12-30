@@ -21,7 +21,7 @@ const PAGES = [
   '/overview',
   '/overview/usage',
   '/overview/costs',
-  '/setup',
+  '/settings/setup',
 ]
 
 /**

@@ -24,6 +24,8 @@ JSON over HTTP. Base URL: `http://127.0.0.1:4317/api` (in development the Vite d
   - `409 not_repeating` / `not_done` / `pull_request_open` / `no_todo_column` - `POST /tickets/:id/repeat` can't send the
     ticket back (see [Repeating tickets](#repeating-tickets)).
   - `409 merge_in_progress` - the board's pull requests are already being merged.
+  - `409 guardrails_unsupported` - the hardware limits can't be changed: the agents' machine can't enforce them (see
+    [Hardware limits for agent runs](#hardware-limits-for-agent-runs)).
   - `409 awaiting_approval` - the ticket's plan waits for a person's approval (see [Plans and approval](#plans-and-approval)).
   - `409 cannot_merge` - the ticket's pull request can't be merged now (draft, conflicts, builds on another in review).
   - `409 merge_conflicts` / `merge_failed` / `head_moved` - git refused to merge a local pull request (see [Local pull requests](#local-pull-requests)).
@@ -390,7 +392,15 @@ interface Ticket {
   // and is null when none did
   usage: { runs: number; tokens: number; costUsd: number | null }
   run: AgentRun | null // the agent run working it right now, as its heartbeats tell (see below)
-  waitingSince: string | null // when its agent started waiting on a person: the newest comment is its assignee's, or its plan is newer than every comment and waits for approval, and it isn't in review or done; what was posted before a repeating ticket was last sent back doesn't count
+  waitingSince: string | null // when its agent started waiting on a person: the newest comment is its assignee's, or its plan is newer than every comment and waits for approval, and it isn't in review or done (in review too while limitStop is set); what was posted before a repeating ticket was last sent back doesn't count
+  // The hardware limit its runs were stopped at, while it waits for a person's comment because of that (see Limit hits)
+  limitStop: {
+    limit: 'memory' | 'tasks' | 'disk'
+    scope: 'run' | 'all'
+    value: number
+    process: string | null
+    hits: number
+  } | null
   estimate: 'S' | 'M' | 'L' | null // the size its agent estimated it at in its latest plan (see Plans and approval)
   approval: 'pending' | 'approved' | null // its plan waits for approval, or has it; null when it needs none
   movedAt: string // when it entered its current column
@@ -662,7 +672,7 @@ With `notifyUrl` set, the server sends a message there when a ticket needs a per
 - `question`: its assignee comments while working it (not in review or done), i.e. its agent waits for an answer
   (`waitingSince` is set).
 - `attention`: a comment posted with `notify: true`. The agent loop does this when CI didn't run properly or it stopped
-  starting runs for failing CI.
+  starting runs for failing CI. Also, once, when a ticket's runs are stopped at a hardware limit (see Limit hits).
 - `approval`: its agent posted a plan that waits for approval (see `approvalSize`).
 - `answer`: a question ticket was submitted for review with its answer.
 - `ready`: a pull request in the review column is ready to merge (open, not a draft, no conflicts, every check passed
@@ -715,8 +725,9 @@ working the ticket to stop, e.g. to give its agent new instructions. It sets the
 (`X-Actor`), logs a `stopped` activity entry (`data: { step }`, what the run was doing), sends a `wake` event (see
 [Live updates](#live-updates)) and returns the `Ticket`; `409 no_run` when no run is going. Asking again before the
 run stops changes nothing. The request lasts until the run ends (`DELETE /tickets/:ticketId/heartbeat`), and a new run
-starts without one. `scripts/agent-loop.sh` sees it in the answer to its next heartbeat (every `TICKET_CHECK_SECONDS`),
-stops the run without losing its session or work, and resumes it once there is new feedback, such as a comment.
+starts without one. `scripts/agent-loop.sh` sees it in the answer to its next heartbeat, which it sends at once on the
+`wake` event (and every `TICKET_CHECK_SECONDS` without it), kills the run with everything it started, without losing its
+session or work, and resumes it once there is new feedback, such as a comment.
 Agents of your own that send heartbeats should do the same: stop when their heartbeat answers a `stopRequested`,
 and end the run.
 
@@ -742,6 +753,7 @@ and end the run.
 | POST   | `/tickets/:ticketId/repeat`            |                                                                                                                                                                                                                                                                                                                                                                                                               | `Ticket`: sends a repeating ticket back to be worked again now (see [Repeating tickets](#repeating-tickets)); `409` if it doesn't repeat, isn't in the done column, or has an open or draft pull request                                                                                                                                             |
 | POST   | `/boards/:boardId/tickets/bulk`        | `{ tickets: ref[], moveTo?: ref, force?, priority?, addTags?: ref[], removeTags?: ref[], epic?: ref \| null, agentModel?: string \| null, agentEffort?: string \| null, archived?: boolean }` or `{ tickets: ref[], delete: true }`                                                                                                                                                                           | `{ tickets: Ticket[] }`: the same change to several tickets, all or nothing (e.g. `409` if one can't enter the done column, unless `force`); moved tickets are appended in the order given; `archived` applies after the move; `tickets: []` when deleted                                                                                            |
 | POST   | `/boards/:boardId/tickets/claim-next`  | `{ agent, column: ref, tags?: ref[], moveTo?: ref, skipModels?: string[] }`                                                                                                                                                                                                                                                                                                                                   | `Ticket`: highest priority, then earliest due date, then board order, among unassigned, unblocked tickets in `column` having all `tags` (see below)                                                                                                                                                                                                  |
+| PUT    | `/boards/:boardId/claim-error`         | `{ message: string \| null }`                                                                                                                                                                                                                                                                                                                                                                                 | the same: for the loop to say why it asks for no ticket at all, shown like a failed claim (`claimErrors`, see Switching the agents off and on); `null` when it asks again                                                                                                                                                                            |
 | POST   | `/tickets/:ticketId/plan`              | `{ agent, estimate: 'S' \| 'M' \| 'L', plan: markdown }`                                                                                                                                                                                                                                                                                                                                                      | `Ticket`: posts the plan, sets `estimate`, and holds the ticket for approval (`approval: 'pending'`) when the board's `approvalSize` asks for it; `409` if claimed by someone else                                                                                                                                                                   |
 | POST   | `/tickets/:ticketId/approve`           | `{ ifVersion? }` (optional)                                                                                                                                                                                                                                                                                                                                                                                   | `Ticket` with `approval: 'approved'`; `409 not_awaiting_approval` if its plan doesn't wait for approval, `409 own_plan` when sent by its assignee                                                                                                                                                                                                    |
 | POST   | `/tickets/:ticketId/review`            | `{ agent, pullRequest?: url, comment?: markdown, ifVersion? }`                                                                                                                                                                                                                                                                                                                                                | `Ticket`: links the pull request, assigns `agent`, posts `comment`, moves to the review column; `409` if claimed by someone else, `400` if the board has no review column, or without `pullRequest` unless the ticket is a `question` answered in `comment`, it repeats and has a `comment`, its sub-tickets are all finished, or it already has one |
@@ -755,7 +767,7 @@ and end the run.
 
 `GET /tickets/:ticketId/activity` lists everything that happened to the ticket, oldest first. `?type=comment` (repeat
 `type` for several: `created`, `updated`, `checked`, `moved`, `claimed`, `released`, `archived`, `unarchived`,
-`repeated`, `comment`, `plan`, `approved`, `stopped`, `attachment`, `pull_request`) lists only those, and
+`repeated`, `comment`, `plan`, `approved`, `stopped`, `limit_hit`, `attachment`, `pull_request`) lists only those, and
 `?afterId=<id>` only entries newer than that one (activity ids only grow), so an agent can fetch the comments it hasn't
 seen yet with `?afterId=<the last id it read>&type=comment`.
 
@@ -876,7 +888,7 @@ A `title` that is only the beginning one of the form's starters gives it (`New f
 | POST   | `/plans/:planId/claim`               | `{ agent }`                                                                                                                 | `PlanDetail`; `409 plan_not_waiting` unless it is `drafting` or `revising`, `409 plan_claimed` if another agent's run works on it                                                                                                                      |
 | POST   | `/plans/:planId/heartbeat`           | `{ step?, tokens? }` (optional)                                                                                             | `{ stopRequested, status }`; `409` once the run no longer has the plan (it posted its revision, or the plan was approved or discarded): stop then                                                                                                      |
 | DELETE | `/plans/:planId/claim`               | `{ error? }` (optional)                                                                                                     | `Plan`: the run lets go without a revision; with an `error` it failed, which backs off the next run (2, 4 then 8 minutes) and after `PLAN_MAX_ATTEMPTS` (3) waits for `retry`                                                                          |
-| POST   | `/plans/:planId/stop`                |                                                                                                                             | `Plan`: asks the run working on it to stop (the agent loop sees it at its next heartbeat); the plan then waits for the person: in `review` if it has a revision, else for `retry`. `409 no_run` without a run                                          |
+| POST   | `/plans/:planId/stop`                |                                                                                                                             | `Plan`: asks the run working on it to stop (the agent loop then kills it at once); the plan then waits for the person: in `review` if it has a revision, else for `retry`. `409 no_run` without a run                                                  |
 | POST   | `/plans/:planId/revisions`           | `{ body: markdown, proposal: PlanProposal, summary?, agent?, replies?: { comment: id, body, resolve? }[] }`                 | `PlanDetail` (201): the next revision, which ends the run. `400 invalid_proposal` with `details.problems` when the proposal doesn't hold up. The plan goes to `review`, or straight back to `revising` if feedback came in during the run              |
 | POST   | `/plans/:planId/comments`            | `{ body, revision?, parent?: id, anchor?: { startLine, endLine, quote? }, itemKey?, pending? }`                             | `PlanComment` (201): on the whole plan, on lines of a revision's body (`anchor`), on a proposed ticket or epic (`itemKey`), or a reply (`parent`). `pending: true` makes it a draft only its author sees, until they send their feedback               |
 | PATCH  | `/plans/:planId/comments/:commentId` | `{ body?, resolved? }`                                                                                                      | `PlanComment`: edits a draft (its author only), or resolves or reopens its thread                                                                                                                                                                      |
@@ -1420,7 +1432,7 @@ agent: each of its loops then removes its checkout's ignored files (build output
 
 ## Setup
 
-What the Setup page (`/setup`) shows and does: the board's GitHub token, and the agents' logins, which the agent
+What Settings > Setup (`/settings/setup`) shows and does: the board's GitHub token, and the agents' logins, which the agent
 supervisor runs where the agents run. `GET /system/setup` returns:
 
 ```ts
@@ -1496,7 +1508,8 @@ starts the loop of every board whose agent is on, as before. The boards' own age
   changedAt: string | null, changedBy: string | null // when it was last switched, and by whom
   wanted: string[] // the boards whose agent is on (with a repository): each should have a loop running unless paused
   running: string[] // the boards whose loop the supervisor last found running
-  // boards where claim-next last failed (e.g. its moveTo column is gone), why, and since when; each stays until a
+  // boards where claim-next last failed (e.g. its moveTo column is gone) or whose loop said why it takes no ticket (PUT
+  // /boards/:boardId/claim-error, e.g. too little free disk space), why, and since when; each stays until a
   // claim there goes through or finds nothing to do, or the supervisor reports its loop stopped; the usage reserve
   // holding agents back (usage_reserve_reached, see Claude usage) doesn't count as failing
   claimErrors: { boardId: string, message: string, since: string }[]
@@ -1512,6 +1525,95 @@ supervisor's wait between retries, and `{ paused: false, restart: true }` also s
 the containers their runs use). When the supervisor can't read the switch, it goes by its last answer. It reports
 the running loops after each poll with `POST /system/agents/services/status` and `{ running: string[], handledAt? }`,
 the `changedAt` it saw to.
+
+## Hardware limits for agent runs
+
+Limits that keep agent runs from freezing the machine they run on, set by a person and recommended for the machine the
+agent supervisor reports. Linux only for now, with systemd or in the agents container (not on Docker Desktop). The board stores and serves them; the machine that runs the agents applies
+them (see [Hardware guardrails](agents.md#hardware-guardrails)). `GET /system/guardrails` returns:
+
+```ts
+{
+  settings: { // what a person set; null = use the default
+    memoryMaxBytes: number | null, swapMaxBytes: number | null, cpuCores: number | null, tasksMax: number | null // all runs together
+    perRun: { memoryMaxBytes, swapMaxBytes, cpuCores, tasksMax } | null // each run; null (or null inside it) = no limit of its own
+    minFreeDiskBytes: number | null // no run starts with less free
+    maxParallelRuns: number | null // across all boards
+  }
+  defaults: { ... } | null // the same fields, as recommended for the machine; null until it was reported
+  effective: { ... } | null // the setting, or the default where it is null; null until the machine was reported
+  host: { // the machine that runs the agents; null until it was reported
+    platform: 'linux' | 'darwin' | 'windows', kind: 'systemd' | 'container' | 'none'
+    memoryBytes: number, swapBytes: number, cpuCores: number, diskBytes: number, diskFreeBytes: number, reportedAt: string
+  } | null
+  supported: boolean // on Linux, once the machine says it can enforce limits
+  unsupportedReason: string | null // e.g. "Currently not supported on Docker Desktop"; null when supported
+  // by limit (the fields of settings, perRun as one); a limit is missing until the machine reports it
+  enforcement: { [limit]: { level: 'enforced' | 'partial' | 'none', reason: string | null } }
+  // the limits the machine really has now, null = none; null as a whole until it was reported. memoryHighBytes, from
+  // where the kernel slows runs down, is never set by the board, so it is null unless something else sets it
+  inEffect: { memoryMaxBytes, memoryHighBytes, swapMaxBytes, cpuCores, tasksMax } | null
+  overrides: string[] // files other than the board's that set those limits
+  usage: { memoryBytes, swapBytes, cpuCores, tasks, runs, at } | null // all runs now; not kept over a server restart
+  // active slices inside the agents' slice that ultrakanban didn't create and doesn't manage; null = not set
+  unmanaged: { unit: string, memoryMaxBytes, memoryHighBytes, swapMaxBytes, cpuCores, tasksMax, memoryBytes: number }[]
+}
+```
+
+The defaults: memory 60% of the machine's (rounded down to 0.5 GB, at least 1 GB), swap a quarter of it up to 2 GB, all
+cores but two (at least 1), 8192 processes, no per-run limits, 5% of the disk free (at least 10 GB), and one parallel run
+per core and per 4 GB of those limits, whichever is less (at least 1). A GB is 1024³ bytes.
+
+`PUT /system/guardrails` changes the settings given, and wakes the agents: `null` puts one back to its default,
+`{ "reset": true }` all of them (before any others given with it). `perRun` is changed field by field too, and
+`"perRun": null` switches it off. The limits for all runs together reach runs already going, within seconds. The per-run
+limits, the parallel runs and the free disk space hold when a run starts, and never stop one that is going. Memory is at
+least 512 MB, CPU 0.1 cores, `tasksMax` 64, and `maxParallelRuns` 1 to 1000. It returns the same as the `GET`. A limit above the machine's total, or a per-run limit
+above the one for all runs together, is refused with `400 validation_error` (`details` has the `path` and `message` of
+each), and every change with `409 guardrails_unsupported` while `supported` is false, also before the machine was reported.
+
+The supervisor reports with `POST /system/guardrails/status` and any of `{ host, supported, unsupportedReason,
+enforcement, inEffect, overrides, unmanaged, usage }`, in the shapes above without `reportedAt` and `at`, which the server
+sets. What it leaves out stays as last reported, so the frequent report can send `usage` alone; what it sends replaces the
+last as a whole, and a `supported` without a reason clears the last one. It returns the same as the `GET`.
+
+### Limit hits
+
+| Method | Path                            | Body or query                                   | Returns                                 |
+| ------ | ------------------------------- | ----------------------------------------------- | --------------------------------------- |
+| POST   | `/tickets/:ticketId/limit-hits` | `{ agent, run, limit, scope, value, process? }` | `{ hits, stop }` (201)                  |
+| GET    | `/system/guardrails/hits`       | `?limit=50` (1 to 200)                          | `LimitHit[]` (all boards, newest first) |
+
+The agent loop reports a run that hit a limit with its `agent` name, an id for the `run`, the `limit` (`memory`, `tasks`
+or `disk`), its `scope` (`run` for the run's own limit, `all` for the one for all runs together), its `value` (bytes, for
+`disk` the least free space; a count for `tasks`) and the name of the `process` that was killed, if any. The ticket's
+activity gets a `limit_hit` entry (`data: { limit, scope, value, process, stop }`).
+
+`hits` counts the ticket's hits, over all its runs, since a person last commented on it (or a repeating ticket was last
+sent back). `stop` is true from the 2nd: the loop should stop the run. The hit that gets there also posts a comment as
+the agent, so the ticket waits for a person as after a question (`waitingSince`, here in the review column too, with
+`limitStop` saying why), and sends one `attention` notification; more hits add neither. Any comment by a person restarts
+the ticket and the count; one by its agent (any of its names) doesn't. For a ticket the agent no longer holds, the hit is
+only recorded.
+
+```ts
+interface LimitHit {
+  id: number
+  boardId: string
+  boardName: string
+  ticketId: string
+  ticketNumber: number
+  ticketTitle: string
+  agent: string
+  run: string
+  limit: 'memory' | 'tasks' | 'disk'
+  scope: 'run' | 'all'
+  value: number
+  process: string | null
+  stopped: boolean // whether the answer was to stop the run
+  createdAt: string
+}
+```
 
 ## Live updates
 

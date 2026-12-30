@@ -63,6 +63,9 @@
   asks a question, CI needs someone, a plan waits for approval, a question is answered or a pull request is ready to merge
 - **Usage reserve**: keeps part of the week's Claude plan, of the current session or both for you: agents stop claiming
   new tickets once the week or the session is used that far, shown on the overview's usage bars
+- **Hardware limits**: agent runs are held to limits on memory, swap, CPU, processes, free disk space and parallel
+  runs, set in Settings > Resources, and a run that keeps hitting one is stopped (Linux only for now, see
+  [Hardware guardrails](agents.md#hardware-guardrails))
 - **Costs**: what agent runs cost (estimated) shows on cards, in the ticket, per board and agent on the overview, and
   per completed ticket
 - **Archived boards**: a board no agent ran on for 31 days moves to **Archived** in the board switcher, out of the way but

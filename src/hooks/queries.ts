@@ -28,6 +28,8 @@ export const queryKeys = {
   appUpdate: ['app-update'] as const,
   claudeUsage: ['claude-usage'] as const,
   setup: ['setup'] as const,
+  guardrails: ['guardrails'] as const,
+  limitHits: ['guardrails', 'hits'] as const,
   agentServices: ['agent-services'] as const,
   plans: (boardId: string) => ['plans', boardId] as const,
   /** Not under `plans`: a plan's id is enough to find it. Live updates refetch all of them. */
@@ -206,3 +208,10 @@ export const useSetup = () =>
       return [login, apiKeyChange].some((task) => task && busy.includes(task.state)) ? 2000 : 30_000
     },
   })
+
+/** Refreshed every few seconds, as the supervisor reports what runs use. */
+export const useGuardrails = () =>
+  useQuery({ queryKey: queryKeys.guardrails, queryFn: api.guardrails, refetchInterval: 3000 })
+
+export const useLimitHits = () =>
+  useQuery({ queryKey: queryKeys.limitHits, queryFn: api.limitHits, refetchInterval: 15_000 })

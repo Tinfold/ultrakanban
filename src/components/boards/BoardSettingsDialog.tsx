@@ -91,7 +91,7 @@ function GitHubStatus() {
       <CircleAlertIcon className="mt-px size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
       <span>
         Not signed in to GitHub, so only public repositories can be checked.{' '}
-        <Link href="/setup" className="text-foreground underline underline-offset-2">
+        <Link href="/settings/setup" className="text-foreground underline underline-offset-2">
           Add a token in Setup
         </Link>
         .

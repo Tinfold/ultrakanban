@@ -72,7 +72,7 @@ export function reportAgentServices(input: ReportAgentServicesInput): AgentServi
 
 /**
  * Notes how claiming a ticket on a board went: why it failed, or null when it went through or found nothing to do. A
- * failure keeps the time it first failed that way, so a loop retrying every minute doesn't write each time.
+ * failure (or what keeps the loop from claiming at all) keeps the time it first failed that way, so a loop retrying every minute doesn't write each time.
  */
 export function recordClaim(boardId: string, error: string | null) {
   sql.run(

@@ -105,7 +105,8 @@ export function costPerCompletedTicket(completions: OverviewCompletion[]) {
 const STALLED_MS = 24 * 60 * 60 * 1000
 
 /**
- * Held tickets someone should look at: those whose agent waits for an answer, those waiting in review, then those
+ * Held tickets someone should look at: those whose agent waits for an answer (or, also in review, because it was stopped
+ * at a hardware limit), those waiting in review, then those
  * worked for long without moving (and not waiting for an answer).
  */
 export function needsAttention(agents: OverviewAgent[], now: number) {
@@ -113,9 +114,9 @@ export function needsAttention(agents: OverviewAgent[], now: number) {
   const oldest = (a: { since: string }, b: { since: string }) => a.since.localeCompare(b.since)
   return {
     waiting: tickets
-      .filter((ticket) => ticket.state === 'working' && ticket.waitingSince)
+      .filter((ticket) => ticket.waitingSince)
       .sort((a, b) => a.waitingSince!.localeCompare(b.waitingSince!)),
-    review: tickets.filter((ticket) => ticket.state === 'review').sort(oldest),
+    review: tickets.filter((ticket) => ticket.state === 'review' && !ticket.waitingSince).sort(oldest),
     stalled: tickets
       .filter(
         (ticket) => ticket.state === 'working' && !ticket.waitingSince && now - Date.parse(ticket.since) >= STALLED_MS,
@@ -280,6 +281,8 @@ export function activityVerb(entry: OverviewActivity) {
       return 'approved the plan of'
     case 'stopped':
       return "stopped the agent's run on"
+    case 'limit_hit':
+      return 'hit a hardware limit on'
     case 'attachment':
       return 'attached a file to'
     case 'pull_request':
@@ -332,6 +335,7 @@ const EVENT_NOUNS: Record<OverviewActivity['type'], [string, string]> = {
   plan: ['plan', 'plans'],
   approved: ['plan approval', 'plan approvals'],
   stopped: ['stopped run', 'stopped runs'],
+  limit_hit: ['limit hit', 'limit hits'],
   attachment: ['attachment', 'attachments'],
   pull_request: ['pull request update', 'pull request updates'],
 }

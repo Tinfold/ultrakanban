@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import type { OverviewActivity } from '@shared/domain'
-import { groupAgents, mergeActivity, saved, savings, usageByTag } from './overview.ts'
+import type { OverviewActivity, OverviewAgent } from '@shared/domain'
+import { groupAgents, mergeActivity, needsAttention, saved, savings, usageByTag } from './overview.ts'
 
 const t = (costUsd: number | null) =>
   ({ tags: [{ name: 'bug', color: 'red' }], usage: { runs: 1, tokens: 10, costUsd } }) as never
@@ -25,6 +25,25 @@ test('agents sort working, then waiting for review, then idle, each by last acti
   const names = (list: { name: string }[]) => list.map((agent) => agent.name)
   assert.deepEqual(names(busy), ['working-new', 'working-old', 'review'])
   assert.deepEqual(names(idle), ['idle-new', 'idle-old', 'idle-never'])
+})
+
+test('a ticket in review whose run was stopped at a limit waits for an answer rather than a review', () => {
+  const at = '2026-01-01T00:00:00.000Z'
+  const ticket = (id: string, state: 'working' | 'review', waitingSince: string | null) => ({
+    id,
+    state,
+    waitingSince,
+    since: at,
+  })
+  const agents = [
+    {
+      name: 'claude',
+      tickets: [ticket('asks', 'working', at), ticket('stopped', 'review', at), ticket('ready', 'review', null)],
+    },
+  ] as unknown as OverviewAgent[]
+  const { waiting, review, stalled } = needsAttention(agents, Date.parse(at))
+  const ids = (tickets: { id: string }[]) => tickets.map(({ id }) => id)
+  assert.deepEqual([ids(waiting), ids(review), ids(stalled)], [['asks', 'stopped'], ['ready'], []])
 })
 
 describe('mergeActivity', () => {

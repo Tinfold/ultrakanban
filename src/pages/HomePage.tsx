@@ -40,7 +40,7 @@ export function HomePage() {
           </Button>
           <p className="mt-4 text-center text-sm text-muted-foreground">
             To have agents work your tickets,{' '}
-            <Link href="/setup" className="text-foreground underline underline-offset-2">
+            <Link href="/settings/setup" className="text-foreground underline underline-offset-2">
               connect GitHub and Claude
             </Link>
             .

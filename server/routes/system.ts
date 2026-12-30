@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { SetupStatus } from '../../shared/domain.ts'
 import {
   agentLoginCodeSchema,
+  listLimitHitsQuerySchema,
   reportAgentApiKeySchema,
   reportAgentHostSchema,
   reportAgentLoginSchema,
@@ -9,10 +10,12 @@ import {
   reportClaudeUsageSchema,
   reportAgentServicesSchema,
   reportDiskUsageSchema,
+  reportGuardrailsSchema,
   requestAgentLoginSchema,
   saveAgentApiKeySchema,
   setAgentServicesSchema,
   setGitHubTokenSchema,
+  setGuardrailsSchema,
   setAgentApiKeySchema,
   setUsageReserveSchema,
 } from '../../shared/schemas.ts'
@@ -30,6 +33,8 @@ import { getAgentServices, reportAgentServices, setAgentsPaused } from '../store
 import { cancelAppUpdate, getAppUpdate, reportAppUpdate, requestAppUpdate } from '../store/app-update.ts'
 import { getClaudeUsage, reportClaudeUsage, setAgentApiKey, setUsageReserve } from '../store/claude-usage.ts'
 import { reportDiskUsage } from '../store/disk-usage.ts'
+import { getGuardrails, reportGuardrails, setGuardrails } from '../store/guardrails.ts'
+import { listLimitHits } from '../store/limit-hits.ts'
 import {
   cancelAgentLogin,
   getAgentHost,
@@ -45,7 +50,7 @@ import {
  * What the agent supervisor does on the host: updating and restarting ultrakanban itself (see `AppUpdate`), reading
  * how much Claude usage is left (see `ClaudeUsage`, with how much of it agents leave to people), the disk space of the
  * boards' agents (see `AgentDiskUsage`), and the agents' logins (see `AgentHost`), and switching every board's agents
- * off and on (see `AgentServices`); and the Setup page.
+ * off and on (see `AgentServices`), and the hardware limits for their runs (see `Guardrails`); and the Setup page.
  */
 export const systemRoutes = ({ pullRequests: { github } }: AppServices) => {
   const setupStatus = async (): Promise<SetupStatus> => ({
@@ -160,6 +165,21 @@ export const systemRoutes = ({ pullRequests: { github } }: AppServices) => {
       .post('/agents/services/status', async (c) => {
         const input = await readJson(c, reportAgentServicesSchema)
         return c.json(transaction(() => reportAgentServices(input)))
+      })
+
+      .get('/guardrails', (c) => c.json(getGuardrails()))
+      .put('/guardrails', async (c) => {
+        const input = await readJson(c, setGuardrailsSchema)
+        return c.json(transaction(() => setGuardrails(input)))
+      })
+      .get('/guardrails/hits', (c) => {
+        const { limit } = listLimitHitsQuerySchema.parse({ limit: c.req.query('limit') })
+        return c.json(listLimitHits(limit))
+      })
+      // For the supervisor: its machine and the limits there, and every few seconds what the runs use, on its own.
+      .post('/guardrails/status', async (c) => {
+        const input = await readJson(c, reportGuardrailsSchema)
+        return c.json(transaction(() => reportGuardrails(input)))
       })
   )
 }

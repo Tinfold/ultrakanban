@@ -5,6 +5,7 @@ import {
   boardDetailQuerySchema,
   boardExportSchema,
   bulkTicketsSchema,
+  claimErrorSchema,
   claimNextSchema,
   createBoardSchema,
   createColumnSchema,
@@ -166,6 +167,13 @@ export const boardRoutes = ({ pullRequests, mergeQueue, attachmentFiles }: AppSe
         transaction(() => recordClaim(boardId, waiting ? null : error instanceof Error ? error.message : String(error)))
         throw error
       }
+    })
+    // For the loop: why it doesn't ask for a ticket at all, such as a full disk, shown like a claim that failed.
+    .put('/:boardId/claim-error', async (c) => {
+      const boardId = getBoard(c.req.param('boardId')).id
+      const { message } = await readJson(c, claimErrorSchema)
+      transaction(() => recordClaim(boardId, message))
+      return c.json({ message })
     })
     .post('/:boardId/fix-conflicts', (c) => {
       const boardId = getBoard(c.req.param('boardId')).id

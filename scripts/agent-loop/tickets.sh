@@ -264,6 +264,8 @@ $(date -d "@$model_paused_until" '+%F %T') for $model usage"
       continue
     fi
     unset 'model_held[$id]'
+    # The disk is too full, or as many runs go as may: the ticket waits, while the rest of the round goes on.
+    may_start || continue
     adopt "$id" "$number" "$holder" "$version" || continue
     items=$(jq -r '.items | map(.text) | join("\n\n---\n\n")' <<<"$triage")
     run_step=$(jq -r '.items | map(.text | split("\n")[0] | rtrimstr(":")) | join("; ")' <<<"$triage")
@@ -363,6 +365,8 @@ claim_next() {
   local response status ticket id snapshot pending plan_note=
   [[ $CONFLICTS_ONLY == 1 ]] && return 1
   paused && return 0
+  read_guardrails
+  disk_ready || return 1
   use_worker "" ""
   claim_lock -x
   pending=$(pending_claims)
@@ -374,6 +378,8 @@ their first run yet (CLAIM_LIMIT $CLAIM_LIMIT)"
     return 1
   fi
   claim_held=
+  # Before claiming, so that a ticket doesn't wait in progress for the runs of other boards.
+  take_slot || { claim_unlock; return 1; }
   response=$(claim_from "$TODO_COLUMN")
   status=${response##*$'\n'}
   ticket=${response%$'\n'*}

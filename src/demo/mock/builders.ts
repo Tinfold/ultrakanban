@@ -152,6 +152,7 @@ export function ticket(overrides: Partial<Ticket> = {}): Ticket {
     usage: { runs: 0, tokens: 0, costUsd: null },
     run: null,
     waitingSince: null,
+    limitStop: null,
     estimate: null,
     approval: null,
     movedAt: ago({ hours: 2 }),

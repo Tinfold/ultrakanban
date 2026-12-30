@@ -13,6 +13,7 @@ import {
   type FailingCheck,
   IN_PROGRESS_COLUMN,
   isWeeklyLimit,
+  type LimitStop,
   type LiveRun,
   type LocalPullRequestState,
   modelAlias,
@@ -134,12 +135,15 @@ interface TicketRow {
   usage_tokens: number | null
   usage_cost: number | null
   waiting_since: string | null
+  /** JSON `LimitStop`; null when no limit stopped its runs. */
+  limit_stop: string | null
 }
 
 /**
  * When the ticket's agent started waiting for a person: the newest comment on it is from its assignee, or the newest
  * of its comments is its assignee's plan and that waits for approval, while it's worked (not in the review or done
- * column, and its pull request wasn't closed). Null when it isn't waiting, as when a repeating ticket was sent back
+ * column, and its pull request wasn't closed). In the review column too when its run was stopped at a hardware limit,
+ * as runs there answer feedback and can hit one. Null when it isn't waiting, as when a repeating ticket was sent back
  * since: that comment or plan was about its last run. Needs the ticket as `t`.
  */
 export const WAITING_SINCE = `
@@ -149,8 +153,16 @@ export const WAITING_SINCE = `
                         AND (a.type = 'comment' OR t.approval = 'pending') THEN a.created_at END
    FROM activity a JOIN boards b ON b.id = t.board_id
    WHERE a.ticket_id = t.id AND a.type IN ('comment', 'plan', 'repeated')
-     AND t.column_id IS NOT b.review_column_id AND t.column_id IS NOT b.done_column_id AND t.pr_state != 'closed'
+     AND (t.column_id IS NOT b.review_column_id
+       OR EXISTS (SELECT 1 FROM limit_hits WHERE ticket_id = t.id AND counted = 1 AND waits = 1))
+     AND t.column_id IS NOT b.done_column_id AND t.pr_state != 'closed'
    ORDER BY a.id DESC LIMIT 1)`
+
+/** The ticket's `LimitStop` as JSON, for as long as it is waiting (see `WAITING_SINCE`). Needs the ticket as `t`. */
+const LIMIT_STOP = `
+  (SELECT json_object('limit', h."limit", 'scope', h.scope, 'value', h.value, 'process', h.process,
+      'hits', (SELECT count(*) FROM limit_hits WHERE ticket_id = t.id AND counted = 1))
+   FROM limit_hits h WHERE h.ticket_id = t.id AND h.counted = 1 AND h.waits = 1 ORDER BY h.id DESC LIMIT 1)`
 
 /** Sub-tickets of the ticket `t` that count towards its progress: all but cancelled ones. Aliased `c`. */
 const SUBTICKETS = `
@@ -172,6 +184,7 @@ const SELECT_TICKETS = `
       WHERE ticket_id = t.id AND ${AGENT_RUNS}) AS usage_tokens,
     (SELECT sum(cost_usd) FROM token_usage WHERE ticket_id = t.id AND ${AGENT_RUNS}) AS usage_cost,
     ${WAITING_SINCE} AS waiting_since,
+    ${LIMIT_STOP} AS limit_stop,
     (SELECT count(*) ${SUBTICKETS}) AS subtickets_total,
     (SELECT count(*) ${SUBTICKETS} AND ${SUBTICKET_DONE}) AS subtickets_done,
     EXISTS (SELECT 1 FROM boards WHERE id = t.board_id AND done_column_id = t.column_id) AS in_done,
@@ -281,6 +294,7 @@ const toTicket = (row: TicketRow): Ticket => ({
   usage: { runs: row.usage_runs, tokens: row.usage_tokens ?? 0, costUsd: row.usage_cost },
   run: runOf(row),
   waitingSince: row.waiting_since,
+  limitStop: row.waiting_since && row.limit_stop ? (JSON.parse(row.limit_stop) as LimitStop) : null,
   estimate: row.estimate,
   approval: row.approval,
   movedAt: row.moved_at,
@@ -864,6 +878,7 @@ export function repeatTicket(id: string, actor: string): Ticket {
   touchBoard(ticket.boardId)
   const run = ticket.repeat.runs + 1
   logActivity(id, actor, 'repeated', { run })
+  resetLimitHits(id)
   linkPullRequest(ticket, null, actor)
   assign(ticket, null, actor)
   updateRow('tickets', id, {
@@ -1081,8 +1096,8 @@ export function endRun(id: string) {
 
 /**
  * Asks the agent run working the ticket to stop (see `AgentRun.stopRequested`), logged as `stopped`, and wakes the
- * board's agent. Its loop sees the request at its next check of the ticket, stops the run without losing its session
- * or work, and resumes it once someone gives new feedback, e.g. new instructions in a comment. Asking again before the
+ * board's agent. Its loop then sees the request within about a second (or else at its next heartbeat), kills the run with
+ * everything it started, without losing its session or work, and resumes it once someone gives new feedback, e.g. new instructions in a comment. Asking again before the
  * run has stopped changes nothing. Throws 409 `no_run` when no run is going.
  */
 export function requestStop(id: string, actor: string): Ticket {
@@ -1291,6 +1306,8 @@ export function submitForReview(id: string, input: SubmitForReviewInput): Ticket
   assign(ticket, input.agent, input.agent)
   if (ticket.columnId !== review.id) relocate(ticket, review.id, undefined, input.agent)
   if (input.comment) logActivity(id, input.agent, 'comment', { body: input.comment })
+  // Its work got done after all, so it waits for a review rather than because of a limit.
+  sql.run('UPDATE limit_hits SET waits = 0 WHERE ticket_id = ?', id)
   bumpVersion(id)
   return getTicket(id)
 }
@@ -1471,11 +1488,28 @@ export function deleteTicket(id: string) {
   sql.run('DELETE FROM tickets WHERE id = ?', id)
 }
 
-/** Comments on the ticket. A comment from anyone but the agent holding it wakes the agent up (see `wakeForFeedback`). */
+/** Starts counting the ticket's limit hits from zero, which also ends its waiting for a person because of them. */
+const resetLimitHits = (id: string) =>
+  sql.run('UPDATE limit_hits SET counted = 0, waits = 0 WHERE ticket_id = ? AND counted = 1', id)
+
+/** Whether `actor` is the agent holding the ticket, or one whose runs on it hit a limit (it may have been released). */
+const isTicketAgent = (ticket: Ticket, actor: string) =>
+  [
+    ticket.assignee,
+    ...sql
+      .all<{ agent: string }>('SELECT DISTINCT agent FROM limit_hits WHERE ticket_id = ? AND counted = 1', ticket.id)
+      .map((hit) => hit.agent),
+  ].some((agent) => agent && isAgentOf(agent, actor))
+
+/**
+ * Comments on the ticket. A comment from anyone but the agent holding it wakes the agent up (see `wakeForFeedback`),
+ * and lets it try again after it was stopped at a hardware limit.
+ */
 export function addComment(id: string, body: string, actor: string, pullRequestComment?: string) {
   const ticket = getTicket(id)
   touchBoard(ticket.boardId)
   wakeForFeedback(ticket, actor)
+  if (!isTicketAgent(ticket, actor)) resetLimitHits(id)
   return logActivity(id, actor, 'comment', pullRequestComment ? { body, pullRequestComment } : { body })
 }
 

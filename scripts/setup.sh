@@ -8,11 +8,11 @@
 #   scripts/setup.sh --no-docker  without containers: install, build and start it with Node.js 22.13+ in the foreground
 #
 # With docker it creates .env from .env.example and fills in what it can find itself: your GitHub token from gh if gh is
-# logged in, and your home directory. It asks nothing; the rest is on the board's Setup page (/setup), which it opens:
-# the board's GitHub token, and the agents' GitHub and Claude logins, wherever they run. It is safe to run again: it
-# keeps your .env, adding new settings to it, and rebuilds the board. Where there are no systemd user services (Windows,
-# macOS) it also starts the updater container (with docker compose, not podman), which updates the board from the app's
-# update button; on Linux the agent services do that.
+# logged in, and your home directory. It asks nothing; the rest is in the board's Settings > Setup
+# (/settings/setup), which it opens: the board's GitHub token, and the agents' GitHub and Claude logins, wherever they
+# run. It is safe to run again: it keeps your .env, adding new settings to it, and rebuilds the board. Where there are no
+# systemd user services (Windows, macOS) it also starts the updater container (with docker compose, not podman), which
+# updates the board from the app's update button; on Linux the agent services do that.
 
 set -euo pipefail
 
@@ -105,7 +105,7 @@ if ((!docker)); then
   npm run build
   # The server finds the GitHub token itself with `gh auth token`, unless GITHUB_TOKEN is set.
   [[ -n ${GITHUB_TOKEN:-} ]] || gh auth token >/dev/null 2>&1 ||
-    echo "The board has no GitHub token yet: add one on its Setup page, /setup, once it runs."
+    echo "The board has no GitHub token yet: add one in its Settings > Setup, /settings/setup, once it runs."
   echo "Starting ultrakanban on http://127.0.0.1:${PORT:-4317} (Ctrl+C stops it; data is kept in data/)"
   exec npm start
 fi
@@ -141,6 +141,12 @@ if [[ -z $(env_get ULTRAKANBAN_HOME) && $(uname -s) =~ ^(Linux|Darwin)$ ]]; then
   env_set ULTRAKANBAN_HOME "$HOME"
   echo "Put your home directory in .env, for boards with a local repository: $HOME"
 fi
+# The agents container's limits in docker-compose.yml are for Linux: Docker Desktop's own settings limit its machine.
+if [[ ${compose[0]} == docker && $(docker info --format '{{.OperatingSystem}}' 2>/dev/null) == *'Docker Desktop'* ]]; then
+  for name in AGENTS_MEMORY AGENTS_CPUS AGENTS_PIDS; do
+    [[ -n $(env_get "$name") ]] || env_set "$name" 0
+  done
+fi
 port=$(env_get ULTRAKANBAN_PORT)
 port=${port:-4317}
 
@@ -175,7 +181,7 @@ if ! curl -fs "$url/api" >/dev/null; then
 fi
 echo "ultrakanban is running at $url"
 echo
-echo "Finish the setup in the board: $url/setup"
+echo "Finish the setup in the board: $url/settings/setup"
 if ((agents)); then
   echo "It logs the board and the agents in to GitHub and Claude, and shows how to switch the agent on for a board."
 else
@@ -186,6 +192,6 @@ fi
 # Opens the Setup page when there is a desktop to open it on.
 if [[ -t 1 ]]; then
   for open in xdg-open open wslview start; do
-    command -v "$open" >/dev/null && { "$open" "$url/setup" >/dev/null 2>&1 & } && break
+    command -v "$open" >/dev/null && { "$open" "$url/settings/setup" >/dev/null 2>&1 & } && break
   done
 fi

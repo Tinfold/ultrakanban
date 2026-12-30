@@ -2,22 +2,25 @@
 # that together they can't starve the rest of the machine of memory, swap or CPU. Installed by
 # scripts/install-services.sh. The percentages are of the machine's memory.
 #
-# Change the limits with `systemctl --user edit app-ultrakanban.slice` (a drop-in, kept when you install again); they
-# take effect at once, without restarting the agents. `systemctl --user status app-ultrakanban.slice` shows what the
-# agents use now.
+# These are the limits until the agent supervisor has read the board's, which it writes to a drop-in,
+# app-ultrakanban.slice.d/zz-ultrakanban-guardrails.conf. That one wins over `systemctl --user edit` and `set-property`:
+# change the limits on the board (Settings > Resources, see "Hardware guardrails" in docs/agents.md). They take effect
+# within seconds, without restarting the agents. `systemctl --user revert app-ultrakanban.slice` removes old overrides.
+# `systemctl --user status app-ultrakanban.slice` shows what the agents use now.
 [Unit]
 Description=UltraKanban agents
 
 [Slice]
-# Over MemoryHigh the kernel slows the agents down and takes memory back from them (page cache first), rather than
-# pushing the rest of the machine out to swap. At MemoryMax it kills one of their processes (the biggest), never one
-# outside: a run killed this way fails and the loop retries it later.
-MemoryHigh=60%
-MemoryMax=75%
+# At MemoryMax the kernel takes memory back from the agents (page cache first), and when that isn't enough, it kills one
+# of their processes (the biggest), never one outside: a run killed this way fails and the loop retries it later. There
+# is no MemoryHigh on purpose: over it a memory hog slows all agents down for good instead of being killed.
+MemoryMax=60%
 # How much swap the agents may fill, so their memory (and files they leave in a /tmp held in memory) doesn't end up
 # taking all of it for good. A size, not a percentage: systemd takes a percentage here of the memory, not the swap.
 MemorySwapMax=2G
-# All the boards' agents share one CPU share, as much as any other app, however many run at once.
-CPUWeight=100
+# When the CPU or the disk is busy, all the boards' agents together get a fifth of what any other app gets, however many
+# run at once, so the desktop stays quick. With nothing else to do, they get all of it (up to the board's CPU limit).
+CPUWeight=20
+IOWeight=20
 # Runaway test runners and fork bombs.
 TasksMax=8192
