@@ -40,11 +40,14 @@ def summary:
 JQ
 read -r -d '' RUN_SUMMARY <<'JQ'
 reduce (inputs | . as $line | try fromjson catch $line) as $event (
-  {result: null, text: null, output: [], turns: 0, message: null, steps: [], failed: {}};
+  {result: null, text: null, output: [], turns: 0, message: null, steps: [], failed: {}, rejected: null};
   if ($event | type) == "string" then
     if ($event | test("^\\s*[{\\[]|^\\s*$") | not) and (.output | length) < 50 then .output += [$event] else . end
   elif ($event | type) != "object" then .
   elif $event.type == "result" then .result = $event
+  # The usage limit that turned the latest request down, if one did.
+  elif $event.type == "rate_limit_event" then
+    .rejected = ($event.rate_limit_info | if .status == "rejected" then . else null end)
   elif $event.type == "assistant" and $event.parent_tool_use_id == null then
     (if $event.message.id != .message then .turns += 1 | .message = $event.message.id else . end)
     | reduce ($event.message.content // [] | .[] | objects) as $block (.;
@@ -280,6 +283,12 @@ watch_run() {
     fi
     ((due)) || continue
     checked=$SECONDS
+    if reason=$(reserve_hold "$model"); then
+      printf 'reserve\t%s\n' "$reason" >"$file"
+      log "ticket $id: usage reserve reached ($reason); suspending its run"
+      kill -TERM "$pid"
+      return
+    fi
     [[ -n $idle ]] || idle=$(idle_columns) || { idle=; continue; }
     reason=$(stop_reason "$id" "$idle") || continue
     printf '%s\n' "$reason" >"$file"
@@ -514,6 +523,8 @@ run_outcome() {
     echo stopped
   elif [[ -n $stopping ]]; then
     echo loop_stopped
+  elif [[ -n $claude_suspended ]]; then
+    echo usage_limit
   elif (($1 == 124)); then
     echo timed_out
   elif (($1 > 128)); then
@@ -554,6 +565,8 @@ run_claude() {
   output=$(mktemp) && errors=$(mktemp) && stopped=$(mktemp) || return 1
   use_skills
   use_ultracode "$id"
+  # A question's run is read-only (run_on_ticket's question). claude adds up repeated --disallowedTools.
+  if ((${question:-0})); then run_args+=(--disallowedTools "Edit,Write,NotebookEdit"); fi
   if ! use_docker "$id"; then
     claude_stopped= claude_stop_requested= claude_errors= claude_subtype= claude_result="Can't run it in Docker: $docker_error."
     rm -f "$output" "$errors" "$stopped"
@@ -608,8 +621,9 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
   stop_leftovers "$id" "$run"
   running= watcher=
   IFS=$'\t' read -r kind reason <"$stopped"
-  claude_stopped= claude_stop_requested=
+  claude_stopped= claude_stop_requested= claude_suspended=
   case $kind in
+    reserve) claude_suspended=$reason ;;
     taken) claude_stopped=$reason ;;
     requested) claude_stop_requested=$reason ;;
   esac
@@ -621,6 +635,7 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
   # The final message, or what claude printed instead of JSON when it couldn't run (e.g. an error about its options).
   claude_result=$(jq -r 'if .result then .result.result // empty else .output // [] | join("\n") end' <<<"$summary")
   claude_subtype=$(jq -r '.result.subtype // empty' <<<"$summary")
+  [[ -n $kind || -n $stopping ]] || note_rejected "$id" "$summary"
   printf '%s\n' "$claude_result"
   if totals=$(jq -c '.result // empty' <<<"$summary" | jq -ce --arg agent "$worker" \
     --argjson apiKey "$([[ -n $api_key_budget ]] && echo true || echo false)" "$USAGE" 2>/dev/null); then
@@ -633,6 +648,30 @@ in memory and is never cleaned up. \$TMPDIR is on disk, and the loop empties it 
   record_run "$id" "$code" "$summary" "$usage" "$(($(date +%s%3N) - started))"
   rm -f "$output" "$errors" "$stopped"
   return "$code"
+}
+
+# Makes a run a usage limit turned down (RUN_SUMMARY's rejected) read as one, given the ticket (or nothing, for a plan)
+# and the summary: changes claude_result, and code, of the caller. Claude's messages don't all match
+# USAGE_LIMIT_PATTERN, and a run can end cleanly with its work cut short, which would leave its ticket in progress
+# with no run until someone commented on it.
+note_rejected() {
+  local limit
+  limit=$(jq -r '.rejected // empty | "\(.rateLimitType // "plan")|\(.resetsAt // "")"' <<<"$2" 2>/dev/null)
+  [[ -n $limit ]] || return 0
+  if ((code == 0)); then
+    [[ -n $1 ]] && in_progress "$1" || return 0
+    code=1
+  fi
+  grep -qiE "$USAGE_LIMIT_PATTERN" <<<"$claude_result" ||
+    claude_result="usage limit reached: $limit"$'\n'"$claude_result"
+}
+
+# Whether the ticket is still in the in-progress column with nothing to wait for: its run didn't finish it.
+in_progress() {
+  local ticket
+  ticket=$(get "/tickets/$1") || return 1
+  board | jq -e --argjson ticket "$ticket" --arg working "$IN_PROGRESS_COLUMN" '$ticket.approval != "pending"
+    and any(.columns[]; .id == $ticket.columnId and (.name | ascii_downcase) == ($working | ascii_downcase))' >/dev/null
 }
 
 new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } | tr 'A-F' 'a-f'; }
@@ -664,12 +703,15 @@ new_session_id() { { uuidgen 2>/dev/null || cat /proc/sys/kernel/random/uuid; } 
 # history was cleared), the run is started again at once as a new session.
 # Either way, the unfinished work in the checkout is put back first (save_work, restore_work).
 #
+# A run on a question (the ninth argument is 1) is read-only: its task ends with question_rules, it gets no edit tools
+# (run_claude), and what it leaves in the checkout is dropped rather than kept (drop_question_work).
+#
 # A run a person stopped (POST /tickets/:id/stop) keeps its session too, with why it stopped, and its work. The ticket
 # then waits for feedback that run wasn't handed, such as a comment with new instructions, rather than starting again
 # at once: its state's `stopped` holds the stopped run's snapshot, which TRIAGE compares the feedback with. The next
 # run resumes the session with that feedback, and drops `stopped`.
 run_on_ticket() {
-  local id=$1 task=$2 snapshot=$3 fingerprint=$4 ci_runs=${5:-0} branch=${6:-} steps=${7:-1} fix=${8:-0} code limit \
+  local id=$1 task=$2 snapshot=$3 fingerprint=$4 ci_runs=${5:-0} branch=${6:-} steps=${7:-1} fix=${8:-0} question=${9:-0} code limit \
     why state session start prompt notes= work= until max_turns= alias ticket
   # Whether this run goes on the API key, Claude usage having run out (see use_api_key), which turns into a pause if
   # the board no longer allows that.
@@ -677,7 +719,8 @@ run_on_ticket() {
   # Another loop may have run out of Claude usage since this round started, or of the usage of this run's model alone
   # (see model_pause_file): the ticket then waits for it like the others on that model.
   paused && return 0
-  if model_paused "$model"; then
+  reserve_hold "" >/dev/null && return 0
+  if model_paused "$model" || reserve_hold "$model" >/dev/null; then
     update_state "$id" '.heldFor = $v' "$(model_alias "$model")"
     return 0
   fi
@@ -692,11 +735,12 @@ run_on_ticket() {
     session=
   fi
   # The result too: run_claude, which sets it, doesn't run when the checkout fails.
-  claude_stopped= claude_stop_requested= claude_subtype= claude_errors= claude_result=
+  claude_stopped= claude_stop_requested= claude_subtype= claude_suspended= claude_errors= claude_result=
   if branch=$(checkout "$branch"); then
     if [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]]; then
-      printf '%s %s\n' "$id" "$(git rev-parse HEAD)" >"$(run_file)"
-      work=$(restore_work "$id") && log "ticket $id: put back the unfinished work of its previous run ($work)"
+      record_start "$id" "$question"
+      # Work kept from before the ticket became a question isn't for a read-only run.
+      ((!question)) && work=$(restore_work "$id") && log "ticket $id: put back the unfinished work of its previous run ($work)"
     fi
     if [[ -n $work ]]; then
       notes="
@@ -707,7 +751,7 @@ pull request's branch has moved on origin since, merge it in."
     elif [[ -n $branch && ${AGENT_LOOP_CLEAN:-0} == 1 && -z $(git branch --show-current) ]]; then
       notes="
 
-The repository is checked out at origin/$branch (a detached HEAD, so create your branch from it), freshly updated \
+The repository is checked out at origin/$branch (a detached HEAD$( ((question)) || printf '%s' ", so create your branch from it")), freshly updated \
 from origin with no local changes."
     elif [[ -n $branch ]]; then
       notes="
@@ -715,6 +759,9 @@ from origin with no local changes."
 The repository is checked out on $branch$(
         [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]] && printf '%s' ", freshly updated from origin with no local changes")."
     fi
+    ((question)) && task+="
+
+$(question_rules)"
     while :; do
       if [[ -n $session ]]; then
         start=--resume
@@ -751,7 +798,8 @@ $task$(repeat_note "$ticket")$( ((steps)) && unchecked_steps "$id")$notes"
       fi
       break
     done
-    if [[ $code == 0 && ${AGENT_LOOP_CLEAN:-0} == 1 ]]; then rm -f "$(run_file)"; fi
+    # A question's record stays, for the checkout below to drop what the run left.
+    if [[ $code == 0 && ${AGENT_LOOP_CLEAN:-0} == 1 ]] && ((!question)); then rm -f "$(run_file)"; fi
     checkout "" >/dev/null # back to the default branch between runs, keeping the work of a run that didn't finish
   else
     code=1
@@ -791,6 +839,16 @@ there is new feedback, such as a comment."
     note "$id" "Stopped the agent's run on this ticket: $claude_stopped."
     return 0
   fi
+  if [[ -n $claude_suspended ]]; then
+    # The usage reserve, not a failure: the session and work stay, and the run resumes once the reserve lifts. A
+    # model's own reserve holds only this ticket (heldFor), so others are claimed meanwhile.
+    update_state "$id" '.session.why = $v | .resume = true' "the usage reserve was reached ($claude_suspended)"
+    reserve_hold "" >/dev/null || ! alias=$(model_alias "$model") || update_state "$id" '.heldFor = $v' "$alias"
+    log "ticket $id: its run is suspended ($claude_suspended)"
+    note "$id" "Suspended this run: $claude_suspended, which reaches the usage reserve. It resumes by itself, where it \
+left off, once usage is back below the reserve."
+    return 0
+  fi
   log "claude exited with status $code on $id"
   if [[ -z $api_key_budget && $code != 124 ]] && limit=$(grep -iE -m1 "$USAGE_LIMIT_PATTERN" <<<"$claude_result") &&
     alias=$(limit_model "$limit"); then
@@ -802,7 +860,7 @@ there is new feedback, such as a comment."
     printf '%s\n' "$until" >"$(model_pause_file "$alias")"
     log "$alias usage limit reached ($limit); no runs on $alias until $(date -d "@$until" '+%F %T'), runs on other \
 models go on"
-    update_state "$id" '.session.why = "it ran out of \($v) usage" | .heldFor = $v' "$alias"
+    update_state "$id" '.session.why = "it ran out of \($v) usage" | .heldFor = $v | .resume = true' "$alias"
     note "$id" "Out of $alias usage, so this run stopped. Claude said: \"$limit\". The loop starts no runs on $alias, \
 and claims no new tickets on it, until $(date -d "@$until" '+%-I:%M%P %Z on %b %-d') (or until the board's Claude usage \
 shows it is back, if that is sooner), then resumes this one where it left off. Tickets on other models go on meanwhile; \
@@ -817,7 +875,7 @@ to have this one worked sooner, set it to another model."
     until=$(limit_reset "$limit")
     printf '%s\n' "$until" >"$API_KEY_FILE"
     log "Claude usage limit reached ($limit); runs go on the API key until $(date -d "@$until" '+%F %T')"
-    update_state "$id" '.session.why = $v' "it ran out of Claude usage; this run goes on the agents' API key instead"
+    update_state "$id" '.session.why = $v | .resume = true' "it ran out of Claude usage; this run goes on the agents' API key instead"
     note "$id" "Out of Claude usage, so this run stopped. Claude said: \"$limit\". The board lets agents go on on \
 their API key, so the next run resumes this one on it, and runs on any ticket go on the key until $(date -d "@$until" \
 '+%-I:%M%P %Z on %b %-d') (or until the board's Claude usage shows it is back, if that is sooner). Its cost is billed \
@@ -833,7 +891,7 @@ to the key's API credits."
     printf '%s\n' "$until" >"$PAUSE_FILE"
     paused_until=$until
     log "the API key is out of credits ($limit); waiting until $(date -d "@$until" '+%F %T') for Claude usage"
-    update_state "$id" '.session.why = $v' "the agents' API key ran out of credits"
+    update_state "$id" '.session.why = $v | .resume = true' "the agents' API key ran out of credits"
     note "$id" "The agents' API key is out of API credits, so this run stopped. Claude said: \"$limit\". The loop \
 starts no runs on any ticket until $(date -d "@$until" '+%-I:%M%P %Z on %b %-d'), when Claude usage is back (or sooner, \
 if the board's Claude usage shows it), then resumes this one where it left off."
@@ -845,7 +903,7 @@ if the board's Claude usage shows it), then resumes this one where it left off."
     paused_until=$(limit_reset "$limit")
     printf '%s\n' "$paused_until" >"$PAUSE_FILE"
     log "Claude usage limit reached ($limit); waiting until $(date -d "@$paused_until" '+%F %T')"
-    update_state "$id" '.session.why = $v' "it ran out of Claude usage"
+    update_state "$id" '.session.why = $v | .resume = true' "it ran out of Claude usage"
     note "$id" "Out of Claude usage, so this run stopped. Claude said: \"$limit\". The loop starts no runs on any \
 ticket until $(date -d "@$paused_until" '+%-I:%M%P %Z on %b %-d') (or until the board's Claude usage shows it is back, if \
 that is sooner), then resumes this one where it left off."
@@ -936,7 +994,12 @@ $MARKER"
   board=$(board) || board='{}'
   # A board with a local repository: the checkout's origin is that repository, and there is no GitHub to go to.
   local_repo=$(jq -r '.board.localRepoPath // ""' <<<"$board")
-  [[ -z $local_repo ]] || printf '%s' "
+  if [[ -n $local_repo ]] && ((${question:-0})); then
+    printf '%s' "
+
+This board's repository is a local one, not on GitHub: don't use gh or GitHub for it."
+  elif [[ -n $local_repo ]]; then
+    printf '%s' "
 
 This board's repository is a local one, not on GitHub: origin is $(git remote get-url origin 2>/dev/null ||
     printf '%s' "$local_repo") on this machine. Don't use gh or GitHub for it. Push your branch to origin (a new branch
@@ -948,6 +1011,7 @@ Its comments, inline ones included (those have a \"path\" and \"line\"), are in
 GET $KANBAN/api/boards/$BOARD/pull-requests/<number>, and its diff in .../diff. Reply on it with
 POST $KANBAN/api/boards/$BOARD/pull-requests/<number>/comments and {\"body\":...}, adding the \"path\", \"line\"
 and \"side\" of the comment you answer to reply inline, with the marker line at the end. Push fixes to its branch on origin."
+  fi
   # The board's description holds conventions for every ticket on it, so each run gets it rather than having to look.
   description=$(jq -r '.board.description // "" | gsub("^\\s+|\\s+$"; "")' <<<"$board") || description=
   [[ -z $description ]] || printf '%s' "
@@ -955,6 +1019,29 @@ and \"side\" of the comment you answer to reply inline, with the marker line at 
 The board's description (its conventions for every ticket on it; follow them unless the ticket says otherwise):
 
 $description"
+}
+
+# What a question's run is told after its task: that it only reads, and how to cite files. As links to them at the
+# checkout's commit, so this is made once the checkout is ready; a board with a local repository, or an origin that
+# isn't on GitHub, has nothing to link to.
+question_rules() {
+  local origin base= cite
+  origin=$(git remote get-url origin 2>/dev/null)
+  if [[ -z $(board | jq -r '.board.localRepoPath // ""') &&
+    $origin =~ ^(https?://([^/@]+@)?|ssh://([^/@]+@)?|[^/@:]+@)github\.com(:[0-9]+/|[:/])([^/]+)/([^/]+)/?$ ]]; then
+    base="https://github.com/${BASH_REMATCH[5]}/${BASH_REMATCH[6]%.git}/blob/$(git rev-parse HEAD)/"
+  fi
+  if [[ -n $base ]]; then
+    cite="Cite files as markdown links, with this link base (the commit checked out now): $base
+For example: [server/db.ts:120](${base}server/db.ts#L120)"
+  else
+    cite="Cite files as \`path:line\` in backticks, for example \`server/db.ts:120\`: there is nothing to link to."
+  fi
+  printf '%s' "This is research, not a change, so read only: change no files in the repository, make no branches, commits or \
+pushes, and open no pull request, also if the ticket asks for a change (say in the answer what you would change). \
+Whatever the run leaves in the checkout is dropped. Don't post a plan or an estimate.
+Lead with the answer, keep it short, and end with a \"Files\" list of the files it rests on.
+$cite"
 }
 
 # The ticket's checklist steps that aren't checked yet, with their indexes, for its prompt; nothing when there are none.

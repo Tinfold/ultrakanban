@@ -132,7 +132,7 @@ function LimitBar({
           <div
             className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground/70"
             style={{ left: `${reserve}%` }}
-            title={`Usage reserve: agents claim no new tickets from ${reserve}% used`}
+            title={`Usage reserve: agents suspend their work from ${reserve}% used`}
           />
         )}
       </div>
@@ -249,12 +249,12 @@ function ReserveReached({ usage, action }: { usage: ClaudeUsageData; action?: Re
       <span>
         {reserveReached ? (
           <>
-            Agents paused new tickets: {limitName(reserveReached)} {reached(reserveReached)}
+            Agents are suspended: {limitName(reserveReached)} {reached(reserveReached)}
             {creditsOn && reserveFor(reserveReached, reserve) === null && ', and they keep your usage credits for you'}.
           </>
         ) : (
           <>
-            Agents paused new tickets on{' '}
+            Agents are suspended on{' '}
             {models.map((limit) => /^Week, (.+)$/.exec(limit.label)?.[1] ?? limit.label).join(', ')}:{' '}
             {models.map((limit) => `${limitName(limit)} ${reached(limit)}`).join('; ')}. Tickets on other models go on.
           </>
@@ -282,14 +282,13 @@ function UsageReserve({ usage, now }: { usage: ClaudeUsageData; now: number }) {
   const stale = reportedAt !== null && (!limitsAt || now - Date.parse(limitsAt) > CLAUDE_USAGE_FRESH_MINUTES * 60_000)
   const details =
     (set
-      ? `Agents claim no new tickets once ${bounds.join(' or ')}, keeping the rest for you. `
+      ? `Agents suspend their work once ${bounds.join(' or ')}, keeping the rest for you, and resume it by themselves. `
       : 'Agents may use the whole week and every session. ') +
     (reserve.usageCredits
       ? `Once a limit is used up they go on claiming, ${creditsOn ? 'on your usage credits' : 'on usage credits if you switch them on'}. `
       : usage.apiKey.usable
         ? 'Once a limit is used up they go on claiming, and run on the API key (below). '
-        : 'Once a limit is used up they claim none, rather than spend usage credits. ') +
-    'Tickets they hold still get runs for their feedback.'
+        : 'Once a limit is used up they stop, rather than spend usage credits. ')
 
   return (
     <div className="grid gap-2">

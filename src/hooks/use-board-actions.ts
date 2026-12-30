@@ -372,10 +372,17 @@ export function useBoardActions(boardId: string) {
         })
       },
       addComment,
-      /** Uploads files one by one; failures are reported per file without stopping the rest. */
+      /**
+       * Uploads files one by one; failures are reported per file without stopping the rest. Returns the files that
+       * failed.
+       */
       uploadAttachments: async (ticketId: string, files: File[]) => {
-        for (const file of files) await run(() => api.uploadAttachment(ticketId, file))
+        const failed: File[] = []
+        for (const file of files) {
+          if (!(await run(() => api.uploadAttachment(ticketId, file)))) failed.push(file)
+        }
         await refreshTicketFeeds(ticketId)
+        return failed
       },
       deleteAttachment: async (ticketId: string, attachmentId: string) => {
         await run(() => api.deleteAttachment(attachmentId))

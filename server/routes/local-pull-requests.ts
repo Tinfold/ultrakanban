@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import {
   listLocalPullRequestsQuerySchema,
   localPullRequestCommentSchema,
+  localPullRequestFileQuerySchema,
   openLocalPullRequestSchema,
 } from '../../shared/schemas.ts'
 import { transaction } from '../db.ts'
@@ -29,7 +30,7 @@ function numberOf(boardId: string, param: string) {
 
 const repositoryOf = (boardId: string) => git.openRepository(getBoard(boardId).localRepoPath)
 
-/** The commits a local pull request's diff and commits are between (see `git.resolveCommits`). */
+/** The commits a local pull request's diff, files and commits are between (see `git.resolveCommits`). */
 async function commitsOf(boardId: string, number: number) {
   const pullRequest = getLocalPullRequest(boardId, number)
   const repo = await repositoryOf(boardId)
@@ -159,6 +160,13 @@ export const localPullRequestRoutes = new Hono()
     const { repo, base, head } = await commitsOf(boardId, number)
     const mergeability = await checkMergeability(boardId, number)
     return c.json({ ...(await git.diff(repo, base, head)), conflicts: mergeability?.conflicts ?? [] })
+  })
+  .get('/boards/:boardId/pull-requests/:number/file', async (c) => {
+    const boardId = c.req.param('boardId')
+    const number = numberOf(boardId, c.req.param('number'))
+    const { path } = localPullRequestFileQuerySchema.parse(c.req.query())
+    const { repo, base, head } = await commitsOf(boardId, number)
+    return c.json(await git.fileContents(repo, base, head, path))
   })
   .get('/boards/:boardId/pull-requests/:number/commits', async (c) => {
     const boardId = c.req.param('boardId')

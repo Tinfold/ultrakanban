@@ -32,6 +32,7 @@ import {
   ultracodeLabel,
 } from '@/lib/format'
 import { PRIORITY_LABELS } from '@/lib/priority'
+import { isConversation } from '@/lib/question'
 import { cn } from '@/lib/utils'
 import { useBoardContext } from '../board/board-context'
 import { AgentSuggestionButton } from './AgentSuggestionButton'
@@ -68,6 +69,8 @@ export function TicketProperties({ ticket }: { ticket: Ticket }) {
   const tags = ticket.tagIds.flatMap((tagId) => tagsById.get(tagId) ?? [])
   const epic = ticket.epicId ? epicsById.get(ticket.epicId) : undefined
   const outsider = outsideAgent(ticket, detail.board, column)
+  // A question takes no pull request, so has nothing to merge either.
+  const question = isConversation(detail, ticket)
 
   return (
     <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-2 gap-y-0.5">
@@ -218,11 +221,13 @@ export function TicketProperties({ ticket }: { ticket: Ticket }) {
         </Property>
       )}
 
-      <Property label="Pull request">
-        <PullRequestField ticket={ticket} />
-      </Property>
+      {!question && (
+        <Property label="Pull request">
+          <PullRequestField ticket={ticket} />
+        </Property>
+      )}
 
-      {(detail.board.autoMerge || ticket.noAutoMerge) && (
+      {!question && (detail.board.autoMerge || ticket.noAutoMerge) && (
         <Property label="Auto-merge">
           <AutoMergePicker
             value={ticket.noAutoMerge}

@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import type { OverviewRange } from '@shared/domain'
+import type { LocalPullRequestDiff, OverviewRange } from '@shared/domain'
 import { agentsSwitching, loopsChanging } from '@/lib/agents-switch'
 import { api } from '@/lib/api'
 import { withoutPendingDeletes } from '@/lib/board-updates'
@@ -40,6 +40,9 @@ export const queryKeys = {
   /** Not under `localPullRequests`, so board changes don't refetch it: it only changes with the commits it compares. */
   localPullRequestDiff: (boardId: string, number: number, commits: readonly string[] | null) =>
     ['local-pull-request-diff', boardId, number, commits] as const,
+  /** Like the diff, by the commits compared. */
+  localPullRequestFile: (boardId: string, number: number, baseSha: string, headSha: string, path: string) =>
+    ['local-pull-request-file', boardId, number, baseSha, headSha, path] as const,
 }
 
 export const useBoards = () => useQuery({ queryKey: queryKeys.boards, queryFn: api.listBoards })
@@ -101,6 +104,21 @@ export const useLocalPullRequestDiff = (boardId: string, number: number) => {
     retry: false,
   })
 }
+
+/** A file of a local pull request's diff before and after, whole; read again when the diff's commits change. */
+export const useLocalPullRequestFile = (
+  boardId: string,
+  number: number,
+  { baseSha, headSha }: Pick<LocalPullRequestDiff, 'baseSha' | 'headSha'>,
+  path: string,
+) =>
+  useQuery({
+    queryKey: queryKeys.localPullRequestFile(boardId, number, baseSha, headSha, path),
+    queryFn: () => api.localPullRequestFile(boardId, number, path),
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    retry: false,
+  })
 
 export const useGitHubStatus = () =>
   useQuery({ queryKey: queryKeys.github, queryFn: api.githubStatus, staleTime: 5 * 60_000 })

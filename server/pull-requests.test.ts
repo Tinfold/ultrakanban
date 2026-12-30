@@ -129,11 +129,67 @@ describe('pull request workflow', () => {
     assert.equal(closed.status, 200)
     assert.equal((await ticketsIn('Done'))[0].id, question.id)
     assert.equal(taskBlocked.status, 409)
+  })
 
-    // A question answered with a pull request after all waits for its merge like any other ticket.
-    const withPullRequest = await addTicket({ title: 'How?', tags: ['question'], pullRequest: PR })
-    const blocked = await call<ApiErrorBody>('POST', `/tickets/${withPullRequest.id}/move`, { column: 'Done' })
-    assert.equal(blocked.status, 409)
+  test('a question ticket takes no pull request, from any endpoint', async () => {
+    const question = await addTicket({ title: 'Why?', tags: ['question'] })
+
+    const refused = [
+      await call<ApiErrorBody>('POST', `/tickets/${question.id}/review`, {
+        agent: 'a',
+        comment: 'Because.',
+        pullRequest: PR,
+      }),
+      await call<ApiErrorBody>('PATCH', `/tickets/${question.id}`, { pullRequest: PR }),
+      await call<ApiErrorBody>('POST', `/boards/${boardId}/tickets`, {
+        title: 'How?',
+        tags: ['question'],
+        pullRequest: PR,
+      }),
+    ]
+
+    for (const { status, body } of refused) {
+      assert.equal(status, 400)
+      assert.match(body.error.message, /answered in the comment, without a pull request; remove the "question" tag/)
+    }
+    const { body: after } = await call<Ticket>('GET', `/tickets/${question.id}`)
+    assert.equal(after.pullRequest, null)
+    assert.equal(after.assignee, null)
+    assert.equal((await ticketsIn('Review')).length, 0)
+  })
+
+  test('an import restores a question that already has a pull request', async () => {
+    await addTicket({ title: 'How?', tags: ['bug'], pullRequest: PR })
+    const { body: exported } = await call<BoardExport>('GET', `/boards/${boardId}/export`)
+    exported.tags[0].name = 'question'
+    exported.tickets[0].tags = ['question']
+
+    const { status, body: board } = await call<BoardSummary>('POST', '/boards/import', exported)
+
+    assert.equal(status, 201)
+    useBoard(board.id)
+    const [restored] = (await call<BoardDetail>('GET', `/boards/${board.id}`)).body.tickets
+    assert.equal(restored.pullRequest?.url, PR)
+  })
+
+  test("a ticket with a pull request can't be tagged as a question", async () => {
+    const ticket = await addTicket({ title: 'A', tags: ['bug'], pullRequest: PR })
+
+    const tagged = await call<ApiErrorBody>('PATCH', `/tickets/${ticket.id}`, { tags: ['bug', 'Question'] })
+    const bulk = await call<ApiErrorBody>('POST', `/boards/${boardId}/tickets/bulk`, {
+      tickets: [ticket.id],
+      addTags: ['question'],
+    })
+    const renamed = await call<ApiErrorBody>('PATCH', `/tags/${ticket.tagIds[0]}`, { name: 'question' })
+
+    assert.deepEqual([tagged.status, bulk.status, renamed.status], [400, 400, 400])
+    const { body: after } = await call<Ticket>('GET', `/tickets/${ticket.id}`)
+    assert.deepEqual(after.tagIds, ticket.tagIds)
+
+    // Unlinking the pull request in the same request makes it a question.
+    const unlinked = await call<Ticket>('PATCH', `/tickets/${ticket.id}`, { tags: ['question'], pullRequest: null })
+    assert.equal(unlinked.status, 200)
+    assert.equal(unlinked.body.pullRequest, null)
   })
 
   test('tracks whether the pull request has merge conflicts', async () => {

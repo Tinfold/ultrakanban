@@ -1,3 +1,4 @@
+import { createPlanSchema, planProposalSchema } from '../shared/schemas.ts'
 import assert from 'node:assert/strict'
 import { beforeEach, describe, test } from 'node:test'
 import type {
@@ -136,8 +137,22 @@ describe('plan mode', () => {
 
     assert.equal(planTitle('New feature: Search', goal), 'New feature: Search')
     assert.equal(planTitle('Refactor', `${'word '.repeat(30)}`), `Refactor ${'word '.repeat(16).trim()}…`)
+    // No title at all: the goal's first line is it, or a heading when there is nothing else.
+    assert.equal(planTitle('', '## Why\n\nSearch is slow'), 'Search is slow')
+    assert.equal(planTitle('', '## Faster search'), 'Faster search')
+    assert.equal(planTitle('', ''), '')
     // Nothing filled in yet: the template's own lines are no title.
     for (const starter of PLAN_STARTERS) assert.equal(planTitle(starter.title, starter.goal), starter.title)
+  })
+
+  test('neither a long goal nor the number of tickets is capped', () => {
+    assert.ok(createPlanSchema.safeParse({ title: 'Big', goal: 'x'.repeat(500_000) }).success)
+    const tickets = Array.from({ length: 1000 }, (_, i) => ({
+      key: `T${i}`,
+      title: 'One',
+      description: 'y'.repeat(100),
+    }))
+    assert.ok(planProposalSchema.safeParse({ tickets }).success)
   })
 
   test('the agent claims a plan, sends heartbeats, and posts a revision that waits for review', async () => {

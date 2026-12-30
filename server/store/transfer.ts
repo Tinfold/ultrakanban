@@ -69,7 +69,9 @@ export function importBoard(data: BoardExport, actor: string): BoardSummary {
   const ids: string[] = []
   for (const { comments, pullRequest, archived, parent: _parent, epic, ...ticket } of data.tickets) {
     const epicId = epic === null ? null : (epicIds[epic] ?? null)
-    const { id } = createTicket(board.id, { ...ticket, pullRequest: pullRequest?.url, epic: epicId }, actor)
+    const input = { ...ticket, pullRequest: pullRequest?.url, epic: epicId }
+    // Restoring: boards from before questions took no pull request have questions with one.
+    const { id } = createTicket(board.id, input, actor, { restoring: true })
     ids.push(id)
     if (pullRequest && pullRequest.state !== 'unknown') {
       setPullRequestStatus(id, { state: pullRequest.state, title: pullRequest.title })

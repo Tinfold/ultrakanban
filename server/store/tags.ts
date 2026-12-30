@@ -1,7 +1,7 @@
-import { type Color, colorForName, type Tag } from '../../shared/domain.ts'
+import { type Color, colorForName, QUESTION_TAG, type Tag } from '../../shared/domain.ts'
 import type { CreateTagInput, UpdateTagInput } from '../../shared/schemas.ts'
 import { newId, sql, touchBoard, updateRow } from '../db.ts'
-import { conflict, notFound } from '../errors.ts'
+import { badRequest, conflict, notFound } from '../errors.ts'
 
 export interface TagRow {
   id: string
@@ -60,10 +60,27 @@ export function createTag(boardId: string, input: CreateTagInput): Tag {
   return getTag(id)
 }
 
+/** Whether renaming the tag to `name` would tag a ticket with a pull request as a question. */
+const becomesQuestionTag = (tag: Tag, name: string) =>
+  name.toLowerCase() === QUESTION_TAG &&
+  tag.name.toLowerCase() !== QUESTION_TAG &&
+  Boolean(
+    sql.get(
+      `SELECT 1 FROM ticket_tags tt JOIN tickets t ON t.id = tt.ticket_id
+       WHERE tt.tag_id = ? AND t.pr_url IS NOT NULL`,
+      tag.id,
+    ),
+  )
+
 export function updateTag(id: string, input: UpdateTagInput): Tag {
   const tag = getTag(id)
   touchBoard(tag.boardId)
   if (input.name) assertNameAvailable(tag.boardId, input.name, id)
+  if (input.name && becomesQuestionTag(tag, input.name)) {
+    throw badRequest(
+      `Tickets with a pull request have this tag, and they can't be tagged "${QUESTION_TAG}": questions are answered in a comment, without a pull request`,
+    )
+  }
   updateRow('tags', id, { name: input.name, color: input.color })
   return getTag(id)
 }

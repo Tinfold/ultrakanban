@@ -7,14 +7,33 @@
 # While the record is there, the checkout's work belongs to that ticket, and save_work keeps it before anything is
 # discarded: its local commits and all its changes, untracked files included, as one commit on top of them, under
 # refs/ultrakanban/work/<ticket> (shared by the clone and its worktrees). The commit message names the branch it was on.
+#
+# A run on a question (run_on_ticket's `question`) is read-only, so nothing it leaves is kept: its record says so, with
+# what drop_question_work needs to tell what the run left, and stays until that has dropped it, also after a successful
+# run.
 run_file() { printf '%s/ultrakanban-run' "$(git rev-parse --git-dir)"; }
 
+# Records that a run on the given ticket starts in this checkout; the second argument is 1 for a question. The record's
+# first line is the ticket and the starting commit, and for a question also `question` and how many entries HEAD's
+# reflog has; the lines after it are then the local branches there are (name and commit).
+record_start() {
+  local start
+  start="$1 $(git rev-parse HEAD)"
+  if ((${2:-0})); then
+    start+=" question $(git reflog show HEAD 2>/dev/null | wc -l)
+$(git for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/heads)"
+  fi
+  printf '%s\n' "$start" >"$(run_file)"
+}
+
 save_work() {
-  local file id base branch tree commit
+  local file id base question reflog branch tree commit
   file=$(run_file) || return 1
   [[ -f $file ]] || return 0
-  read -r id base <"$file"
-  if [[ -n $id ]]; then
+  read -r id base question reflog <"$file"
+  if [[ -n $id && $question == question ]]; then
+    drop_question_work "$id" "$base" "${reflog:-0}" "$(tail -n +2 "$file")"
+  elif [[ -n $id ]]; then
     branch=$(git branch --show-current)
     git add -A >/dev/null 2>&1
     if tree=$(git write-tree) && [[ $tree != $(git rev-parse 'HEAD^{tree}') || $(git rev-parse HEAD) != "$base" ]]; then
@@ -26,6 +45,57 @@ branch: ${branch:--}") && git update-ref "refs/ultrakanban/work/$id" "$commit" |
     fi
   fi
   rm -f "$file"
+}
+
+# Discards what a question's run left in the checkout, given the ticket and the rest of its record (record_start), and
+# when it left changes, new commits or new branches, says so in the log and on the ticket. The clone's worktrees share
+# their branches, so a new one may be another run's: only those this checkout was on since the run started (HEAD's
+# reflog, which each worktree has its own of) count as this run's, or any new one when there is no other worktree.
+# Logs to stderr, as the output of checkout, which this may run in, is read.
+drop_question_work() {
+  local id=$1 base=$2 seen=$3 entries branch old left=() branches=() commits known=()
+  local -A before=() visited=()
+  while read -r branch old; do
+    if [[ -n $branch ]]; then before[$branch]=$old known+=("$old"); fi
+  done <<<"$4"
+  [[ -z $(git status --porcelain 2>/dev/null) ]] || left+=("changed files")
+  entries=$(($(git reflog show HEAD 2>/dev/null | wc -l) - seen))
+  entries=$( ((entries > 0)) && git reflog show -n "$entries" --format='%H %gs' HEAD)
+  # Commits of its own, not ones it only looked at: those are on origin, tagged or on a branch from before the run.
+  commits=$({ git rev-parse HEAD; cut -d ' ' -f 1 <<<"$entries"; } | sed '/^$/d' | sort -u |
+    xargs git rev-list --count --ignore-missing "^$base" ${known[@]+"${known[@]/#/^}"} \
+      --not --remotes --tags --not)
+  ((${commits:-0} == 0)) || left+=("$commits new commit$( ((commits == 1)) || echo s)")
+  while read -r branch; do
+    if [[ -n $branch ]]; then visited[$branch]=1; fi
+  done < <(git branch --show-current; sed -n 's/^[0-9a-f]* checkout: moving from .* to //p' <<<"$entries")
+  if (($(git worktree list --porcelain | grep -c '^worktree ') == 1)); then
+    while read -r branch; do
+      if [[ -z ${before[$branch]:-} ]]; then visited[$branch]=1; fi
+    done < <(git for-each-ref --format='%(refname:lstrip=2)' refs/heads)
+  fi
+  git rebase --abort >/dev/null 2>&1
+  git merge --abort >/dev/null 2>&1
+  git reset --quiet --hard && git clean -fdq && git checkout --quiet --detach "$base" ||
+    log "error: can't clean the checkout after the run on question $id" >&2
+  for branch in "${!visited[@]}"; do
+    git show-ref --verify --quiet "refs/heads/$branch" || continue
+    # One another worktree is on is that one's.
+    [[ -z $(git for-each-ref --format='%(worktreepath)' "refs/heads/$branch") ]] || continue
+    if [[ -n ${before[$branch]:-} ]]; then
+      git update-ref "refs/heads/$branch" "${before[$branch]}"
+    else
+      git branch --quiet -D "$branch" >/dev/null && branches+=("\`$branch\`")
+    fi
+  done
+  if ((${#branches[@]})); then
+    left+=("new local branch$( ((${#branches[@]} == 1)) || echo es) ${branches[*]}")
+  fi
+  ((${#left[@]})) || return 0
+  left=$(printf '%s, ' "${left[@]}")
+  log "ticket $id: its run was read-only (a question) but left ${left%, }; dropped" >&2
+  note "$id" "The agent's run changed files or made commits or branches although it was read-only, as this ticket is a \
+question. What it left in its checkout was dropped: ${left%, }. Anything it pushed is still on origin."
 }
 
 # Puts back a ticket's unfinished work saved by save_work: its branch (or a detached HEAD) with its local commits, and

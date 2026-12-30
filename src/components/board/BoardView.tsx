@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useDeferredValue, useMemo, useState } from
 import { useLocation, useSearchParams } from 'wouter'
 import type { Plan } from '@shared/domain'
 import { planUrl } from '@shared/plans'
-import type { CreateMode } from '@/components/ticket/CreateTicketDialog'
+import type { CreateRequest } from '@/components/ticket/CreateTicketDialog'
 import { useHotkey } from '@/hooks/use-hotkey'
 import { useViewPrefs } from '@/hooks/use-view-prefs'
 import { activeFilterCount, ARCHIVED_LANE, filterTickets, groupTickets } from '@/lib/board-view'
@@ -28,7 +28,7 @@ export function BoardView() {
   const [prefs, setPrefs] = useViewPrefs(detail.board.id)
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
-  const [creating, setCreating] = useState<CreateMode | null>(null)
+  const [creating, setCreating] = useState<CreateRequest | null>(null)
   const [, navigate] = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const openTicketId = searchParams.get(TICKET_PARAM)
@@ -86,8 +86,8 @@ export function BoardView() {
         onPrefsChange={setPrefs}
         visibleCount={active.length}
         totalCount={detail.tickets.length - archivedCount}
-        onNewTicket={() => setCreating('ticket')}
-        onNewPlan={() => setCreating('plan')}
+        onNewTicket={() => setCreating({ mode: 'ticket' })}
+        onNewPlan={() => setCreating({ mode: 'plan' })}
         selecting={selecting}
         onSelectingChange={(on) => (on ? setSelectMode(true) : clearSelection())}
       />
@@ -108,7 +108,7 @@ export function BoardView() {
             searching={deferredQuery.trim() !== ''}
             reorderable={prefs.sort === 'manual' && !filtered}
             onOpenTicket={openTicket}
-            onNewPlan={() => setCreating('plan')}
+            onNewPlan={() => setCreating({ mode: 'plan' })}
           />
         </SelectionContext.Provider>
       </main>
@@ -121,11 +121,11 @@ export function BoardView() {
         />
       )}
       <Suspense>
-        <TicketDialog ticketId={openTicketId} onClose={closeTicket} />
+        <TicketDialog ticketId={openTicketId} onClose={closeTicket} onCreateFrom={setCreating} />
         {detail.columns.length > 0 && (
           <CreateTicketDialog
             open={creating}
-            onOpenChange={setCreating}
+            onClose={() => setCreating(null)}
             onCreated={openTicket}
             onPlanCreated={(plan: Plan) => navigate(planUrl(plan.boardId, plan.id))}
             epicId={newTicketEpicId}

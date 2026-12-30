@@ -719,6 +719,39 @@ describe('waking the agent up', () => {
     assert.deepEqual(await wakes(() => move(idea, 'Review', 'person')), [])
   })
 
+  test('unassigning a ticket where the agent claims from wakes it up', async () => {
+    const release = (ticket: Ticket, moveTo?: string) =>
+      call('POST', `/tickets/${ticket.id}/release`, { agent: 'person', moveTo })
+    const held = await addTicket({ title: 'Held', column: 'Todo', assignee: 'person' })
+    assert.deepEqual(await wakes(() => release(held)), [boardId])
+    await call('PATCH', `/tickets/${held.id}`, { assignee: 'person' })
+    assert.deepEqual(await wakes(() => call('PATCH', `/tickets/${held.id}`, { assignee: null })), [boardId])
+    const busy = await addTicket({ title: 'Busy', column: 'Review', assignee: 'person' })
+    assert.deepEqual(await wakes(() => release(busy, 'Todo')), [boardId])
+    const kept = await addTicket({ title: 'Kept', column: 'Review', assignee: 'person' })
+    assert.deepEqual(await wakes(() => release(kept)), [])
+  })
+
+  test("a ticket created assigned isn't the agent's to claim until it is unassigned", async () => {
+    // How the create dialog files a ticket with attachments, so the agent doesn't start before they are uploaded.
+    const { body } = await call<{ id: string }>('POST', '/boards', {
+      name: 'Attaching',
+      columns: ['Backlog', 'Todo', 'In progress', 'Review', 'Done'],
+    })
+    useBoard(body.id)
+    const claim = () =>
+      call<Ticket>('POST', `/boards/${boardId}/tickets/claim-next`, { agent: AGENT, column: 'Todo' }, AGENT)
+    let ticket!: Ticket
+    const woken = await wakes(async () => {
+      ticket = await addTicket({ title: 'Bug', column: 'Todo', assignee: 'person' })
+    })
+    assert.deepEqual(woken, [])
+    assert.equal((await claim()).status, 404)
+    const unassign = () => call('PATCH', `/tickets/${ticket.id}`, { assignee: null }, 'person')
+    assert.deepEqual(await wakes(unassign), [boardId])
+    assert.equal((await claim()).body.id, ticket.id)
+  })
+
   test('a change that fails wakes nobody up', async () => {
     const ticket = await claimed()
     await move(ticket, 'Review', 'person')

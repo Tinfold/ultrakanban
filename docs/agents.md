@@ -245,16 +245,16 @@ of it: it runs in a container, without your login.
 **Usage reserve.** Agents share your Claude plan with you, and left alone they can use up the whole week, or the
 current session just when you want to work. Set the **Usage reserve** under the Claude usage on the overview (one
 setting for the account, not per board), for the **Week**, the **Current session** or both, e.g. from 80% of the week
-and 90% of the session: once the week of all models or the current session reaches its reserve, `claim-next` hands
-out no new tickets, so every loop on every board stops claiming without any
-change to it. The loop logs it once (`not claiming new tickets: ...`, and again when it lifts) and idles; the overview
-marks each reserve on its bars and says when agents paused new tickets. A session reserve lifts when the session
-resets, within five hours. **Usage credits**, next to the reserve, says whether agents may run on your usage credits:
-by default (**Keep for me**) a limit that is used up stops claiming like a reserve at 100%; **Agents may spend them**
-lets them go on claiming, with Claude spending usage credits once a limit is reached, when they are on. Tickets the agents already hold still get runs for their feedback, on purpose: a pull
-request in review whose reviewer asks for a change shouldn't wait a week, and those runs are usually small. When the
-session or the week does run out, Claude's own limit stops them (see below). The reserve only goes by a report from
-the last 30 minutes: when the supervisor stops reporting, agents claim as usual rather than stop with it.
+and 90% of the session. Once the week of all models or the current session reaches its reserve, every agent is
+suspended: `claim-next` hands out no new tickets, runs going on are stopped (keeping their session and work), and no
+loop starts another one, for feedback either. Once usage is back below the reserve, after the limit resets or when you
+raise or remove the reserve, the suspended runs resume by themselves where they left off. A session reserve lifts when
+the session resets, within five hours. **Usage credits**, next to the reserve, says whether agents may run on your usage
+credits: by default (**Keep for me**) a limit that is used up stops them like a reserve at 100%; **Agents may spend
+them** lets them go on, with Claude spending usage credits once a limit is reached, when they are on. The reserve goes
+by the supervisor's usage report, every 5 minutes, or every minute once usage is close to the reserve, so agents can
+end up slightly past it. A report older than 30 minutes holds nothing back (except until the limit's reset, when it was
+at the reserve), so agents don't stop with a supervisor that did.
 
 **One model's usage.** A weekly limit of one model, such as Fable's or Opus's, holds back only that model: once it
 reaches the week's reserve, or is used up, `claim-next` skips tickets on that model (their own model, else the
@@ -538,6 +538,29 @@ when another of the board's loops picks it up:
   meanwhile: once the fix run finishes or fails, the ticket's next run resumes it again, told that runs in other
   sessions fixed conflicts or CI since, so the branch may have changed. A fix run that doesn't finish is resumed like
   any other.
+
+**Questions:** a run on a ticket tagged `question`, without a pull request, only reads. Such a ticket, like one the
+**Ask** tab files (High priority, in Todo), waits for a free worker like any other. Its run has no plan step, so no plan
+waits for approval. It is told to answer from the repository without a branch or a pull request, it doesn't get Claude
+Code's `Edit`, `Write` and `NotebookEdit` tools, and it cites files as links to GitHub at the commit it read (as
+`path:line` on a board with a local repository). In a dedicated clone (`AGENT_LOOP_CLEAN=1`), nothing is kept from its
+checkout: changes, commits and local branches are dropped, with a ticket comment saying so.
+
+A follow-up comment on an answered question resumes its session and is answered in a ticket comment; a short "thanks"
+starts no run. If the session is gone (e.g. claude's history was cleared, or the ticket was in Done and came back), a
+new one starts with the whole prompt and reads the conversation from the ticket. In the app, the ticket's dialog reads
+as that conversation (question, answers, follow-ups), and its card says "Answering…" or "Answered". Each answer has
+**Make ticket** and **Make plan**, which open the create dialog filled in with the question's title and the answer, to
+review and create.
+
+**Bug reports:** a ticket whose description starts with `**Bug report:**` is reproduced before it is fixed. The agent
+reads the attachments, makes the bug happen with a failing test (or, where a test isn't possible, the closest repeatable
+check), and only then posts its plan, with the cause. The pull request's description shows the **Cause**, the
+**Reproduction** and the **Proof**: the same check's output before and after the fix. If the agent can't reproduce the
+bug, or finds it already fixed or intended, it opens no pull request: it comments with what it tried and what it needs to
+know, and the ticket stays in progress, shown as waiting on you, until your reply starts the next run. Only that opening
+line turns this on, not the `bug` tag; delete the line before the agent claims the ticket to have it worked like any
+other.
 
 Only a new session gets the whole prompt: the loop's instructions, the board's description, the task and the ticket's
 unchecked checklist steps. A resumed run already has those earlier in its conversation, so it gets only what is new:

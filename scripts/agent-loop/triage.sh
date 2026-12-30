@@ -121,6 +121,9 @@ human($s) as $human
     items: ([
       (if $s.claim then {key: "claim", text: ("The previous run on this ticket didn't finish. "
         + "Check what it got done and carry on from there.")} else empty end),
+      # A run cut short by a usage limit or the usage reserve is resumed, even with nothing else left to hand over.
+      (if $s.resume and ($s.claim | not) then {key: "resume", text: ("The previous run on this ticket was suspended "
+        + "for Claude usage. Carry on from where it left off.")} else empty end),
       $human[], $ciUsed[],
       (if $newConflict and ($conflictCapped | not) then
         {key: "conflict \($conflict)", text: "The pull request has merge conflicts with \($p.baseRefName)"}
@@ -137,7 +140,7 @@ human($s) as $human
 | .fingerprint = (.items | map(.key) | join(" "))
 # What the run is for when it is only to fix things: "conflict" for merge conflicts alone, "ci" for failing checks
 # (and maybe conflicts too), so the loop can run it with the board's cheaper setting for those; null otherwise.
-| .trigger = (.items | map(.key | split(" ")[0]) | unique
+| .trigger = (.items | map(.key | split(" ")[0]) | unique - ["resume"]
     | if . == ["conflict"] then "conflict" elif . - ["conflict"] == ["checks"] then "ci" else null end)
 | .run = ($resumable and .items != [] and (($s.failedFor // null) != .fingerprint or (($s.failures // 0) < $max
     and $now >= ($s.failedAt // 0) + $retry * pow(2; ($s.failures // 1) - 1))))

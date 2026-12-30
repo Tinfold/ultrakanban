@@ -581,6 +581,22 @@ const hasTag = (ticketId: string, name: string) =>
 /** Whether a ticket is tagged as a question (`QUESTION_TAG`), answered in a comment rather than a pull request. */
 const isQuestion = (ticketId: string) => hasTag(ticketId, QUESTION_TAG)
 
+const questionPullRequest = () =>
+  badRequest(
+    `Questions are answered in the comment, without a pull request; remove the "${QUESTION_TAG}" tag if the ticket should change code`,
+  )
+
+/**
+ * Whether a comment by `actor` on `ticket` answers a follow-up: the ticket is a question without a pull request, in the
+ * board's review column, and `actor` is its assignee, under its name, base name or a worker's (not its loop's).
+ */
+export function isFollowUpAnswer(ticket: Ticket, actor: string) {
+  if (!ticket.assignee || ticket.pullRequest || !isQuestion(ticket.id)) return false
+  if (ticket.columnId !== workflowColumns(ticket.boardId).review?.id) return false
+  const agent = ticket.assignee.split('/')[0]
+  return actor === ticket.assignee || actor === agent || actor.startsWith(`${agent}/`)
+}
+
 /** Refuses when another agent than this one holds the ticket. */
 function assertHeldBy(ticket: Ticket, agent: string) {
   if (ticket.assignee && ticket.assignee !== agent) {
@@ -635,6 +651,7 @@ function assign(ticket: Ticket, assignee: string | null, actor: string) {
   if (!assignee && ticket.approval === 'pending') sql.run('UPDATE tickets SET approval = NULL WHERE id = ?', ticket.id)
   if (ticket.assignee) logActivity(ticket.id, actor, 'released', { assignee: ticket.assignee })
   if (assignee) logActivity(ticket.id, actor, 'claimed', { assignee })
+  else wakeForClaimable(ticket.boardId, getColumn(ticket.columnId).name, null)
 }
 
 /**
@@ -655,14 +672,16 @@ function localPullRequestOf(ticket: Ticket, url: string) {
 
 /**
  * Links (or with `null` unlinks) a pull request. A local one (see `LocalPullRequest`) must have been opened for the
- * ticket, and takes its state from it rather than from GitHub. Returns whether the link changed.
+ * ticket, and takes its state from it rather than from GitHub. A question takes none, unless `restoring` an exported
+ * ticket that has one. Returns whether the link changed.
  */
-function linkPullRequest(ticket: Ticket, url: string | null, actor: string) {
+function linkPullRequest(ticket: Ticket, url: string | null, actor: string, { restoring = false } = {}) {
   const local = url === null ? null : parseLocalPullRequestUrl(url)
   const localState = local && localPullRequestOf(ticket, local.url)
   const next = url === null ? null : (local?.url ?? parsePullRequestUrl(url)!.url)
   const current = ticket.pullRequest?.url ?? null
   if (next === current) return false
+  if (next && !restoring && isQuestion(ticket.id)) throw questionPullRequest()
   sql.run(
     `UPDATE tickets SET pr_url = ?, pr_state = 'unknown', pr_title = NULL, pr_conflicts = 0, pr_checks = NULL,
        pr_head_sha = NULL, pr_failing_checks = '[]', pr_checked_at = NULL
@@ -676,7 +695,12 @@ function linkPullRequest(ticket: Ticket, url: string | null, actor: string) {
   return true
 }
 
-export function createTicket(boardId: string, input: CreateTicketInput, actor: string): Ticket {
+export function createTicket(
+  boardId: string,
+  input: CreateTicketInput,
+  actor: string,
+  { restoring = false } = {},
+): Ticket {
   touchBoard(boardId)
   const column = input.column ? resolveColumn(boardId, input.column) : listColumns(boardId)[0]
   if (!column) throw badRequest('Board has no columns; create a column first')
@@ -733,7 +757,7 @@ export function createTicket(boardId: string, input: CreateTicketInput, actor: s
   if (input.position !== undefined) place(getTicket(id), column.id, input.position)
   if (input.repeat) setRepeat(getTicket(id), input.repeat)
   setTags(id, tagsFor(boardId, input.tags ?? [], { repeats: Boolean(input.repeat) }))
-  if (input.pullRequest) linkPullRequest(getTicket(id), input.pullRequest, actor)
+  if (input.pullRequest) linkPullRequest(getTicket(id), input.pullRequest, actor, { restoring })
   return getTicket(id)
 }
 
@@ -758,6 +782,7 @@ export function updateTicket(id: string, input: UpdateTicketInput, actor: string
     agent_ultracode: has('agentUltracode') ? input.agentUltracode : undefined,
   })
 
+  const wasQuestion = isQuestion(id)
   if (input.repeat !== undefined && setRepeat(ticket, input.repeat)) changed.push('repeat')
   const repeats = input.repeat === undefined ? ticket.repeat !== null : input.repeat !== null
   const tagIds = tagsFor(ticket.boardId, input.tags ?? ticket.tagIds, {
@@ -790,6 +815,12 @@ export function updateTicket(id: string, input: UpdateTicketInput, actor: string
   const reassigned = input.assignee !== undefined && input.assignee !== ticket.assignee
   if (reassigned) assign(ticket, input.assignee ?? null, actor)
   const relinked = input.pullRequest !== undefined && linkPullRequest(ticket, input.pullRequest, actor)
+  // Checked last, so a request that unlinks the pull request may tag the ticket in one go.
+  if (!wasQuestion && isQuestion(id) && getTicket(id).pullRequest) {
+    throw badRequest(
+      `A ticket with a pull request can't be tagged "${QUESTION_TAG}": questions are answered in a comment, without a pull request`,
+    )
+  }
 
   if (!changed.length && !reassigned && !relinked) return ticket
   bumpVersion(id)
@@ -1004,7 +1035,8 @@ export function releaseTicket(id: string, input: ReleaseTicketInput): Ticket {
   if (!input.force) assertHeldBy(ticket, input.agent)
   touchBoard(ticket.boardId)
   assign(ticket, null, input.agent)
-  if (input.moveTo) relocate(ticket, input.moveTo, undefined, input.agent)
+  // Read again, as an unassigned ticket moved to where it can be claimed wakes the agent up.
+  if (input.moveTo) relocate(getTicket(id), input.moveTo, undefined, input.agent)
   bumpVersion(id)
   return getTicket(id)
 }
@@ -1142,7 +1174,7 @@ export function releaseIdleTickets(columnId: string, input: ReleaseIdleInput, ac
 /**
  * Turns down claiming new tickets while the usage reserve holds agents back (see `ClaudeUsage.reserveReached`), so the
  * rest of the week or of the current session, or the usage credits once a limit is used up, are left for the user.
- * Only new tickets: those agents already hold go on getting runs.
+ * Claiming only: the agent loop itself suspends its runs on the tickets agents already hold.
  */
 function assertBelowUsageReserve() {
   const { reserveReached: limit, reserve } = getClaudeUsage()
@@ -1194,7 +1226,7 @@ function usageReserveError(limit: ClaudeUsageLimit, reservePercent: number | nul
   const error = new HttpError(
     429,
     'usage_reserve_reached',
-    `${why}Tickets agents already hold can still be worked.${resets}`,
+    `${why}Work on tickets agents already hold is suspended until then.${resets}`,
     { limit, reservePercent },
   )
   // Until the limit resets; an unknown or past reset time falls back to five minutes.
@@ -1269,6 +1301,8 @@ export function submitForReview(id: string, input: SubmitForReviewInput): Ticket
   assertNotHeld(ticket)
   const { review } = workflowColumns(ticket.boardId)
   if (!review) throw badRequest('This board has no review column; choose one in the board settings')
+  // Refused here too for the pull request the ticket already has, which `linkPullRequest` would leave as it is.
+  if (input.pullRequest && isQuestion(id)) throw questionPullRequest()
   // Tickets whose sub-tickets are all finished may have nothing left to change.
   if (!input.pullRequest && !ticket.pullRequest && !subticketsFinished(ticket)) {
     const question = isQuestion(id)

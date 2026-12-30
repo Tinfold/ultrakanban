@@ -8,6 +8,7 @@ import {
   type ClaudeUsage,
   type LocalPullRequestDetail,
   type LocalPullRequestDiff,
+  type LocalPullRequestFile,
   type LocalRepositoryCheck,
   type MergePlan,
   noUsage,
@@ -46,6 +47,15 @@ export const emptyDiff = ({ baseSha, headSha }: LocalPullRequestDetail): LocalPu
   headSha: headSha ?? '',
   files: [],
   conflicts: [],
+})
+
+export const emptyFile = ({ baseSha, headSha }: LocalPullRequestDetail, path: string): LocalPullRequestFile => ({
+  baseSha: baseSha ?? '',
+  headSha: headSha ?? '',
+  path,
+  oldPath: null,
+  before: null,
+  after: '',
 })
 
 export const emptyMergePlan = (): MergePlan => ({ items: [], methods: ['squash', 'merge', 'rebase'] })

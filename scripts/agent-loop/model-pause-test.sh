@@ -75,6 +75,22 @@ limits '[{"label": "Week, Sonnet", "percent": 20}, {"label": "Week, Fable", "per
 lift_model_pauses
 check "lifted once it is back" "$([[ -e $(model_pause_file sonnet) ]] && echo kept || echo lifted)" lifted
 
+# The usage reserve: all work is held, or only the model's whose own limit reaches it.
+rm -f "$API_KEY_FILE" "$RESERVE_FILE"
+limits '[]'
+check "no reserve reached" "$(reserve_hold opus || echo free)" free
+report=$(jq -c '.reserveReached = {label: "Current session", percent: 91, resetsAt: "2099-01-01T00:00:00+00:00"}
+  | .reserve = {week: null, session: 90}' <<<"$report")
+check "the reserve holds all work" "$(reserve_hold "")" "Current session is at 91%"
+report='{"limitsAt":"2000-01-01T00:00:00.000Z","reserve":{"week":null,"session":90},"reserveReached":null}'
+check "a stale report doesn't lift it" "$(reserve_hold "" >/dev/null && echo held)" held
+limits '[]'
+check "a fresh one does" "$(reserve_hold "" || echo free)" free
+report='{"reserveReached":null,"modelLimitsReached":[{"label":"Week, Fable","percent":95}]}'
+check "a model's reserve holds its runs" "$(reserve_hold claude-fable-5-2)" "Week, Fable is at 95%"
+check "not other models'" "$(reserve_hold opus || echo free)" free
+report='{}'
+
 # claim-next's body skips the paused models.
 post() { printf '%s\n' "$2"; }
 worker=claude/opus/medium BOARD=b IN_PROGRESS_COLUMN='In progress'

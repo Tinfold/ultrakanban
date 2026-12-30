@@ -15,6 +15,7 @@ import {
   emptyClaudeUsage,
   emptyDiff,
   emptyDiskUsage,
+  emptyFile,
   emptyMergePlan,
   emptyOverview,
   emptyPlanDetail,
@@ -208,6 +209,11 @@ const READERS: Readonly<Record<string, Reader>> = {
   '/boards/:boardId/pull-requests/:number/diff': (world, { boardId, number }) => {
     const { detail, diff } = findLocalPullRequest(world, boardId, number)
     return diff ?? emptyDiff(detail)
+  },
+  '/boards/:boardId/pull-requests/:number/file': (world, { boardId, number }, query) => {
+    const { detail, files } = findLocalPullRequest(world, boardId, number)
+    const path = query.get('path') ?? ''
+    return files?.find((file) => file.path === path) ?? emptyFile(detail, path)
   },
   '/boards/:boardId/pull-requests/:number/commits': (world, { boardId, number }) =>
     findLocalPullRequest(world, boardId, number).commits ?? [],

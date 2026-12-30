@@ -268,8 +268,18 @@ function RunItem({ run }: { run: RunRecord }) {
  * The agent run working the ticket, after what has happened so far: collapsed to its current step; open, it shows the
  * tool calls it has made so far, fetched only then, and updated as it goes on.
  */
-function LiveRunItem({ ticketId, agent, run }: { ticketId: string; agent: string | null; run: AgentRun }) {
-  const [open, setOpen] = useState(false)
+export function LiveRunItem({
+  ticketId,
+  agent,
+  run,
+  defaultOpen = false,
+}: {
+  ticketId: string
+  agent: string | null
+  run: AgentRun
+  defaultOpen?: boolean
+}) {
+  const [open, setOpen] = useState(defaultOpen)
   const { data: live, isPending } = useLiveRun(ticketId, open)
 
   return (
@@ -320,9 +330,20 @@ interface CommentComposerProps {
   pullRequest: PullRequest | null
   /** The agent run working the ticket: while it goes on, a comment can stop it too, to redirect the agent. */
   run: AgentRun | null
+  placeholder?: string
+  submitLabel?: string
+  /** More buttons for the ticket, at the start of the composer's row. */
+  children?: ReactNode
 }
 
-function CommentComposer({ ticketId, pullRequest, run }: CommentComposerProps) {
+export function CommentComposer({
+  ticketId,
+  pullRequest,
+  run,
+  placeholder = 'Leave a comment… (markdown supported)',
+  submitLabel = 'Comment',
+  children,
+}: CommentComposerProps) {
   const { actions } = useBoardContext()
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
@@ -351,10 +372,11 @@ function CommentComposer({ ticketId, pullRequest, run }: CommentComposerProps) {
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void submit()
         }}
-        placeholder="Leave a comment… (markdown supported)"
+        placeholder={placeholder}
         className="min-h-20 resize-y border-0 bg-transparent! shadow-none focus-visible:ring-0"
       />
       <div className="flex flex-wrap items-center justify-end gap-2 px-2 pb-2">
+        {children && <div className="mr-auto">{children}</div>}
         {canPostOnPullRequest && (
           <label className="mr-auto flex items-center gap-1.5 px-1 text-xs text-muted-foreground select-none">
             <input
@@ -384,31 +406,32 @@ function CommentComposer({ ticketId, pullRequest, run }: CommentComposerProps) {
         )}
         <Button type="submit" size="sm" disabled={!body.trim() || sending}>
           <SendHorizontalIcon />
-          Comment
+          {submitLabel}
         </Button>
       </div>
     </form>
   )
 }
 
-interface ActivityFeedProps extends CommentComposerProps {
-  /** Who works the ticket, shown with the run going on. */
-  assignee: string | null
-}
-
-export function ActivityFeed({ ticketId, pullRequest, run, assignee }: ActivityFeedProps) {
-  const { data: activity = [] } = useTicketActivity(ticketId)
-  const { data: runs = [] } = useTicketRuns(ticketId)
+/** Activity and agent runs as a list, oldest first; `children` are more items after them. */
+export function ActivityList({
+  ticketId,
+  activity,
+  runs,
+  children,
+}: {
+  ticketId: string
+  activity: Activity[]
+  runs: RunRecord[]
+  children?: ReactNode
+}) {
   const { data: attachments = [] } = useTicketAttachments(ticketId)
   const attachmentsById = useMemo(() => new Map(attachments.map((item) => [item.id, item])), [attachments])
   const entries = useMemo(() => feedEntries(activity, runs), [activity, runs])
   const [viewing, setViewing] = useState<Attachment | null>(null)
 
   return (
-    <section aria-labelledby="activity-heading" className="grid gap-4">
-      <h3 id="activity-heading" className="text-sm font-medium">
-        Activity
-      </h3>
+    <>
       <ol className="grid gap-3">
         {entries.map((item) =>
           item.kind === 'run' ? (
@@ -422,10 +445,31 @@ export function ActivityFeed({ ticketId, pullRequest, run, assignee }: ActivityF
             />
           ),
         )}
-        {run && <LiveRunItem ticketId={ticketId} agent={assignee} run={run} />}
+        {children}
       </ol>
-      <CommentComposer ticketId={ticketId} pullRequest={pullRequest} run={run} />
       <AttachmentViewer ticketId={ticketId} attachment={viewing} onClose={() => setViewing(null)} />
+    </>
+  )
+}
+
+interface ActivityFeedProps extends Pick<CommentComposerProps, 'ticketId' | 'pullRequest' | 'run'> {
+  /** Who works the ticket, shown with the run going on. */
+  assignee: string | null
+}
+
+export function ActivityFeed({ ticketId, pullRequest, run, assignee }: ActivityFeedProps) {
+  const { data: activity = [] } = useTicketActivity(ticketId)
+  const { data: runs = [] } = useTicketRuns(ticketId)
+
+  return (
+    <section aria-labelledby="activity-heading" className="grid gap-4">
+      <h3 id="activity-heading" className="text-sm font-medium">
+        Activity
+      </h3>
+      <ActivityList ticketId={ticketId} activity={activity} runs={runs}>
+        {run && <LiveRunItem ticketId={ticketId} agent={assignee} run={run} />}
+      </ActivityList>
+      <CommentComposer ticketId={ticketId} pullRequest={pullRequest} run={run} />
     </section>
   )
 }

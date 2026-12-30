@@ -13,6 +13,7 @@ import type {
   LocalPullRequestComment,
   LocalPullRequestDetail,
   LocalPullRequestDiff,
+  LocalPullRequestFile,
   Ticket,
 } from '../shared/domain.ts'
 import type { HttpError } from './errors.ts'
@@ -305,6 +306,100 @@ describe('local pull requests', () => {
       { type: 'delete', oldLine: 3, newLine: null, text: 'line 3' },
       { type: 'add', oldLine: null, newLine: 3, text: 'three' },
     ])
+  })
+
+  const readFile = (path: string, number = 1) =>
+    call<LocalPullRequestFile & ApiErrorBody>('GET', pr(`/${number}/file?path=${encodeURIComponent(path)}`))
+
+  test('a changed file is read whole, before and after', async () => {
+    const spaced = 'docs/ünïcode notes + 日本.md'
+    commit(repo, 'Files to change', { [spaced]: 'vorher\n', 'moved.txt': lines(20) })
+    git(work, 'fetch', '-q', 'origin')
+    git(work, 'checkout', '-q', '-b', 'feature', 'origin/main')
+    git(work, 'mv', 'moved.txt', 'now here.txt')
+    commit(work, 'Change them', {
+      'src/main.ts': lines(20, { 3: 'three' }),
+      'now here.txt': lines(20, { 4: 'four' }),
+      'added.txt': ' indented, no newline at the end',
+      'empty.txt': '',
+      'old.txt': null,
+      [spaced]: 'nachher ✓\n',
+    })
+    git(work, 'push', '-q', 'origin', 'feature')
+    const baseSha = git(repo, 'rev-parse', 'main')
+    const headSha = git(repo, 'rev-parse', 'feature')
+    // The base moves on, also changing a file the pull request changes: its side stays where the head branched off.
+    commit(repo, 'Elsewhere', { 'src/main.ts': lines(20, { 15: 'fifteen' }), 'elsewhere.txt': 'x\n' })
+    await open({ head: 'feature' })
+
+    const read = async (path: string) => {
+      const { status, body } = await readFile(path)
+      assert.equal(status, 200, JSON.stringify(body))
+      return body
+    }
+    const file = (path: string, before: string | null, after: string | null, oldPath: string | null = null) => ({
+      baseSha,
+      headSha,
+      path,
+      oldPath,
+      before,
+      after,
+    })
+    assert.deepEqual(await read('src/main.ts'), file('src/main.ts', lines(20), lines(20, { 3: 'three' })))
+    assert.deepEqual(await read('added.txt'), file('added.txt', null, ' indented, no newline at the end'))
+    assert.deepEqual(await read('empty.txt'), file('empty.txt', null, ''))
+    assert.deepEqual(await read('old.txt'), file('old.txt', 'old\n', null))
+    assert.deepEqual(await read('now here.txt'), file('now here.txt', lines(20), lines(20, { 4: 'four' }), 'moved.txt'))
+    assert.deepEqual(await read(spaced), file(spaced, 'vorher\n', 'nachher ✓\n'))
+
+    // Only what the pull request changes: not a file it leaves alone, one only the base changed, or a renamed one's old
+    // path.
+    for (const path of ['README.md', 'elsewhere.txt', 'moved.txt', 'nothing.txt', '../secret', 'src']) {
+      const { status, body } = await readFile(path)
+      assert.deepEqual([status, body.error.code], [404, 'not_found'], path)
+    }
+    for (const query of ['', '?path=']) {
+      const { status, body } = await call<ApiErrorBody>('GET', pr(`/1/file${query}`))
+      assert.deepEqual([status, body.error.code], [400, 'validation_error'], query)
+    }
+    assert.equal((await readFile('src/main.ts', 2)).status, 404)
+
+    // Once merged, it is read from the commits it had then, without its branch.
+    assert.equal((await call('POST', pr('/1/merge'))).status, 200)
+    git(repo, 'branch', '-q', '-D', 'feature')
+    commit(repo, 'Later', { 'src/main.ts': 'later\n' })
+    assert.deepEqual(await read('src/main.ts'), file('src/main.ts', lines(20), lines(20, { 3: 'three' })))
+  })
+
+  test('a binary file, a submodule or one over 1 MB is not read', async () => {
+    const limit = 1024 * 1024
+    commit(repo, 'Files to change', { 'shrunk.txt': 'x'.repeat(limit + 1), 'was-binary.bin': '\0\x01' })
+    git(work, 'fetch', '-q', 'origin')
+    git(work, 'checkout', '-q', '-b', 'feature', 'origin/main')
+    const submodule = git(work, 'rev-parse', 'HEAD')
+    git(work, 'update-index', '--add', '--cacheinfo', `160000,${submodule},vendor/lib`)
+    commit(work, 'Change them', {
+      'image.bin': '\x89PNG\0\0',
+      'was-binary.bin': 'text now\n',
+      'big.txt': 'x'.repeat(limit + 1),
+      'at-the-limit.txt': 'x'.repeat(limit),
+      'shrunk.txt': 'small\n',
+    })
+    git(work, 'push', '-q', 'origin', 'feature')
+    await open({ head: 'feature' })
+
+    for (const [path, message] of [
+      ['image.bin', /is a binary file/],
+      ['was-binary.bin', /is a binary file/],
+      ['big.txt', /over 1 MB/],
+      ['shrunk.txt', /over 1 MB/],
+      ['vendor/lib', /is a submodule/],
+    ] as const) {
+      const { status, body } = await readFile(path)
+      assert.equal(status, 400, path)
+      assert.match(body.error.message, message, path)
+    }
+    assert.equal((await readFile('at-the-limit.txt')).body.after?.length, limit)
   })
 
   test('comments, general or inline, wake the agent unless it wrote them', async () => {

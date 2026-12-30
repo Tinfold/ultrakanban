@@ -43,6 +43,12 @@ watch_plan() {
     checked=$SECONDS
     run_tokens=$(current_tokens "$output")
     plan_heartbeat "$id"
+    if now=$(reserve_hold "$model"); then
+      printf 'reserve\t%s\n' "$now" >"$file"
+      log "plan $id: usage reserve reached ($now); suspending its run"
+      kill -TERM "$pid"
+      return
+    fi
     if [[ -n $stop_requested_by ]]; then
       printf 'requested\t%s\n' "$stop_requested_by" >"$file"
       log "plan $id: $stop_requested_by asked for its run to stop; stopping it"
@@ -157,7 +163,7 @@ handle_plans() {
   feedback=$(jq -r '.feedback | length' <<<"$plan")
   use_worker "$(jq -r '.agentModel // ""' <<<"$plan")" "$(jq -r '.agentEffort // ""' <<<"$plan")"
   [[ -n $(jq -r '.agentEffort // ""' <<<"$plan") ]] || use_worker "$model" "$PLAN_EFFORT"
-  if model_paused "$model"; then
+  if model_paused "$model" || reserve_hold "$model" >/dev/null; then
     post "/plans/$id/claim" '{}' "$AGENT" DELETE >/dev/null
     return 1
   fi
@@ -268,6 +274,11 @@ Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     return 0
   fi
   case $kind in
+    reserve)
+      post "/plans/$id/claim" '{}' "$AGENT" DELETE >/dev/null
+      update_state "plan-$id" '.why = $v' "the usage reserve was reached ($reason)"
+      return 0
+      ;;
     requested)
       post "/plans/$id/claim" '{}' "$AGENT" DELETE >/dev/null
       update_state "plan-$id" '.why = $v' "$reason stopped it"
@@ -279,6 +290,7 @@ Put scratch files in \$TMPDIR ($scratch), not in /tmp."
       return 0
       ;;
   esac
+  note_rejected "" "$summary"
   if [[ $code != 124 ]] && limit=$(grep -iE -m1 "$USAGE_LIMIT_PATTERN" <<<"$claude_result"); then
     # Out of usage: not the plan's fault. Its session stays for the next run to resume.
     post "/plans/$id/claim" '{}' "$AGENT" DELETE >/dev/null
