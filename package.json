@@ -17,6 +17,7 @@
     "start": "NODE_ENV=production node --experimental-strip-types --disable-warning=ExperimentalWarning server/index.ts",
     "test": "ULTRAKANBAN_DB=:memory: tsx --test --disable-warning=ExperimentalWarning \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
     "test:coverage": "ULTRAKANBAN_DB=:memory: tsx --test --experimental-test-coverage --test-coverage-exclude=\"**/*.test.ts\" --test-coverage-exclude=server/test-app.ts --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=90 --disable-warning=ExperimentalWarning \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
+    "test:guardrails": "bash scripts/agent-loop/guardrails-stress-test.sh",
     "typecheck": "tsc -b",
     "lint": "oxlint",
     "format": "prettier --write .",

@@ -218,6 +218,7 @@ export function storyWorldAt(now: number): DemoWorld {
       },
       run,
       waitingSince: state.waitingSince === null ? null : iso(state.waitingSince),
+      limitStop: null,
       estimate: state.estimate,
       approval: state.approval,
       movedAt: iso(state.movedAt),

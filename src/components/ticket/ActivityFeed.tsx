@@ -11,6 +11,7 @@ import {
   type RunOutcome,
   type RunRecord,
 } from '@shared/domain'
+import { limitLabel } from '@shared/guardrails'
 import { Markdown } from '@/components/common/Markdown'
 import { PullRequestAnchor } from '@/components/common/PullRequestAnchor'
 import { UserAvatar } from '@/components/common/UserAvatar'
@@ -102,6 +103,17 @@ function describe(entry: Exclude<Activity, { type: 'comment' | 'plan' | 'attachm
       return <>approved the plan{entry.data.estimate && <> (size {entry.data.estimate})</>}</>
     case 'stopped':
       return <>stopped the agent&apos;s run{entry.data.step && <> ({entry.data.step})</>}</>
+    case 'limit_hit': {
+      const { process, scope, stop } = entry.data
+      return (
+        <>
+          Run hit the <span className="text-foreground">{limitLabel(entry.data)}</span>
+          {scope === 'all' && ' for all runs'}
+          {process && <> · {process} was killed</>}
+          {stop && ' · stopped'}
+        </>
+      )
+    }
   }
 }
 

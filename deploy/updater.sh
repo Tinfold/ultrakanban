@@ -8,6 +8,10 @@
 # of its own on a backup branch), then rebuilds and restarts the compose project's running containers with the compose
 # files they were started with (e.g. deploy/compose.gpu.yml), and reports how it went.
 #
+# On Linux it also holds the agents container to the hardware limits set on the board (GET /api/system/guardrails), which
+# the container can't do itself: every GUARDRAILS_SECONDS it compares them with the container's and changes those with
+# `docker update`, without restarting it. Not on Docker Desktop, whose virtual machine has limits of its own.
+#
 # The checkout is mounted at /repo and the Docker socket at /var/run/docker.sock. It runs from the checkout and starts
 # again after an update, so it always runs the version it pulled; its own container isn't rebuilt (that would stop it
 # mid-update), so run the `up` command yourself when deploy/updater.Dockerfile changes.
@@ -17,6 +21,7 @@ set -uo pipefail
 KANBAN=${KANBAN:-http://app:4317}
 POLL_SECONDS=${POLL_SECONDS:-30}
 UPDATE_FETCH_SECONDS=${UPDATE_FETCH_SECONDS:-900}
+GUARDRAILS_SECONDS=${GUARDRAILS_SECONDS:-5}
 REPO=${REPO:-/repo}
 self=$(readlink -f "$0")
 
@@ -87,6 +92,68 @@ compose_command() {
     fi
     file=${file#"$dir"}
     compose+=(-f "$REPO${file//\\//}")
+  done
+}
+
+# Whether this is Docker Desktop, asked until Docker answers: yes, no, or empty.
+desktop=
+docker_desktop() {
+  local system
+  if [[ -z $desktop ]] && system=$(docker info --format '{{.OperatingSystem}}' 2>/dev/null) && [[ -n $system ]]; then
+    [[ $system == *'Docker Desktop'* ]] && desktop=yes || desktop=no
+  fi
+  [[ $desktop == yes ]]
+}
+
+# Prints a container's limits as Docker keeps them: memory, memory and swap, billionths of a core, processes, CPU weight.
+container_limits() {
+  docker inspect --format \
+    '{{with .HostConfig}}{{.Memory}} {{.MemorySwap}} {{.NanoCpus}} {{.PidsLimit}} {{.CpuShares}}{{end}}' "$1" 2>/dev/null
+}
+
+# Holds the project's agents container to the board's limits. What it has now is read from Docker each time, so a
+# container that was recreated, with the limits of docker-compose.yml, gets them too.
+limits_project= limits_tried=
+apply_guardrails() {
+  local answer wanted current id output memory swap cpus pids shares
+  ! docker_desktop && [[ $desktop == no ]] || return 0
+  # As the agents container reported it: not where limits aren't supported, or when the agents run on the machine itself.
+  answer=$(curl -sf -m 5 "$KANBAN/api/system/guardrails") || return 0
+  # In the order of container_limits. The CPU weight is a fifth of a
+  # container's default, so that everything else goes first.
+  wanted=$(jq -r 'select(.supported == true and .host.kind == "container" and .effective != null) | .effective
+    | "\(.memoryMaxBytes) \(.memoryMaxBytes + .swapMaxBytes) \(([.cpuCores * 100 | round, 1] | max) * 10000000) \(.tasksMax) 205"' \
+    <<<"$answer" 2>/dev/null)
+  [[ -n $wanted ]] || return 0
+  [[ -n $limits_project ]] || limits_project=$(docker inspect \
+    --format '{{index .Config.Labels "com.docker.compose.project"}}' "$HOSTNAME" 2>/dev/null)
+  [[ -n $limits_project ]] || return 0
+  for id in $(docker ps --quiet --filter "label=com.docker.compose.project=$limits_project" \
+    --filter label=com.docker.compose.service=agents); do
+    current=$(container_limits "$id") || continue
+    # Once for the same change, if Docker refuses it or can't set all of it.
+    [[ $current != "$wanted" && $limits_tried != "$id $current $wanted" ]] || continue
+    read -r memory swap cpus pids shares <<<"$wanted"
+    if output=$(docker update --memory "$memory" --memory-swap "$swap" \
+      --cpus "$((cpus / 1000000000)).$(printf %09d "$((cpus % 1000000000))")" --pids-limit "$pids" \
+      --cpu-shares "$shares" "$id" 2>&1); then
+      echo "limits of the agents container $id, from the board: $((memory / 1048576)) MB of memory," \
+        "$(((swap - memory) / 1048576)) MB of swap, $((cpus / 10000000))% of a core, $pids processes"
+    else
+      echo "couldn't change the limits of the agents container $id: $(tail -c 500 <<<"$output")"
+    fi
+    current=$(container_limits "$id")
+    limits_tried="$id $current $wanted"
+  done
+}
+
+# On Docker Desktop, takes the agents container's limits out of docker-compose.yml, which has them for Linux, unless .env
+# sets them.
+unlimit_desktop() {
+  local name
+  docker_desktop || return 0
+  for name in AGENTS_MEMORY AGENTS_CPUS AGENTS_PIDS; do
+    grep -qE "^$name=." "$REPO/.env" 2>/dev/null || export "$name=0"
   done
 }
 
@@ -162,6 +229,7 @@ update_board() {
   echo "rebuilding and restarting ${services[*]}"
   # ULTRAKANBAN_COMMIT: the commit the app is built from, so the app and this script can tell it runs this one.
   commit=$(git rev-parse HEAD)
+  unlimit_desktop
   if ! output=$(ULTRAKANBAN_COMMIT=$commit "${compose[@]}" up -d --build "${services[@]}" 2>&1); then
     update_failed "Rebuilding the board failed: $(tail -c 1500 <<<"$output")"
     return
@@ -188,5 +256,9 @@ docker compose up -d --force-recreate."
 echo "updating ultrakanban in $REPO when asked for it at $KANBAN"
 while true; do
   check_in
-  sleep "$POLL_SECONDS"
+  next=$((SECONDS + POLL_SECONDS))
+  while ((SECONDS < next)); do
+    apply_guardrails
+    sleep "$((GUARDRAILS_SECONDS < POLL_SECONDS ? GUARDRAILS_SECONDS : POLL_SECONDS))"
+  done
 done

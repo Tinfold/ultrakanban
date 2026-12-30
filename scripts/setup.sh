@@ -141,6 +141,12 @@ if [[ -z $(env_get ULTRAKANBAN_HOME) && $(uname -s) =~ ^(Linux|Darwin)$ ]]; then
   env_set ULTRAKANBAN_HOME "$HOME"
   echo "Put your home directory in .env, for boards with a local repository: $HOME"
 fi
+# The agents container's limits in docker-compose.yml are for Linux: Docker Desktop's own settings limit its machine.
+if [[ ${compose[0]} == docker && $(docker info --format '{{.OperatingSystem}}' 2>/dev/null) == *'Docker Desktop'* ]]; then
+  for name in AGENTS_MEMORY AGENTS_CPUS AGENTS_PIDS; do
+    [[ -n $(env_get "$name") ]] || env_set "$name" 0
+  done
+fi
 port=$(env_get ULTRAKANBAN_PORT)
 port=${port:-4317}
 

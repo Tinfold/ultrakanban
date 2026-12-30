@@ -714,6 +714,44 @@ export const MIGRATIONS = [
   -- Whether the board is archived for having had no agent run for a while; archiving it by hand always works.
   ALTER TABLE boards ADD COLUMN auto_archive INTEGER NOT NULL DEFAULT 1;
   `,
+  `
+  -- The hardware limits for agent runs (one row, see Guardrails): what a person set, and what the agent supervisor last
+  -- reported of its machine. All as JSON but the verdict on whether it can enforce them, and why not.
+  CREATE TABLE guardrails (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    settings TEXT NOT NULL DEFAULT '{}',
+    host TEXT,
+    supported INTEGER NOT NULL DEFAULT 0,
+    unsupported_reason TEXT,
+    enforcement TEXT NOT NULL DEFAULT '{}',
+    in_effect TEXT,
+    overrides TEXT NOT NULL DEFAULT '[]',
+    unmanaged TEXT NOT NULL DEFAULT '[]'
+  );
+  INSERT INTO guardrails (id) VALUES (1);
+  `,
+  `
+  -- Agent runs that hit a hardware limit (see LimitHit), as the agent loop reports them. A hit counts towards stopping
+  -- the ticket's runs while counted = 1: until a person comments, or a repeating ticket is sent back. waits = 1 on the
+  -- hit whose comment says the ticket waits for a person, until then too, or until its agent submits it for review.
+  CREATE TABLE limit_hits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    agent TEXT NOT NULL,
+    run TEXT NOT NULL,
+    "limit" TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    value INTEGER NOT NULL,
+    process TEXT,
+    stopped INTEGER NOT NULL,
+    counted INTEGER NOT NULL DEFAULT 1,
+    waits INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX limit_hits_ticket ON limit_hits(ticket_id, counted);
+  CREATE INDEX limit_hits_board ON limit_hits(board_id);
+  `,
 ]
 
 export const databasePath = process.env.ULTRAKANBAN_DB ?? 'data/ultrakanban.db'

@@ -22,33 +22,39 @@ plan_heartbeat() {
 # The plan's latest revision number, or nothing if the plan can't be read.
 plan_revision() { get "/plans/$1" | jq -r '.revision // empty'; }
 
-# Sends heartbeats for the run (process pid) on a plan while it goes on, every TICKET_CHECK_SECONDS and whenever its
-# latest tool call changes (read every RUN_STEP_SECONDS), as watch_run does for tickets. Stops the run, writing why to
-# the given file, when someone asks for that, or when the plan no longer waits for it without the run having posted a
-# revision (the board took it away: discarded, approved or deleted). A run that posted its revision is left to exit.
+# Sends heartbeats for the run (process pid, id run) on a plan while it goes on, every TICKET_CHECK_SECONDS, whenever its
+# latest tool call changes (read every RUN_STEP_SECONDS) and when the board wakes the loop up, as watch_run does for
+# tickets. Stops the run, writing why to the given file, when someone asks for that, or when the plan no longer waits
+# for it without the run having posted a revision (the board took it away: discarded, approved or deleted). A run that
+# posted its revision is left to exit.
 watch_plan() {
-  local id=$1 pid=$2 file=$3 output=$4 revision=$5 step checked=$SECONDS interval=$TICKET_CHECK_SECONDS now
-  local run_tokens= plan_gone=
+  local id=$1 pid=$2 file=$3 output=$4 revision=$5 run=$6 step checked=$SECONDS now
+  local interval=$TICKET_CHECK_SECONDS run_tokens= plan_gone= next woken
   trap - INT TERM
+  close_slot
   ((RUN_STEP_SECONDS > 0 && RUN_STEP_SECONDS < interval)) && interval=$RUN_STEP_SECONDS
   plan_heartbeat "$id"
-  while sleep "$interval" && kill -0 "$pid" 2>/dev/null; do
-    step=
-    ((RUN_STEP_SECONDS > 0)) && step=$(current_step "$output")
-    if [[ -n $step && $step != "$run_step" ]]; then
-      run_step=$step
-    elif ((SECONDS - checked < TICKET_CHECK_SECONDS)); then
-      continue
-    fi
-    checked=$SECONDS
-    run_tokens=$(current_tokens "$output")
-    plan_heartbeat "$id"
+  next=$((SECONDS + interval))
+  while :; do
     if [[ -n $stop_requested_by ]]; then
-      printf 'requested\t%s\n' "$stop_requested_by" >"$file"
-      log "plan $id: $stop_requested_by asked for its run to stop; stopping it"
-      kill -TERM "$pid"
+      stop_on_request "plan $id" "$id" "$run" "$pid" "$file"
       return
     fi
+    wait_for_check "$next" "$pid" "plan-$id" "$run" || return
+    if [[ -z $woken ]]; then
+      next=$((SECONDS + interval))
+      step=
+      ((RUN_STEP_SECONDS > 0)) && step=$(current_step "$output")
+      if [[ -n $step && $step != "$run_step" ]]; then
+        run_step=$step
+      elif ((SECONDS - checked < TICKET_CHECK_SECONDS)); then
+        continue
+      fi
+      checked=$SECONDS
+      run_tokens=$(current_tokens "$output")
+    fi
+    plan_heartbeat "$id"
+    [[ -z $stop_requested_by ]] || continue
     [[ -n $plan_gone ]] || continue
     now=$(plan_revision "$id")
     if [[ -n $now ]] && ((now > revision)); then
@@ -139,10 +145,11 @@ $models}"
 # new session next time; the board counts its failures and backs off (see PLAN_MAX_ATTEMPTS).
 handle_plans() {
   local response status plan id number title revision state session start prompt code summary usage output errors \
-    stopped kind reason scratch= run started feedback limit until alias posted
+    stopped kind reason scratch= run started feedback limit until alias posted limits
   [[ $CONFLICTS_ONLY == 1 || $PLANS != 1 ]] && return 1
   paused && return 1
   board | jq -e '.board.agentEnabled != false' >/dev/null 2>&1 || return 1
+  may_start || return 1
   response=$(post "/boards/$BOARD/plans/claim-next" "$(jq -nc --arg agent "$AGENT" '{agent: $agent}')" "$AGENT")
   status=${response##*$'\n'}
   plan=${response%$'\n'*}
@@ -207,6 +214,8 @@ feedback since it."
 
 Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     fi
+    run_limits
+    prompt+=$(limits_note)
     # The session's last totals stay, for what this run adds to them (session_usage).
     write_state "plan-$id" "$(jq -c --arg s "$session" \
       '{session: $s} + ({sessionTotals} | with_entries(select(.value != null)))' <<<"$(read_state "plan-$id")")"
@@ -215,8 +224,11 @@ Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     started=$(date +%s)
     run_step=$( ((revision)) && echo "Reading the feedback" || echo "Reading the goal")
     (
+      close_slot
       export ULTRAKANBAN_RUN=$run
+      use_shims
       if [[ -n $scratch ]]; then export TMPDIR=$scratch; fi
+      export_limits
       unset AGENT_API_KEY AGENT_API_KEY_FILE
       exec ${scope_args[@]+"${scope_args[@]}"} timeout --foreground -k "${TICKET_KILL_AFTER:-30}" "$TICKET_TIMEOUT" \
         ${docker_args[@]+"${docker_args[@]}"} claude -p ${run_args[@]+"${run_args[@]}"} \
@@ -226,11 +238,11 @@ Put scratch files in \$TMPDIR ($scratch), not in /tmp."
     running=$!
     inhibit_sleep "plan $id" "$running"
     : >"$stopped"
-    watch_plan "$id" "$running" "$stopped" "$output" "$revision" &
+    watch_plan "$id" "$running" "$stopped" "$output" "$revision" "$run" &
     watcher=$!
-    wait "$running"
+    wait "$running" 2>/dev/null
     code=$?
-    while kill -0 "$running" 2>/dev/null; do wait "$running"; code=$?; done
+    while kill -0 "$running" 2>/dev/null; do wait "$running" 2>/dev/null; code=$?; done
     kill "$watcher" 2>/dev/null
     wait "$watcher" 2>/dev/null
     if ((${#docker_args[@]})); then "$DOCKER" rm --force "$(container "$id")" >/dev/null 2>&1; fi

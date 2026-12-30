@@ -62,9 +62,9 @@ agent draft it, comment on it and have it revise it as often as you like:
    descriptions (`Blocked by #12`), so the agent works them in order like any other tickets.
 
 The board backs off a plan whose runs fail (2, 4, then 8 minutes) and after three failures waits for you to retry it.
-Stopping a run (the plan's Stop button) leaves the plan to you rather than starting it again. A board whose agent is
-off leaves its plans waiting: the plan's page can copy a prompt that has Claude Code draft it with the skill's
-"Plans" section.
+Stopping a run (the plan's Stop button) kills it at once with everything it started, as on a ticket, and leaves the plan
+to you rather than starting it again. A board whose agent is off leaves its plans waiting: the plan's page can copy a
+prompt that has Claude Code draft it with the skill's "Plans" section.
 
 ### Repeating tickets
 
@@ -188,6 +188,18 @@ volume. Log it in once, on the board's Setup page:
 
 The container can't do everything the services on the machine do: **Run the agent in Docker containers** doesn't work
 in it (there is no Docker inside). Logs: `docker compose logs -f agents`.
+
+On a Linux host, the hardware limits in Settings > Resources hold for the container as a whole:
+
+- The updater container (below) applies the combined limits, within seconds and without restarting the agents. Without it,
+  the limits in `docker-compose.yml` hold (see [Running with Docker](running.md#running-with-docker)), and the board
+  shows which of its own aren't enforced.
+- Max parallel runs and the minimum free disk space work as elsewhere. Per-run limits don't: all runs share one container.
+- The kernel counts what it kills or refuses only for the whole container, so that is a hit of every run going on at the
+  time, whichever caused it, and a second one stops them all. Lower max parallel runs if that happens.
+
+On Docker Desktop (and with Docker in WSL 2, which looks the same from inside) none of this applies: the board says
+"Currently not supported on Docker Desktop", and runs go on without limits of the board's.
 
 The app's update button needs the **updater container** there instead of the services (`--profile updater`, which
 `scripts/setup.sh` adds where there are no systemd user services, with docker compose;
@@ -313,35 +325,112 @@ are never touched. Before every run the loop fetches and checks out the default 
 from it) or, for feedback on a pull request, its branch, with no local changes, and goes back to the default branch
 afterwards. Logs: `journalctl --user -u ultrakanban-agent -u 'ultrakanban-agent@*' -f`.
 
-Nothing should pause or slow the agents down halfway through a run. While a run goes on, the loop holds a
-systemd-logind inhibitor lock, so the machine doesn't suspend or go idle (`INHIBIT_SLEEP=0` turns this off; see
-`systemd-inhibit --list`). The agent units keep normal CPU and IO priority (`Nice=0`, `CPUWeight=100`,
-`IOWeight=100`), and when the kernel kills a run for lack of memory, the loop carries on and retries it
-(`OOMPolicy=continue`) instead of systemd stopping the whole loop.
+Nothing should stop the agents halfway through a run. While a run goes on, the loop holds a systemd-logind inhibitor
+lock, so the machine doesn't suspend or go idle (`INHIBIT_SLEEP=0` turns this off; see `systemd-inhibit --list`). When
+the kernel kills something in a run for lack of memory, the loop carries on (`OOMPolicy=continue`) instead of systemd
+stopping the whole loop, and so does the run (see "When a run hits a limit" below). What you are doing on the machine goes first, though: the loops and their runs have a lower
+priority (`Nice=10`), and when the CPU or the disk is busy, all agents together get a fifth of what any other app gets
+(`CPUWeight=20`, `IOWeight=20`).
 
 **Memory, swap and CPU.** The agents mustn't starve the rest of the machine either. Every board's loop, and every run
-and build it starts, goes in one systemd slice, [`app-ultrakanban.slice`](../deploy/app-ultrakanban.slice). Over 60% of
-the machine's memory (`MemoryHigh`), the kernel takes memory back from the agents and slows them down, instead of
-pushing your other programs out to swap. At 75% (`MemoryMax`) it kills one of their processes, never one outside. A run
-killed this way fails, says so on its ticket, and is retried like any failed run. Together the agents fill at most 2 GB
-of swap (`MemorySwapMax`) and run at most 8192 processes (`TasksMax`). They also share one CPU share, as much as any
-other app, however many boards and parallel runs there are. To change the limits, run
-`systemctl --user edit app-ultrakanban.slice`, e.g. `MemoryMax=50%`. The change takes effect at once and is kept when
-you install again. `systemctl --user status app-ultrakanban.slice` shows what the agents use now. Runs in Docker (see
-below) are outside the slice: limit them with `DOCKER_ARGS`.
+and build it starts, goes in one systemd slice, [`app-ultrakanban.slice`](../deploy/app-ultrakanban.slice), which holds
+them together to the limits set on the board (`PUT /api/system/guardrails`, see
+[API.md](API.md#hardware-limits-for-agent-runs)). Where nobody set one, it is the default recommended for the machine:
+60% of its memory, a quarter of its swap up to 2 GB, all cores but two and 8192 processes. At the memory limit the
+kernel first takes back page cache, and when that isn't enough, it kills one of the agents' processes, never one outside.
+There is no `MemoryHigh`, and the supervisor switches off one set elsewhere: over it a memory hog isn't killed but slowed
+down, for good once the swap is full, and every other run with it.
+What happens to the run then is under "When a run hits a limit" below.
+
+The supervisor applies the limits by itself, from its first start, and a change within seconds, without restarting the
+agents. It writes them to `~/.config/systemd/user/app-ultrakanban.slice.d/zz-ultrakanban-guardrails.conf`, which wins
+over limits set with `systemctl --user edit` or `set-property`: those files stay as they are, and `overrides` in
+`GET /api/system/guardrails` lists them. The same answer shows the limits in force (`inEffect`) and what the agents use
+now. Slices of your own inside the agents' slice (`app-ultrakanban-<name>.slice`) are never changed, only listed as
+`unmanaged` while something runs in them; the combined limits hold for them too. All of this needs Linux with systemd
+user services. In the agents container on Linux, the updater container applies the limits instead (see "the agents
+container" above); elsewhere the supervisor only reports the machine. The containers of runs in Docker belong to Docker's
+daemon and are outside the slice, so each gets limits of its own instead; those of rootless Podman are in the slice too
+(see "Running agents in Docker" below).
+
+The loops see to the rest, reading the settings before each run. **Per-run limits**, when set, go on the run's own slice
+(see below), so one run can't take all that the agents may use; a run keeps the limits it started with. **Max parallel
+runs** counts the runs of all boards: a loop takes one of that many slots (locks in
+`~/.local/share/ultrakanban-agent/run-slots`, `RUN_SLOTS_DIR`) before it claims a ticket or starts any run, and holds it
+until the run is cleaned up after. With none free it claims nothing, logs that once, and goes on when one is. Lowering
+the number stops no run. Below the **minimum free disk space** on the disk of the agents' folders, no run starts, on any
+board; the log says so, and the agents' button in the header shows it as why the agent takes no ticket. With runs in
+Docker, the same goes for the disk of Docker's data folder. Each run is told
+its limits, in its prompt and as `ULTRAKANBAN_MEMORY_MAX` (bytes), `ULTRAKANBAN_CPUS` and `ULTRAKANBAN_TASKS_MAX`: its
+own where it has them, or else those all runs share.
+
+**When a run hits a limit.** While a run goes on, the loop looks every 3 seconds (`LIMIT_CHECK_SECONDS`) whether the
+kernel killed something in it for memory, whether it was refused a new process, or whether the disk went below the
+minimum free space. Several kills within a check, or up to the next one, are one hit.
+
+- **The first hit** goes on the ticket's activity, with the limit, its value, whether it is the run's own or the one all
+  runs share, and the process that was killed if the kernel's log says so. The run goes on. After the tool call that hit
+  the limit, the agent is told the same, and to use less rather than run the same thing again. A hook does that
+  (`scripts/agent-loop/limit-hook.sh`), which the loop adds to the run's `--settings`, next to any in `CLAUDE_ARGS`.
+- **The second hit** stops the run at once, with everything it started, as Stop does. The board comments on the ticket and
+  sends one notification. The ticket then waits for a person: nothing else starts a run on it, neither a retry nor failing
+  CI, merge conflicts or a comment from before the stop.
+- **A person's comment** on the ticket starts the next run, with the count back at zero. It resumes the stopped session,
+  and its prompt names the limit that stopped the last run and what that limit is now, so raise the limit first if the
+  work needs more.
+
+The board counts a ticket's hits over all its runs since a person last commented. So when claude itself is killed, that
+is a hit too: after a first one the run fails and is retried like any other, told which limit ended the last one, and the
+second one ends it for good. A hit on the disk's minimum counts again only once another quarter of the minimum is gone.
+All of this is for runs in systemd scopes (Linux) and, where the board's limits are supported, in Docker or in the agents
+container. Elsewhere, and
+for the runs that write plans, no hits are looked for, and a run that is killed is retried like any failed one.
+
+**Proving that the limits hold.** `npm run test:guardrails` runs the real loop against a real board server, with a stub
+claude whose commands eat memory, in about a minute. It shows that such a process is killed at the combined limit and at
+the run's own, also when it asks systemd for more or gets past the shim (see "What can leave the limits" below), that too
+many processes are a hit, and that the second hit stops the run and tells a person once. It is safe on a machine in use:
+the test has a slice of its own with 512 MB and no swap, its processes stop by themselves at 800 MB, it never touches
+`app-ultrakanban.slice`, and it removes everything at the end. It isn't part of `npm test`, as it needs Linux with
+systemd user services. Without those, and inside an agent run, it says why it skips. Its slice gets
+its limits from the same code as the agents' one.
 
 Runs also clean up after themselves. Agents like to put clones, builds and test output in `/tmp`, which is often held
 in memory (tmpfs) and never emptied, so it ends up in swap for good. Each run gets a scratch directory on disk instead,
 as `TMPDIR`, under the loop's state directory (`boards/<board>/state/tmp/<ticket>`), and its prompt asks it to use that
 directory. The directory is removed when the ticket's run finishes, and kept when the run stops partway and will be
-resumed. Directories no run has used for 3 days are removed too. Each run also goes in a systemd scope of its own,
-`ultrakanban-run-<id>.scope` in `app-ultrakanban.slice`. When the run ends, the loop stops the scope with everything
-still in it, such as a dev server started in the background, so nothing the run started keeps holding memory or swap.
+resumed. Directories no run has used for 3 days are removed too. Each run also goes in a systemd scope and slice of its
+own, `ultrakanban-run-<id>.scope` in `app-ultrakanban-run<id>.slice`, inside `app-ultrakanban.slice`. When the run ends,
+the loop stops that slice with everything still in it, such as a dev server started in the background, so nothing the
+run started keeps holding memory or swap.
 That includes processes started with an environment of their own (`env -i`, or a script's `subprocess` with `env=`).
 Stopping the loop's service stops its runs' scopes too. Where systemd can't start scopes (macOS, the Docker image), or
 with `RUN_SCOPE=0`, the loop instead stops whatever still has the run's `ULTRAKANBAN_RUN` marker in its environment,
-which every process the run starts inherits unless it is given an environment of its own. Processes that a run hands
-to another service manager escape both: units started with `systemd-run --user`, and Docker or Podman containers.
+which every process the run starts inherits unless it is given an environment of its own.
+
+**What can leave the limits.** On Linux with systemd, the loop keeps what a run hands to systemd within the limits too:
+
+- `systemd-run --user`, as a run finds it in its `PATH`, starts the unit in the run's own slice. A limit the agent sets
+  for it (`-p MemoryMax=20G`) holds, but under the run's and the combined limits. A slice of yours inside the agents'
+  slice (`--slice=app-ultrakanban-<name>.slice`) is left as asked for: it has its own limits and the combined ones, not
+  the run's. What can't be held to the limits, such as a timer or a unit of the system, is refused, with a message that
+  names the run's limits.
+- `systemctl --user` reads anything, but a run can't change or stop the agents' slice, the slices in it, the board, the
+  loops or other runs with it, nor change the environment that systemd gives to what is started later.
+- Every 3 seconds the loop looks for processes with the run's `ULTRAKANBAN_RUN` marker outside `app-ultrakanban.slice`,
+  such as those of `/usr/bin/systemd-run`, called past the above. It kills them with their unit, and says so in its log
+  and once on the ticket. Apps that put themselves in a scope of their own (`app-<name>-<pid>.scope`), as Chromium does
+  even without a window, are moved back into the run's slice instead, so screenshots and browser tests go on working.
+
+This stops accidents and shortcuts, not an agent set on getting out. Not caught are:
+
+- a process that both drops its environment (`env -i`) and talks to the user's systemd directly;
+- a service the agent writes a unit file for and starts with `systemctl --user start`, as systemd starts it without the
+  marker;
+- Docker and Podman containers the agent starts itself, which belong to Docker or to a scope of Podman's.
+
+Only running the agents as another user or in a container (see "Running agents in Docker") closes those. With `RUN_SCOPE=0`,
+or where systemd can't start scopes, none of this applies.
 
 **Max turns.** The board's **Max turns per run** setting (`agentMaxTurns`) caps how many turns one `claude -p` run may
 take; the loop passes it as `--max-turns`. Without it a run is limited only by `TICKET_TIMEOUT`. A run that hits the cap
@@ -375,8 +464,9 @@ doesn't (or they are all stopped). It opens the list of boards with what each on
 board is its own **Run the agent on this board** setting; the buttons below stop, start or restart all of them, and say
 how many that is. With all of them stopped, the supervisor stops all the loops and the containers their runs use, until
 they are started again; **Start missing now** starts the loops that stopped now, rather than after the supervisor's
-wait. The boards themselves also run side by side, with no limit across boards: three enabled boards with two parallel
-runs each can mean six agents working at once, all on your `claude` login and its usage limits.
+wait. The boards themselves also run side by side: three enabled boards with two parallel runs each can mean six agents
+working at once, all on your `claude` login and its usage limits. On Linux, the hardware limits cap how many runs go at
+once on all boards together (`maxParallelRuns`, see "Memory, swap and CPU" above).
 
 **Backlog.** The agent claims new tickets from the **Todo** column. Switch on **Take tickets from Backlog when Todo is
 empty** (`agentBacklog`) to let it go on to the **Backlog** column once Todo has none left, as long as the **In
@@ -453,12 +543,20 @@ away from the agent.
 **Stopping a run to redirect it.** A run already going doesn't see a new comment until its next run, and a run can
 take hours. To change its course without taking the ticket away (which forgets the run), press **Stop** on the
 running ticket's card or in the ticket, or write your new instructions in the ticket's comment box and press
-**Comment and stop run**. The loop sees the request at its next check of the ticket (within `TICKET_CHECK_SECONDS`;
-the card says "Stopping…" until then), stops the run, and notes on the ticket that it did. Nothing of the run is lost
-and it doesn't count as a failure: the loop keeps its `claude` session, its scratch directory and, in a dedicated
-clone, the work it left in the checkout (as for a run cut short by a restart, below). The ticket then waits for
-feedback the stopped run wasn't given: a comment, an approved plan or a move back into In progress, or pull request
-feedback. A comment posted just before the stop, as **Comment and stop run** does, counts, so that one resumes right
+**Comment and stop run**. The board wakes the loop up for it, so the run is gone within about two seconds (the card
+says "Stopping…" until then). When the loop can't read the board's event stream, it sees the request at its next
+heartbeat, within `TICKET_CHECK_SECONDS`.
+
+Stop kills the run with everything it started (`SIGKILL`), without a grace period, so it also ends a build or test
+that is eating the machine's memory or ignores being asked to stop. That works on every platform: the loop kills the
+run's process tree and process groups, its systemd scope where it has one, every process with its `ULTRAKANBAN_RUN`
+marker, and its Docker container. What the run itself handed to another service manager goes on, as when a run ends
+(see above). A run stopped like this usually leaves no token usage on its record.
+
+The loop then notes on the ticket who stopped the run. Nothing the run did is lost and it doesn't count as a failure:
+the loop keeps its `claude` session, its scratch directory and, in a dedicated clone, the work it left in the checkout
+(as for a run cut short by a restart, below). The ticket then waits for feedback the stopped run wasn't given: a
+comment, an approved plan or a move back into In progress, or pull request feedback. A comment posted just before the stop, as **Comment and stop run** does, counts, so that one resumes right
 away. The next run resumes the stopped session with `claude --resume`, told that you stopped it to give it new
 instructions and handed the new feedback, so it carries on with everything it already knew. A stopped claimed ticket
 whose first run hadn't finished still counts against `CLAIM_LIMIT` while it waits, so the agent doesn't start on
@@ -589,9 +687,19 @@ property, either way. It needs Docker or Podman on the host (Podman, rootless or
 with `DOCKER=podman`); the default image, `ultrakanban-agent` (Node.js, Claude Code, git, gh, jq), is built the first
 time a run needs it, and kept: `docker rmi ultrakanban-agent` has the next run build it anew, with the current Claude Code
 and Node.js. A repository that needs more to build and test (another language, a database) needs an image of its
-own with Claude Code, git and gh in it: set `DOCKER_IMAGE` for the loop, and `DOCKER_ARGS` for limits such as `--memory
-8g --cpus 4`. A gh login kept in the machine's keyring reaches the container as `GH_TOKEN`, and the `ANTHROPIC_*`
-variables (see [Other models](#other-models)) reach it too.
+own with Claude Code, git and gh in it (and bash, for telling the agent about limit hits): set `DOCKER_IMAGE` for the
+loop, and `DOCKER_ARGS` for more arguments of `docker run`. A gh login kept in the machine's keyring reaches the
+container as `GH_TOKEN`, and the `ANTHROPIC_*` variables (see [Other models](#other-models)) reach it too.
+
+Where the board's hardware limits are supported (see "Memory, swap and CPU" above), each container gets limits on
+memory, swap, CPU and processes, as far as Docker can set them there: the per-run limit where one is set, and otherwise
+the combined limit divided by the max parallel runs, so that all containers together stay below the combined one. It is
+split evenly, also while fewer runs go. Per-run limits aren't split: containers of Docker's can add up to more than the
+combined limit if those times the max parallel runs do. The supervisor reports this as `partial` in `enforcement` when a
+board has Docker runs on. Containers of rootless Podman also go in `app-ultrakanban.slice`, so the combined limits hold
+for them as for any other run. The containers have a lower CPU and disk priority than others, too. What `DOCKER_ARGS`
+sets, such as `--memory 8g --cpus 4`, goes instead of the loop's own. On macOS and Windows, containers get no limits but
+those.
 
 To run the loop by hand instead, start it in a dedicated clone of the repository:
 

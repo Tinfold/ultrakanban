@@ -80,6 +80,30 @@ describe("switching every board's agents off and on", () => {
     assert.equal(await error(), undefined)
   })
 
+  test('shows why a loop takes no ticket at all, until it can or a claim goes through', async () => {
+    github.repos.add('acme/full')
+    const { body: board } = await call<{ id: string }>('POST', '/boards', { name: 'Full', columns: ['Todo', 'Done'] })
+    const say = (body: unknown) => call('PUT', `/boards/${board.id}/claim-error`, body)
+    const error = async () => (await status()).claimErrors.find(({ boardId }) => boardId === board.id)
+
+    const message = 'less than 10 GB is free'
+    assert.equal((await say({ message })).status, 200)
+    const first = await error()
+    assert.equal(first?.message, message)
+    await say({ message })
+    assert.deepEqual(await error(), first, 'said again, it keeps when it started')
+    await say({ message: null })
+    assert.equal(await error(), undefined)
+
+    await say({ message })
+    const claim = { agent: 'claude', column: 'Todo', moveTo: 'Done' }
+    assert.equal((await call('POST', `/boards/${board.id}/tickets/claim-next`, claim)).status, 404)
+    assert.equal(await error(), undefined, 'a claim that finds nothing to do worked')
+
+    for (const body of [{}, { message: '' }, { message: 1 }]) assert.equal((await say(body)).status, 400)
+    assert.equal((await call('PUT', '/boards/nope/claim-error', { message })).status, 404)
+  })
+
   test('validates', async () => {
     assert.equal((await call('PUT', '/system/agents/services', { paused: 'yes' })).status, 400)
     assert.equal((await call('PUT', '/system/agents/services', { paused: false, restart: 'yes' })).status, 400)

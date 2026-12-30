@@ -8,6 +8,12 @@ import {
   AGENT_LOGIN_KINDS,
   AGENT_MAX_CONCURRENCY,
   COLORS,
+  GUARDRAIL_ENFORCEMENT_LEVELS,
+  GUARDRAIL_HOST_KINDS,
+  GUARDRAIL_PLATFORMS,
+  HIT_LIMIT_SCOPES,
+  HIT_LIMITS,
+  LIMIT_HITS_MAX,
   MERGE_METHODS,
   DIFF_SIDES,
   LOCAL_PULL_REQUEST_STATES,
@@ -394,6 +400,9 @@ export const claimNextSchema = z.object({
   skipModels: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
 })
 
+/** The agent loop saying why it takes no ticket on a board although it could ask for one; null when it does again. */
+export const claimErrorSchema = z.object({ message: z.string().trim().min(1).max(1000).nullable() })
+
 export const mergeRunSchema = z.object({ method: z.enum(MERGE_METHODS) })
 
 export const mergeTicketSchema = z.object({ method: z.enum(MERGE_METHODS).optional() })
@@ -504,6 +513,86 @@ export const reportAgentServicesSchema = z.object({
   handledAt: z.string().max(100).nullable().optional(),
 })
 
+// The least memory and processes claude itself starts with; what is above the machine's totals is refused by the store.
+const guardrailLimits = {
+  memoryMaxBytes: bytes
+    .min(512 * 1024 * 1024)
+    .nullable()
+    .optional(),
+  swapMaxBytes: bytes.nullable().optional(),
+  cpuCores: z.number().min(0.1).max(10_000).nullable().optional(),
+  tasksMax: z.int().min(64).max(4_194_304).nullable().optional(),
+}
+
+/** Changing the hardware limits for agent runs (see `GuardrailSettings`): null is the default, for a run no limit. */
+export const setGuardrailsSchema = z.strictObject({
+  ...guardrailLimits,
+  perRun: z.strictObject(guardrailLimits).nullable().optional(),
+  minFreeDiskBytes: bytes.nullable().optional(),
+  maxParallelRuns: z.int().min(1).max(1000).nullable().optional(),
+  /** Back to all defaults, before the other changes. */
+  reset: z.boolean().optional(),
+})
+
+const guardrailEnforcement = z
+  .object({
+    level: z.enum(GUARDRAIL_ENFORCEMENT_LEVELS),
+    reason: z.string().trim().max(1000).nullable().default(null),
+  })
+  .optional()
+
+const limitsInEffect = z.object({
+  memoryMaxBytes: bytes.nullable().default(null),
+  memoryHighBytes: bytes.nullable().default(null),
+  swapMaxBytes: bytes.nullable().default(null),
+  cpuCores: z.number().nonnegative().nullable().default(null),
+  tasksMax: bytes.nullable().default(null),
+})
+
+/** The agent supervisor reporting its machine, the limits on agent runs there and what they use (see `Guardrails`). */
+export const reportGuardrailsSchema = z.object({
+  host: z
+    .object({
+      platform: z.enum(GUARDRAIL_PLATFORMS),
+      kind: z.enum(GUARDRAIL_HOST_KINDS),
+      memoryBytes: bytes,
+      swapBytes: bytes,
+      cpuCores: z.number().positive(),
+      diskBytes: bytes,
+      diskFreeBytes: bytes,
+    })
+    .optional(),
+  supported: z.boolean().optional(),
+  unsupportedReason: z.string().trim().min(1).max(1000).nullable().optional(),
+  enforcement: z
+    .object({
+      memoryMaxBytes: guardrailEnforcement,
+      swapMaxBytes: guardrailEnforcement,
+      cpuCores: guardrailEnforcement,
+      tasksMax: guardrailEnforcement,
+      perRun: guardrailEnforcement,
+      minFreeDiskBytes: guardrailEnforcement,
+      maxParallelRuns: guardrailEnforcement,
+    })
+    .optional(),
+  inEffect: limitsInEffect.nullable().optional(),
+  overrides: z.array(z.string().min(1).max(4096)).max(1000).optional(),
+  unmanaged: z
+    .array(limitsInEffect.extend({ unit: z.string().trim().min(1).max(300), memoryBytes: bytes }))
+    .max(1000)
+    .optional(),
+  usage: z
+    .object({
+      memoryBytes: bytes,
+      swapBytes: bytes,
+      cpuCores: z.number().nonnegative(),
+      tasks: bytes,
+      runs: bytes,
+    })
+    .nullable()
+    .optional(),
+})
+
 /** Asking the agent supervisor to run a login. */
 export const requestAgentLoginSchema = z.object({ kind: z.enum(AGENT_LOGIN_KINDS) })
 
@@ -598,6 +687,20 @@ export const heartbeatSchema = z
 
 export const listRunsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(RUN_RECORDS_KEPT).default(20),
+})
+
+/** The agent loop reporting that a run on the ticket hit a hardware limit (see `LimitHit`). */
+export const recordLimitHitSchema = z.object({
+  agent: name,
+  run: name,
+  limit: z.enum(HIT_LIMITS),
+  scope: z.enum(HIT_LIMIT_SCOPES),
+  value: bytes,
+  process: name.nullable().default(null),
+})
+
+export const listLimitHitsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(LIMIT_HITS_MAX).default(50),
 })
 
 export const commentSchema = z.object({
@@ -929,6 +1032,8 @@ export type ReportAgentApiKeyInput = z.input<typeof reportAgentApiKeySchema>
 export type ReportAgentHostInput = z.input<typeof reportAgentHostSchema>
 export type ReportAgentLoginInput = z.input<typeof reportAgentLoginSchema>
 export type ReportAgentServicesInput = z.input<typeof reportAgentServicesSchema>
+export type SetGuardrails = z.output<typeof setGuardrailsSchema>
+export type ReportGuardrails = z.output<typeof reportGuardrailsSchema>
 export type PostPlanInput = z.input<typeof postPlanSchema>
 export type ApprovePlanInput = z.input<typeof approvePlanSchema>
 export type ClaimNextInput = z.input<typeof claimNextSchema>
@@ -937,6 +1042,7 @@ export type ListTicketsQuery = z.output<typeof listTicketsQuerySchema>
 export type ListActivityQuery = z.output<typeof listActivityQuerySchema>
 export type AgentSuggestionQuery = z.output<typeof agentSuggestionQuerySchema>
 export type RecordUsage = z.output<typeof recordUsageSchema>
+export type RecordLimitHit = z.output<typeof recordLimitHitSchema>
 export type RecordRun = z.output<typeof recordRunSchema>
 export type BoardExport = z.output<typeof boardExportSchema>
 export type CreatePlanInput = z.input<typeof createPlanSchema>

@@ -43,6 +43,15 @@ services:
       context: .
       dockerfile: deploy/agents.Dockerfile
     restart: always
+    # Limits for all agent runs together, low so that they are safe on any machine. Settings > Resources on the board
+    # overrides them when the updater runs (--profile updater); without it, set your own in .env. 0 is no limit, as
+    # scripts/setup.sh sets on Docker Desktop, whose own settings limit its virtual machine.
+    mem_limit: ${AGENTS_MEMORY:-4g}
+    # Memory and swap together, so no swap.
+    memswap_limit: ${AGENTS_MEMORY:-4g}
+    # Docker refuses more than the machine has.
+    cpus: ${AGENTS_CPUS:-1}
+    pids_limit: ${AGENTS_PIDS:-4096}
     environment:
       # gh and git push with it, so it needs write access to the boards' repositories. Or log the agents in to GitHub on
       # the Setup page (/setup)

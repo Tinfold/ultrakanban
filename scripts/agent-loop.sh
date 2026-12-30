@@ -76,7 +76,7 @@
 #
 # Runs clean up after themselves, so nothing they leave holds memory or swap for good: each run's TMPDIR is a scratch
 # directory of its ticket's on disk (STATE_DIR/tmp/<ticket>), removed once a run on the ticket finishes, and when a run
-# ends the loop stops whatever it left running: its systemd scope, and what has its marker (see run_scope and
+# ends the loop stops whatever it left running: its systemd slice, and what has its marker (see run_scope and
 # stop_leftovers in agent-loop/run.sh).
 #
 # Each run's token usage (from the result at the end of claude's stream-json output) is reported to the board with
@@ -137,6 +137,19 @@
 # while such a run works: a conflict loop also hands the ticket it last ran the human feedback that came in meanwhile,
 # and keeps doing so for as long as more comes in during its runs, rather than leaving it for the other loops.
 #
+# Hardware limits: before each run the loop reads the board's limits for agent runs (GET /system/guardrails; Linux only,
+# and only where they are supported). A run's slice gets the limits of a single run, if there are any. What the run starts
+# with systemd-run goes in that slice too (agent-loop/shims.sh), and what still ends up outside the agents' slice is
+# killed (sweep_escaped in agent-loop/run.sh). At most
+# maxParallelRuns runs go at once over the loops of all boards: a loop takes a slot (a lock in RUN_SLOTS_DIR) before it
+# claims a ticket or starts a run, and holds it until the run is cleaned up after; with none free it claims nothing and
+# waits for one. While the disk has less free space than minFreeDiskBytes no run starts, and the board shows that as why
+# the agent takes no ticket. A run in Docker gets the limits of a single run, or else its share of the combined ones, on
+# its container. While a run in a scope or a container goes on, the loop looks every LIMIT_CHECK_SECONDS whether it hit a
+# limit (something in it was killed for memory or refused a process, or the disk is below its minimum), tells the board
+# (POST /tickets/:id/limit-hits) and, through a hook of claude's, the agent. The board says when that was one too many:
+# then the run is killed and the ticket waits for a person. See agent-loop/guardrails.sh.
+#
 # Plans: someone gives the board a goal (a plan, made from the New ticket dialog), and its agent turns it into a
 # proposal of epics, tags and tickets with their blockers, revised with people's comments until someone approves it,
 # which creates them all (see agent-loop/plans.sh). After the feedback on its tickets and before claiming a new one,
@@ -167,7 +180,8 @@
 #   IDLE_SECONDS        wait between rounds when there is nothing to do (default: 300); the board can cut it short
 #   TICKET_TIMEOUT      stop a run that takes longer than this, as accepted by timeout(1) (default: 4h)
 #   TICKET_CHECK_SECONDS  how often a run's ticket is checked for having been taken away from the agent or for a
-#                       request to stop the run, and a heartbeat sent for it; keep it well under 10 minutes (default: 30)
+#                       request to stop the run (which the board also wakes the loop up for, so that takes about a
+#                       second), and a heartbeat sent for it; keep it well under 10 minutes (default: 30)
 #   RUN_STEP_SECONDS    how often a run's latest tool call and its tool calls so far are read from its output and,
 #                       when they changed, sent to the board as the run's step and steps, so the ticket shows what the
 #                       run does as it goes; 0 shows only what the run is for (working the ticket, or the feedback it
@@ -176,6 +190,7 @@
 #                       inhibitor lock, where systemd-inhibit is available), 0 doesn't (default: 1)
 #   RUN_SCOPE           1 starts each run in a systemd scope of its own, where systemd-run can, so that everything it
 #                       started is stopped when it ends; 0 stops only what still has the run's marker (default: 1)
+#   LIMIT_CHECK_SECONDS how often a run is checked for having hit a hardware limit (default: 3)
 #   RETRY_SECONDS       wait before retrying a failed run, doubled after each failure (default: 600)
 #   USAGE_CHECK_SECONDS how often, while out of Claude usage, the board's usage report is read to see whether it is
 #                       back before the time claude's limit message gave (default: 60)
@@ -208,7 +223,8 @@
 #   DOCKER_IMAGE        image those runs use: it needs claude, git and gh, and whatever the repository's builds and
 #                       tests need. The default, ultrakanban-agent, is built from run.sh's DOCKERFILE (Node.js, claude,
 #                       git, gh, jq, curl) the first time a run needs it (default: ultrakanban-agent)
-#   DOCKER_ARGS         extra arguments for docker run, separated by spaces, e.g. --memory 8g --cpus 4
+#   DOCKER_ARGS         extra arguments for docker run, separated by spaces, e.g. --memory 8g --cpus 4.
+#                       They replace the limits a container gets from the board's hardware limits
 #   CLAUDE_ARGS         extra arguments for claude; set the model and effort with MODEL and EFFORT, not here
 #   AGENT_API_KEY       a Claude API key (Claude Console) runs go on once Claude usage runs out, when the board allows
 #                       it (Overview → Claude usage, "When usage runs out"): passed to those runs only, as
@@ -227,9 +243,15 @@
 #   PLAN_EFFORT         effort level of the runs on a plan that doesn't set one: planning is worth thinking hard
 #                       about (default: high; the model is the plan's, or MODEL)
 #   LOOP_ID             label for this loop's log lines when several loops work the board (agent-board.sh numbers them)
+#   RUN_SLOTS_DIR       where the loops of all boards on this machine keep the locks of the run slots (see "Hardware limits"
+#                       above; default: run-slots in $ULTRAKANBAN_AGENT_HOME, or in $XDG_DATA_HOME/ultrakanban-agent)
 #   WATCH_FILES         files separated by ":"; when one of them changes, the loop exits with status 75 before its next
 #                       run, so it can be started again with the new version (agent-board.sh sets it to the installed
 #                       scripts and skill)
+#
+# Not settings, but set by the loop for each run that is under hardware limits, so what it starts can go by them: its own
+# limits, or those it shares with all runs, in bytes and counts. Changing them changes no limit.
+#   ULTRAKANBAN_MEMORY_MAX, ULTRAKANBAN_CPUS, ULTRAKANBAN_TASKS_MAX
 #
 # Requires curl, jq, gh (except for a board with a local repository), timeout (coreutils), flock and uuidgen
 # (util-linux) and claude. Logs go to stdout. Stop it with Ctrl-C or SIGTERM.
@@ -302,7 +324,7 @@ mkdir -p "$STATE_DIR/github" || exit 1
 
 # The rest of the loop is split into parts by what they do, so that changing one means reading only that part.
 parts=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/agent-loop
-for part in triage board ci checkout run tickets plans; do
+for part in triage board ci checkout guardrails run tickets plans; do
   [[ -r $parts/$part.sh ]] || { echo "agent-loop: $parts/$part.sh is missing" >&2; exit 1; }
   # shellcheck source=/dev/null
   . "$parts/$part.sh"
@@ -319,14 +341,17 @@ pause() {
 # Where wake-ups are recorded: a file that exists when the board woke the loop up since idle last looked. A listener
 # runs for the whole life of the loop, so a wake-up that arrives during triage or a run is kept, not lost.
 WAKE_FILE=$STATE_DIR/wake.$$
+# The same for the run going on (wait_for_check), which looks at its ticket at once when woken, as someone may have
+# asked for it to stop. A file of its own, so that doesn't take the wake-up from idle.
+RUN_WAKE_FILE=$STATE_DIR/wake-run.$$
 
-# Reads the board's event stream and sets the wake flag on each `wake` event (sent for a person's feedback on a ticket
+# Reads the board's event stream and sets the wake flags on each `wake` event (sent for a person's feedback on a ticket
 # the agent holds, and by buttons such as the review column's "fix conflicts"). Reconnects when the stream ends.
 listen_for_wakes() {
   local line
   while true; do
     while IFS= read -r line; do
-      [[ $line == 'event: wake' ]] && : >"$WAKE_FILE"
+      [[ $line == 'event: wake' ]] && : >"$WAKE_FILE" && : >"$RUN_WAKE_FILE"
     done < <(exec curl -sfN "$KANBAN/api/events?board=$BOARD" 2>/dev/null)
     sleep 5
   done
@@ -343,6 +368,8 @@ idle() {
       return
     fi
     pause 1
+    # Waiting for a run slot: takes one as soon as it is free, for the round that follows.
+    if [[ -n $slot_wanted ]] && (((end - SECONDS) % 2 == 0)) && take_slot; then return; fi
   done
 }
 
@@ -352,7 +379,7 @@ stop_listener() {
   pkill -P "$listener" 2>/dev/null
   kill "$listener" 2>/dev/null
   listener=
-  rm -f "$WAKE_FILE"
+  rm -f "$WAKE_FILE" "$RUN_WAKE_FILE"
 }
 
 sleeper=
@@ -381,7 +408,7 @@ stopping=
 trap 'log "stopped"; stop_listener; kill $sleeper $watcher 2>/dev/null
   if [[ -n $running ]]; then stopping=1; kill $running 2>/dev/null; else exit 0; fi' INT TERM
 # However the loop exits (a signal, its scripts being updated, an error), the listener goes with it.
-trap stop_listener EXIT
+trap 'stop_listener; release_slot' EXIT
 
 # `agent-loop.sh save-work` only keeps the work of an unfinished run in the current checkout (see save_work):
 # agent-board.sh does this before it removes a worktree.
@@ -391,7 +418,7 @@ if [[ ${1:-} == save-work ]]; then
 fi
 
 check_scopes
-rm -f "$WAKE_FILE"
+rm -f "$WAKE_FILE" "$RUN_WAKE_FILE"
 listen_for_wakes &
 listener=$!
 
@@ -416,6 +443,8 @@ if [[ ${AGENT_LOOP_CLEAN:-0} == 1 ]]; then save_work; fi
 while true; do
   # Waits out a usage-limit pause a little at a time, to resume as soon as usage is back.
   if paused && ! usage_back; then
+    release_slot
+    slot_wanted=
     left=$((paused_until - $(date +%s)))
     pause "$((left < USAGE_CHECK_SECONDS ? left : USAGE_CHECK_SECONDS))"
     continue
@@ -427,5 +456,11 @@ while true; do
   lift_model_pauses
   refresh_board
   clear_requested_build_output
-  handle_feedback || handle_plans || claim_next || idle "$IDLE_SECONDS"
+  if handle_feedback || handle_plans || claim_next; then
+    # A loop of another board that waits for the slot takes it before this one goes on (see idle).
+    release_slot && pause 3
+  else
+    release_slot
+    idle "$IDLE_SECONDS"
+  fi
 done
